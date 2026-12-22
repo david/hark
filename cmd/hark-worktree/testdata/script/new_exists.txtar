@@ -1,0 +1,33 @@
+env HARK_SESSION_ID=S
+exec git init -q -b main repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+cp ../readme README
+exec git add .
+exec git commit -q -m init
+mkdir ../worktrees
+
+exec git branch taken
+! exec hark-worktree new taken
+stderr 'already exists'
+! exists ../worktrees/taken
+
+mkdir ../worktrees/dirtaken
+! exec hark-worktree new dirtaken
+stderr 'already exists'
+! exec git rev-parse --verify -q refs/heads/dirtaken
+
+exec hark-worktree new fresh
+! exec hark-worktree new fresh
+stderr 'already exists'
+exec git config branch.fresh.harkSession
+stdout '^S$'
+
+env HARK_SESSION_ID=
+exec hark-worktree new noowner
+stderr 'no owner recorded'
+! exec git config branch.noowner.harkSession
+
+-- readme --
+readme

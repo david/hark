@@ -1,0 +1,35 @@
+exec git init -q -b main repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+cp ../readme README
+exec git add .
+exec git commit -q -m init
+mkdir ../worktrees
+exec git branch orphan
+exec git branch main2
+
+env HARK_SESSION_ID=
+exec hark-worktree check orphan
+exec hark-worktree check main
+exec hark-worktree check
+
+env HARK_SESSION_ID=S
+! exec hark-worktree check orphan
+stderr 'no recorded owner'
+stderr 'hark worktree claim'
+! exec hark-worktree check main
+stderr 'main'
+! exec hark-worktree check
+stderr 'main'
+
+env HARK_SERVER=$WORK/none.sock
+env HARK_SESSION_ID=X
+exec git config branch.orphan.harkSession X
+exec hark-worktree check orphan
+env HARK_SESSION_ID=S
+! exec hark-worktree check orphan
+stderr '^error: branch orphan is owned by session X, not by S$'
+
+-- readme --
+readme

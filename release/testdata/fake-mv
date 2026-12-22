@@ -1,0 +1,8 @@
+#!/bin/sh
+# The real mv, until something is moved to the target named in $WORK/fail-mv.
+for last; do :; done
+if [ -e "${HOME%/home}/fail-mv" ] && [ "$last" = "$HOME/$(cat "${HOME%/home}/fail-mv")" ]; then
+  echo "mv: No space left on device" >&2
+  exit 1
+fi
+exec "${HOME%/home}/tools/mv" "$@"

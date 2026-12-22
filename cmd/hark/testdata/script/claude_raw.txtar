@@ -1,0 +1,38 @@
+# Every line hark and claude exchanged is stored in the raw table with its
+# session, turn and direction, in order, except token deltas: their text is
+# in the events.
+claude-script echo reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi` with the bash tool, then reply done.'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server stop
+
+sqlq 'select count(*) from runtime_messages where data like ''%content_block_delta%'' or data like ''%keep_alive%'''
+stdout '^0$'
+sqlq 'select distinct json_extract(data, ''$.event.type'') from runtime_messages where json_extract(data, ''$.type'') = ''stream_event'' order by 1'
+cmp stdout stream-events
+sqlq 'select direction, turn_id, json_extract(data, ''$.type''), coalesce(json_extract(data, ''$.request.subtype''), json_extract(data, ''$.subtype''), '''') from runtime_messages where json_extract(data, ''$.type'') in (''user'', ''result'') or id = 1 order by id'
+cmp stdout exchanged
+sqlq 'select distinct session_id from runtime_messages'
+stdout '^00000000-0000-7000-8000-000000000001$'
+sqlq 'select count(*) from runtime_messages where direction = ''out'''
+stdout '^7$'
+exec sh -c 'wc -l < $FAKE_CLAUDE_DIR/log/1/stdin.jsonl'
+stdout '^7$'
+
+-- stream-events --
+content_block_start
+content_block_stop
+message_delta
+message_start
+message_stop
+-- exchanged --
+out 00000000-0000-7000-8000-000000000003 control_request initialize
+out 00000000-0000-7000-8000-000000000003 user 
+in 00000000-0000-7000-8000-000000000003 user 
+in 00000000-0000-7000-8000-000000000003 result success
+out 00000000-0000-7000-8000-000000000009 user 
+in 00000000-0000-7000-8000-000000000009 result success

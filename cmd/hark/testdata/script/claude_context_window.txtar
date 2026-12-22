@@ -1,0 +1,20 @@
+# When Claude reports the context window of the model that answered, hark
+# records it in the turn, before the turn ends, so a reader of the turn's end
+# already knows how full the context is.
+claude-script reply api_error
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-window-reported,turn-ended
+stdout -count=1 '"type":"context-window-reported.v1"'
+stdout '^\{"position":[0-9]+,"type":"context-window-reported.v1","tags":\["session:00000000-0000-7000-8000-000000000001","turn:00000000-0000-7000-8000-000000000003"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","model":"inkling-2-mini","contextWindow":1000000\}'
+! stdout 'turn-ended(?s:.*)context-window-reported'
+
+# A turn with no completed request reports no window.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-window-reported
+stdout -count=1 '"type":"context-window-reported.v1"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error"'

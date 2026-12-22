@@ -1,0 +1,55 @@
+mkdir b
+server start
+exec hark session new
+env HARK_CLIENT=claude-code
+exec hark session new --cwd b
+env HARK_CLIENT=
+
+# A session's events, as envelopes; the client label is recorded in metadata.
+exec hark events 00000000-0000-7000-8000-000000000001
+cmpenv stdout first.jsonl
+exec hark events 00000000-0000-7000-8000-000000000002
+cmpenv stdout second.jsonl
+
+# Every session's events, after a position, of some types.
+exec hark events --all
+cmpenv stdout all.jsonl
+exec hark events --all --since 2
+cmpenv stdout second.jsonl
+exec hark events --all --type session-created
+cmpenv stdout created.jsonl
+exec hark events --type session-created.v1 --all
+cmpenv stdout created.jsonl
+
+# Refusals.
+! exec hark events --all --type nope
+stderr '^error: unknown event type "nope" \(known: session-created.v1, '
+! exec hark events 00000000-0000-7000-8000-000000000009
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+! exec hark events
+stderr '^error: give either one session ID or --all$'
+env HARK_CLIENT=Bad
+! exec hark events --all
+stderr '^error: invalid client label "Bad"'
+
+# A failure after the stream started is an error, not a short success.
+env HARK_CLIENT=
+sql 'alter table events rename to gone'
+! exec hark events --all
+! stdout .
+stderr '^error: .*no such table: events'
+
+-- first.jsonl --
+{"position":1,"type":"session-created.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:00.000Z"}
+{"position":2,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","files":[],"skills":[]},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:00.000Z"}
+-- second.jsonl --
+{"position":3,"type":"session-created.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK/b","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"},"metadata":{"actor":"user","client":"claude-code"},"recordedAt":"2026-01-01T00:00:01.000Z"}
+{"position":4,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","files":[],"skills":[]},"metadata":{"actor":"user","client":"claude-code"},"recordedAt":"2026-01-01T00:00:01.000Z"}
+-- all.jsonl --
+{"position":1,"type":"session-created.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:00.000Z"}
+{"position":2,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","files":[],"skills":[]},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:00.000Z"}
+{"position":3,"type":"session-created.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK/b","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"},"metadata":{"actor":"user","client":"claude-code"},"recordedAt":"2026-01-01T00:00:01.000Z"}
+{"position":4,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","files":[],"skills":[]},"metadata":{"actor":"user","client":"claude-code"},"recordedAt":"2026-01-01T00:00:01.000Z"}
+-- created.jsonl --
+{"position":1,"type":"session-created.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:00.000Z"}
+{"position":3,"type":"session-created.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK/b","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"},"metadata":{"actor":"user","client":"claude-code"},"recordedAt":"2026-01-01T00:00:01.000Z"}

@@ -1,0 +1,37 @@
+# A compaction asked for during a turn waits for its end, and a message queued
+# meanwhile starts the next turn at once, in the old claude. The compaction
+# covers the first turn, and the queued one is told to the fork.
+claude-script wait_go echo compact_manual reply_resumed
+exec touch started
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for it.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi`.'
+! exec hark session compact 00000000-0000-7000-8000-000000000001
+stderr '^error: session 00000000-0000-7000-8000-000000000001 is already being compacted$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-started,compaction-failed
+! stdout .
+! exists $FAKE_CLAUDE_DIR/log/2
+exec rm started
+
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+await 00000000-0000-7000-8000-000000000001 compaction-started
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec grep 'Run `echo hi`.' $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+exec touch started
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type compaction-started,turn-ended | jq -se "(map(select(.type == \"turn-ended.v1\"))[0].position) == (map(select(.type == \"compaction-started.v1\"))[0].data.coversTo)"'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
+stdout '<conversation-catch-up>.*\[message from user\] Run `echo hi`\..*</conversation-catch-up>'
+! stdout 'Wait for it'
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }

@@ -1,0 +1,26 @@
+# An interrupt while claude is still starting isn't lost: the prompt never
+# reaches claude, and the turn ends as interrupted.
+claude-script reply reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-started
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"interrupted","errors":\[\]'
+exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+stdout '"subtype":"initialize"'
+! stdout '"type":"user"'
+
+# The next message runs normally in the same claude.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"PELICAN"'
+! exists $FAKE_CLAUDE_DIR/log/2
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }

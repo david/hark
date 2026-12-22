@@ -1,0 +1,38 @@
+# Only active is running: between two crashes hark is activating.
+release v1.0.0
+exec v1.0.0/install.sh --server
+cp v1.0.0/RELEASE systemd/hark.active
+cp v1.0.0/RELEASE systemd/hark.enabled
+cp v1.0.0/RELEASE systemd/hark-compactor.active
+cp v1.0.0/RELEASE systemd/hark-compactor.enabled
+exec v1.0.0/bin/hark --version
+cp stdout running
+
+cp activating systemd/hark.state
+exec v1.0.0/install.sh --server
+! stdout '^nothing'
+stdout '^1\. hark is not running: systemd says activating\.'
+stdout '^   journalctl --user -u hark -n 20 --no-pager$'
+stdout '^2\. systemctl --user reset-failed hark$'
+stdout '^3\. systemctl --user restart hark$'
+
+# After too many crashes systemd refuses to start it before reset-failed.
+cp failed systemd/hark.state
+exec v1.0.0/install.sh --server
+stdout '^1\. hark is not running: systemd says failed\.'
+stdout '^2\. systemctl --user reset-failed hark$'
+stdout '^3\. systemctl --user restart hark$'
+rm systemd/hark.state
+
+cp activating systemd/hark-compactor.state
+exec v1.0.0/install.sh --server
+! stdout '^nothing'
+stdout '^1\. hark-compactor is not running: systemd says activating\.'
+stdout '^   journalctl --user -u hark-compactor -n 20 --no-pager$'
+stdout '^2\. systemctl --user enable --now hark-compactor$'
+! stdout 'restart hark'
+
+-- activating --
+activating
+-- failed --
+failed

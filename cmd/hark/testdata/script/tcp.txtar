@@ -1,0 +1,97 @@
+# hark server run --listen serves the API over TCP to callers with
+# HARK_SERVER_TOKEN, as the user. The socket stays, without the token, and
+# sessions use it. A is 01.
+env HARK_SERVER_TOKEN=server-secret
+server start --listen
+mkdir home proj
+env HARK_SERVER=$HARK_TCP
+exec hark session new --runtime scripted --script agent.txt
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+exec hark session list --children
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+
+# --cwd is a directory on the server's machine; an absolute one is cleaned
+# here, a relative one is refused.
+exec hark session list --cwd $WORK/home
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+exec hark session list --cwd $WORK/home/
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+exec hark session list --cwd $WORK/proj/../home
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+exec hark session list --cwd $WORK/proj
+stdout '^\[\]$'
+! exec hark session list --cwd home
+stderr 'not a clean absolute path'
+
+# Without the token, or with a wrong one, the server refuses and records
+# nothing.
+env HARK_SERVER_TOKEN=
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 nope
+stderr '^error: this server needs HARK_SERVER_TOKEN$'
+env HARK_SERVER_TOKEN=wrong
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 nope
+stderr '^error: invalid HARK_SERVER_TOKEN$'
+env HARK_SERVER_TOKEN=server-secret
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+! stdout .
+
+# A session's token is only for the socket.
+env HARK_SESSION_TOKEN=anything
+! exec hark session list
+stderr '^error: HARK_SESSION_TOKEN is only accepted on the server''s socket$'
+env HARK_SESSION_TOKEN=
+
+# The socket needs no token.
+env HARK_SERVER=$WORK/hark.sock
+env HARK_SERVER_TOKEN=
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+
+# Messages and replies work over TCP, and HARK_CLIENT labels the user. The
+# agent's bash has the socket, never the server token.
+env HARK_SERVER=$HARK_TCP
+env HARK_SERVER_TOKEN=server-secret
+env HARK_CLIENT=ui
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"[^"]*/hark\.sock\\nunset\\n"'
+env HARK_CLIENT=
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"text":"hi","images":\[\]\},"metadata":\{"actor":"user","client":"ui"\}'
+
+# events --follow streams over TCP until the server stops. A restart listens on
+# a new port.
+exec sh -c 'exec hark events 00000000-0000-7000-8000-000000000001 --follow > follow.out' &follow&
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+exec sh -c 'until [ "$(grep -c turn-ended follow.out)" -ge 2 ]; do sleep 0.01; done'
+server restart
+wait follow
+env HARK_SERVER=$HARK_TCP
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+
+# Over TCP, this directory means nothing to the server: a session's cwd is the
+# server's home unless --cwd names one on the server's machine. Locally it is
+# still the current directory.
+exec hark context
+stdout '"cwd":"'$WORK'/home"'
+exec hark context --cwd $WORK/proj
+stdout '"cwd":"'$WORK'/proj"'
+exec hark session new --runtime scripted --script agent.txt
+exec hark session new --runtime scripted --script agent.txt --cwd $WORK/proj
+! exec hark session new --runtime scripted --script agent.txt --cwd proj
+stderr '^error: directory "proj" is not a clean absolute path$'
+exec hark session list
+stdout -count=2 '"cwd":"'$WORK'/home","spawnedBy"'
+stdout -count=1 '"cwd":"'$WORK'/proj","spawnedBy"'
+env HARK_SERVER=$WORK/hark.sock
+exec hark context
+stdout '"cwd":"'$WORK'"'
+
+-- agent.txt --
+bash {"command":"printf '%s\\n' \"$HARK_SERVER\" \"${HARK_SERVER_TOKEN-unset}\"","description":"Print the server variables"}
+reply-stdout
+---
+reply ok

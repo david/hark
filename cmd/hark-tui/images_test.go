@@ -1,0 +1,559 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json/jsontext"
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/charmbracelet/x/ansi"
+
+	"hark/client"
+)
+
+func picture(t *testing.T, w, h int, c color.Color) []byte {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	for y := range h {
+		for x := range w {
+			img.Set(x, y, c)
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+var (
+	ctrlV     = kitty("\x1b[118;5u")
+	backspace = kitty("\x7f")
+	deleteKey = kitty("\x1b[3~")
+	left      = kitty("\x1b[D")
+)
+
+// kitty decodes the bytes kitty sends for a key, as Bubble Tea does. Bubble Tea asks kitty to disambiguate keys, so
+// Backspace and Delete keep their legacy bytes, and Ctrl or Alt with a key comes as CSI u.
+func kitty(seq string) tea.KeyPressMsg {
+	var d uv.EventDecoder
+	n, e := d.Decode([]byte(seq))
+	k, ok := e.(uv.KeyPressEvent)
+	if !ok || n != len(seq) {
+		panic(fmt.Sprintf("%q decodes to %T after %d bytes", seq, e, n))
+	}
+	return tea.KeyPressMsg(k)
+}
+
+// pasteImage presses Ctrl-V with data in the clipboard, and hands the model what reading it gave.
+func (m *model) pasteImage(t *testing.T, data []byte) tea.Cmd {
+	t.Helper()
+	m.paster = func() ([]byte, error) { return data, nil }
+	_, cmd := m.Update(ctrlV)
+	if cmd == nil {
+		t.Fatal("Ctrl-V read nothing")
+	}
+	_, cmd = m.Update(cmd())
+	return cmd
+}
+
+func (m *model) typed(text string) {
+	for _, r := range text {
+		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+func (m *model) repeat(key tea.KeyPressMsg, times int) {
+	for range times {
+		m.Update(key)
+	}
+}
+
+func (m *model) draftNumbers() []int {
+	var numbers []int
+	for _, d := range m.draft {
+		numbers = append(numbers, d.number)
+	}
+	return numbers
+}
+
+func (m *model) shownKeys() []string {
+	var keys []string
+	for _, im := range m.View().Images {
+		keys = append(keys, im.Key)
+	}
+	return keys
+}
+
+func TestAPastedImageIsTaggedAtTheCursorAndShownBelowTheText(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	red := picture(t, 40, 30, color.RGBA{255, 0, 0, 255})
+	m.typed("what is  here")
+	m.repeat(left, 5)
+
+	if cmd := m.pasteImage(t, red); cmd != nil {
+		t.Errorf("an image paste also ran %T", cmd())
+	}
+
+	if got := m.input.Value(); got != "what is [image 1] here" {
+		t.Errorf("got %q", got)
+	}
+	images := m.View().Images
+	if len(images) != 1 || images[0].Key != imageID(red) || images[0].Image == nil {
+		t.Fatalf("got images %+v", images)
+	}
+	assertBelowText(t, m, images[0], "what is [image 1] here", "▀")
+	if view := strings.Split(m.View().Content, "\n"); !strings.Contains(view[images[0].Y-1], "48;2;60;56;54m") {
+		t.Errorf("the empty row isn't the box's grey: %q", view[images[0].Y-1])
+	}
+	if y := images[0].Y; y+thumbRows != m.height-2 {
+		t.Errorf("the thumbnail's last row %d isn't the box's last, above its edge and the status bar", y+thumbRows-1)
+	}
+}
+
+// assertBelowText checks that a thumbnail is one empty row below the row holding text, with below right under it.
+func assertBelowText(t *testing.T, m *model, im tea.Image, text string, below ...string) {
+	t.Helper()
+	view := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if im.Y < 2 || im.Y+thumbRows+len(below) > len(view) {
+		t.Fatalf("the thumbnail at row %d is off the screen:\n%s", im.Y, strings.Join(view, "\n"))
+	}
+	empty := strings.Trim(view[im.Y-1], " █") == ""
+	after := slices.EqualFunc(view[im.Y+thumbRows:im.Y+thumbRows+len(below)], below, strings.HasPrefix)
+	if !strings.Contains(view[im.Y-2], text) || !empty || !after {
+		t.Errorf("the thumbnail at row %d isn't one empty row below %q and above %q:\n%s", im.Y, text, below, strings.Join(view, "\n"))
+	}
+}
+
+func TestTextInTheClipboardPastesAsBefore(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.typed("hi")
+
+	cmd := m.pasteImage(t, nil)
+
+	if cmd == nil || m.input.Value() != "hi" || len(m.draft) != 0 || len(m.View().Images) != 0 {
+		t.Errorf("got %q, draft %v, cmd %v", m.input.Value(), m.draftNumbers(), cmd)
+	}
+	m.Update(tea.PasteMsg{Content: " there"})
+	if got := m.input.Value(); got != "hi there" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestAnotherImageGetsTheNextNumberAndBothShow(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	red, blue := picture(t, 8, 8, color.RGBA{255, 0, 0, 255}), picture(t, 8, 8, color.RGBA{0, 0, 255, 255})
+	m.pasteImage(t, red)
+	m.typed(" and ")
+	m.pasteImage(t, blue)
+
+	if got := m.input.Value(); got != "[image 1] and [image 2]" {
+		t.Errorf("got %q", got)
+	}
+	if got := m.shownKeys(); !slices.Equal(got, []string{imageID(red), imageID(blue)}) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestBackspaceAndDeleteTakeAWholeTagAndItsImage(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		lefts int
+		key   tea.KeyPressMsg
+	}{
+		{"backspace right after it", 4, backspace},
+		{"backspace inside it", 6, backspace},
+		{"delete right before it", 13, deleteKey},
+		{"delete inside it", 9, deleteKey},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := testModel(t, &fakeAPI{})
+			m.typed("see ")
+			m.pasteImage(t, picture(t, 8, 8, color.White))
+			m.typed(" now")
+			m.repeat(left, c.lefts)
+
+			m.Update(c.key)
+
+			if got := m.input.Value(); got != "see  now" || len(m.draft) != 0 || len(m.View().Images) != 0 {
+				t.Errorf("got %q, draft %v, %d images", got, m.draftNumbers(), len(m.View().Images))
+			}
+			if m.input.Column() != 4 {
+				t.Errorf("the cursor is at %d, want 4", m.input.Column())
+			}
+		})
+	}
+}
+
+func TestBackspaceAwayFromATagDeletesOneCharacter(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.pasteImage(t, picture(t, 8, 8, color.White))
+	m.typed(" ab")
+	m.Update(backspace)
+	m.repeat(left, 2)
+	m.Update(deleteKey)
+	if got := m.input.Value(); got != "[image 1]a" || len(m.draft) != 1 {
+		t.Errorf("got %q, draft %v", got, m.draftNumbers())
+	}
+}
+
+func TestATagDeletedAnyOtherWayDropsItsImage(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.pasteImage(t, picture(t, 8, 8, color.White))
+	m.Update(tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	if m.input.Value() != "" || len(m.draft) != 0 {
+		t.Errorf("got %q, draft %v", m.input.Value(), m.draftNumbers())
+	}
+}
+
+func TestNumbersAreNeverReusedInADraft(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.pasteImage(t, picture(t, 8, 8, color.White))
+	m.typed(" ")
+	m.pasteImage(t, picture(t, 8, 8, color.Black))
+	m.Update(tea.KeyPressMsg{Code: tea.KeyHome})
+	m.repeat(tea.KeyPressMsg{Code: tea.KeyRight}, 9)
+	m.Update(backspace)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnd})
+	m.typed(" ")
+	m.pasteImage(t, picture(t, 8, 8, color.Gray{128}))
+
+	if got := m.input.Value(); got != " [image 2] [image 3]" || !slices.Equal(m.draftNumbers(), []int{2, 3}) {
+		t.Errorf("got %q, draft %v", got, m.draftNumbers())
+	}
+}
+
+func TestEnterSendsTheTextAndOnlyTheImagesStillTagged(t *testing.T) {
+	a := &fakeAPI{id: "m1"}
+	m := testModel(t, a)
+	first, second := picture(t, 8, 8, color.White), picture(t, 8, 8, color.Black)
+	m.pasteImage(t, first)
+	m.typed(" ")
+	m.pasteImage(t, second)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyHome})
+	m.repeat(tea.KeyPressMsg{Code: tea.KeyRight}, 9)
+	m.Update(backspace)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyHome})
+	m.typed("compare")
+
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.Update(result(cmd))
+
+	want := []client.Image{{Number: 2, Data: second}}
+	if len(a.sent) != 1 || a.sent[0] != "compare [image 2]" || len(a.images[0]) != 1 || a.images[0][0].Number != 2 || !bytes.Equal(a.images[0][0].Data, want[0].Data) {
+		t.Errorf("sent %q with %v", a.sent, a.images)
+	}
+	if m.input.Value() != "" || len(m.draft) != 0 || len(m.View().Images) != 0 {
+		t.Errorf("the draft wasn't cleared: %q, %v", m.input.Value(), m.draftNumbers())
+	}
+	m.pasteImage(t, first)
+	if got := m.input.Value(); got != "[image 3]" {
+		t.Errorf("a new draft starts at %q, want the number after the last one the session used", got)
+	}
+}
+
+func TestImagesOverFiveMegabytesAreRefusedAndTheDraftKept(t *testing.T) {
+	a := &fakeAPI{id: "m1"}
+	m := testModel(t, a)
+	big := append(bytes.Clone(picture(t, 8, 8, color.White)), make([]byte, 3<<20)...)
+	bigger := append(bytes.Clone(picture(t, 8, 8, color.Black)), make([]byte, 3<<20)...)
+	m.pasteImage(t, big)
+	m.pasteImage(t, bigger)
+
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if cmd != nil {
+		cmd()
+	}
+	if len(a.sent) != 0 || m.input.Value() != "[image 1][image 2]" || len(m.draft) != 2 || !strings.Contains(m.notice, "not sent: the images are 6.0 MB; a message may carry at most 5 MB") {
+		t.Errorf("sent %q, input %q, draft %v, notice %q", a.sent, m.input.Value(), m.draftNumbers(), m.notice)
+	}
+}
+
+func TestARetryResendsTheImages(t *testing.T) {
+	a := &fakeAPI{err: fmt.Errorf("offline")}
+	m := testModel(t, a)
+	m.pasteImage(t, picture(t, 8, 8, color.White))
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.Update(result(cmd))
+	m.live = true
+	a.err = nil
+
+	_, cmd = m.Update(headMsg{})
+	m.Update(result(cmd))
+
+	if len(a.images) != 2 || len(a.images[1]) != 1 || a.images[1][0].Number != 1 {
+		t.Errorf("got %v", a.images)
+	}
+}
+
+func receivedWithImages(position int64, id, text string, images ...string) client.Event {
+	var refs []string
+	for i, image := range images {
+		refs = append(refs, fmt.Sprintf(`{"number":%d,"id":"%s","mediaType":"image/png","size":10}`, i+1, image))
+	}
+	return client.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `","images":[` + strings.Join(refs, ",") + `]}`)}
+}
+
+func TestASentMessagesThumbnailsShowBelowItsTextFetchedOnce(t *testing.T) {
+	data := picture(t, 20, 10, color.White)
+	id := imageID(data)
+	a := &fakeAPI{stored: map[string][]byte{id: data}}
+	m := testModel(t, a)
+
+	_, cmd := m.Update(streamMsg{events: []client.Event{receivedWithImages(1, "m1", "look at [image 1]", id)}})
+	if cmd == nil {
+		t.Fatal("the thumbnail wasn't fetched")
+	}
+	m.Update(result(cmd))
+
+	images := m.View().Images
+	if len(images) != 1 || images[0].Key != id {
+		t.Fatalf("got %+v", images)
+	}
+	assertBelowText(t, m, images[0], "█look at [image 1]", "█  ", "█"+bandIcon, "▀")
+	if images[0].X != 1 {
+		t.Errorf("the thumbnail is in column %d, not the second", images[0].X+1)
+	}
+	m.Update(streamMsg{events: []client.Event{received(2, "m2", "more")}})
+	if len(a.fetches) != 1 {
+		t.Errorf("fetched %v", a.fetches)
+	}
+}
+
+func TestAnImageYouPastedIsntFetchedOnceSent(t *testing.T) {
+	data := picture(t, 20, 10, color.White)
+	a := &fakeAPI{id: "m1"}
+	m := testModel(t, a)
+	m.pasteImage(t, data)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.Update(result(cmd))
+
+	m.Update(streamMsg{events: []client.Event{receivedWithImages(1, "m1", "[image 1]", imageID(data))}})
+
+	if len(a.fetches) != 0 || len(m.View().Images) != 1 {
+		t.Errorf("fetched %v, showing %d", a.fetches, len(m.View().Images))
+	}
+}
+
+func TestAThumbnailScrolledOutOfTheConversationIsntShown(t *testing.T) {
+	data := picture(t, 20, 10, color.White)
+	id := imageID(data)
+	m := testModel(t, &fakeAPI{stored: map[string][]byte{id: data}})
+	_, cmd := m.Update(streamMsg{events: []client.Event{receivedWithImages(1, "m1", "look", id)}})
+	m.Update(result(cmd))
+	var more []client.Event
+	for i := range 30 {
+		more = append(more, received(int64(i+2), fmt.Sprintf("n%d", i), fmt.Sprintf("message %d", i)))
+	}
+	m.Update(streamMsg{events: more})
+
+	if got := m.View().Images; len(got) != 0 {
+		var clipped []string
+		for _, im := range got {
+			clipped = append(clipped, fmt.Sprintf("y=%d clip=%v", im.Y, im.Clip))
+		}
+		t.Errorf("got %v", clipped)
+	}
+	m.view.GotoTop()
+	m.atEnd = false
+	if got := m.View().Images; len(got) != 1 {
+		t.Errorf("scrolled back up, got %d images", len(got))
+	}
+}
+
+func TestTheClipboardsImageIsReadWithWlPasteOrXclip(t *testing.T) {
+	dir := t.TempDir()
+	tool := func(name, script string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool("wl-paste", `case "$*" in
+"--list-types") cat "$0.types" ;;
+"--no-newline --type image/jpeg") printf jpeg ;;
+esac
+`)
+	tool("xclip", `case "$*" in
+"-selection clipboard -t TARGETS -o") printf 'TARGETS\nimage/png\n' ;;
+"-selection clipboard -t image/png -o") printf png ;;
+esac
+`)
+	lookPath := func(name string) (string, error) { return filepath.Join(dir, name), nil }
+	env := func(name, value string) func(string) string {
+		return func(n string) string {
+			if n == name {
+				return value
+			}
+			return ""
+		}
+	}
+	for _, c := range []struct {
+		name, types, display, want string
+	}{
+		{"an image on Wayland", "text/plain\nimage/jpeg\n", "WAYLAND_DISPLAY", "jpeg"},
+		{"text on Wayland", "text/plain\nUTF8_STRING\n", "WAYLAND_DISPLAY", ""},
+		{"an image under X", "", "DISPLAY", "png"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			if err := os.WriteFile(filepath.Join(dir, "wl-paste.types"), []byte(c.types), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := imagePaster(env(c.display, ":0"), lookPath)()
+			if err != nil || string(got) != c.want {
+				t.Errorf("got %q, %v; want %q", got, err, c.want)
+			}
+		})
+	}
+	if imagePaster(env("TERM", "xterm"), lookPath) != nil {
+		t.Error("without a display there's a paster")
+	}
+}
+
+func TestBackspaceOrDeleteWithASelectionDeletesOnlyTheSelection(t *testing.T) {
+	shiftLeft := tea.KeyPressMsg{Code: tea.KeyLeft, Mod: tea.ModShift}
+	for _, c := range []struct {
+		name           string
+		lefts, select_ int
+		key            tea.KeyPressMsg
+		want           string
+		images         []int
+	}{
+		{"backspace, the selection right after a tag", 0, 4, backspace, "see [image 1]", []int{1}},
+		{"delete, the selection right after a tag", 0, 4, deleteKey, "see [image 1]", []int{1}},
+		{"backspace, the selection inside a tag", 4, 3, backspace, "see [image now", nil},
+		{"delete, the selection over a whole tag", 4, 9, deleteKey, "see  now", nil},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := testModel(t, &fakeAPI{})
+			m.typed("see ")
+			m.pasteImage(t, picture(t, 8, 8, color.White))
+			m.typed(" now")
+			m.repeat(left, c.lefts)
+			m.repeat(shiftLeft, c.select_)
+			if !m.input.HasSelection() {
+				t.Fatal("nothing is selected")
+			}
+
+			m.Update(c.key)
+
+			if got := m.input.Value(); got != c.want || !slices.Equal(m.draftNumbers(), c.images) {
+				t.Errorf("got %q, draft %v; want %q, %v", got, m.draftNumbers(), c.want, c.images)
+			}
+		})
+	}
+}
+
+func TestAPastedScreenshotIsScaledDownToWhatClaudeSees(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.pasteImage(t, picture(t, 3136, 400, color.White))
+	if len(m.draft) != 1 {
+		t.Fatalf("draft %v", m.draftNumbers())
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(m.draft[0].data))
+	if err != nil || config.Width != client.MaxImageSide || config.Height != 200 {
+		t.Errorf("got %dx%d, %v", config.Width, config.Height, err)
+	}
+}
+
+func TestAnImageOverTheAPIsLimitIsRefusedAndTheDraftKept(t *testing.T) {
+	a := &fakeAPI{id: "m1"}
+	m := testModel(t, a)
+	webp := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, 4<<20)...)
+	m.pasteImage(t, webp)
+
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+
+	if len(a.sent) != 0 || len(m.draft) != 1 || !strings.Contains(m.notice, "not sent: [image 1] is 4.0 MB; an image may be at most 3.75 MB") {
+		t.Errorf("sent %q, draft %v, notice %q", a.sent, m.draftNumbers(), m.notice)
+	}
+}
+
+func TestDeletingAWordTakesATagWholeAndNothingElse(t *testing.T) {
+	var (
+		ctrlBackspace = kitty("\x1b[127;5u")
+		altBackspace  = kitty("\x1b[127;3u")
+		ctrlW         = kitty("\x1b[119;5u")
+		ctrlDelete    = kitty("\x1b[3;5~")
+		altD          = kitty("\x1b[100;3u")
+	)
+	for _, c := range []struct {
+		name, before, after string
+		lefts               int
+		keys                []tea.KeyPressMsg
+		want                string
+		images              []int
+	}{
+		{"backward, right after the tag", "see ", "", 0, []tea.KeyPressMsg{ctrlBackspace, altBackspace, ctrlW}, "see ", nil},
+		{"backward, inside the tag", "see ", " now", 7, []tea.KeyPressMsg{ctrlBackspace, altBackspace, ctrlW}, "see  now", nil},
+		{"backward, across a space after the tag", "see ", " ", 0, []tea.KeyPressMsg{ctrlBackspace, altBackspace, ctrlW}, "see ", nil},
+		{"backward, a word after the tag", "", " word", 0, []tea.KeyPressMsg{ctrlBackspace, altBackspace, ctrlW}, "[image 1] ", []int{1}},
+		{"forward, right before the tag", "", " now", 13, []tea.KeyPressMsg{ctrlDelete, altD}, " now", nil},
+		{"forward, inside the tag", "see ", " now", 8, []tea.KeyPressMsg{ctrlDelete, altD}, "see  now", nil},
+		{"forward, across a space before the tag", "see", " now", 14, []tea.KeyPressMsg{ctrlDelete, altD}, "see now", nil},
+	} {
+		for _, k := range c.keys {
+			t.Run(c.name+", "+k.String(), func(t *testing.T) {
+				m := testModel(t, &fakeAPI{})
+				m.typed(c.before)
+				if c.name == "forward, across a space before the tag" {
+					m.typed(" ")
+				}
+				m.pasteImage(t, picture(t, 8, 8, color.White))
+				m.typed(c.after)
+				m.repeat(left, c.lefts)
+
+				m.Update(k)
+
+				if got := m.input.Value(); got != c.want || !slices.Equal(m.draftNumbers(), c.images) {
+					t.Errorf("got %q, draft %v; want %q, %v", got, m.draftNumbers(), c.want, c.images)
+				}
+			})
+		}
+	}
+}
+
+func TestADraftContinuesFromTheSessionsHighestImageNumber(t *testing.T) {
+	m := testModel(t, &fakeAPI{stored: map[string][]byte{}})
+	m.events(receivedWithImages(1, "m1", "[image 1] [image 2]", "a", "b"))
+
+	m.pasteImage(t, picture(t, 8, 8, color.White))
+
+	if got := m.input.Value(); got != "[image 3]" {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestARefusedImageNumberIsRenumberedWhenSentAgain(t *testing.T) {
+	a := &fakeAPI{err: errors.New("[image 1] already used in this session; the next free image number is 2")}
+	m := testModel(t, a)
+	m.typed("see ")
+	m.pasteImage(t, picture(t, 8, 8, color.White))
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.Update(result(cmd))
+	if !strings.Contains(m.notice, "Ctrl-R sends it again with new image numbers") {
+		t.Errorf("notice %q", m.notice)
+	}
+	m.events(receivedWithImages(1, "other", "theirs [image 1]", "x"))
+	m.live, a.err, a.id = true, nil, "m2"
+
+	_, cmd = m.Update(headMsg{head: 1})
+	m.Update(result(cmd))
+
+	if len(a.sent) != 2 || a.sent[1] != "see [image 2]" || a.images[1][0].Number != 2 {
+		t.Errorf("sent %q with %v", a.sent, a.images)
+	}
+	if !strings.Contains(m.notice, "[image 1] is now [image 2]") {
+		t.Errorf("notice %q", m.notice)
+	}
+}

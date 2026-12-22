@@ -1,0 +1,44 @@
+# session show and session list say how full a session's context is: the last
+# turn's size, its model's window, the percentage left and what the turn added.
+# What isn't known is "none".
+claude-script reply reply_resumed api_error
+server start
+exec hark session new
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":"none","window":"none","left":"none","added":"none"\}'
+exec hark session list
+stdout '"context":\{"used":"none","window":"none","left":"none","added":"none"\}'
+
+# A first turn has no earlier size to have added to.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":1145,"window":1000000,"left":100,"added":"none"\}'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":459\}'
+
+# A turn with no completed request, so 0 context tokens, changes nothing.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 more
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"contextTokens":0,'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":459\}'
+exec hark session list
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":459\}'
+
+# The scripted runtime reports no window, and each session has its own context.
+exec hark session new --runtime scripted --script turns.txt
+exec sh -c 'hark session list | jq -r .[1].sessionId > scripted'
+exec sh -c 'hark message send --session $(cat scripted) hi'
+exec sh -c 'until hark session show $(cat scripted) | jq -e ".context.used == 190" >/dev/null; do sleep 0.01; done'
+exec sh -c 'hark session show $(cat scripted)'
+stdout '"context":\{"used":190,"window":"none","left":"none","added":"none"\}'
+exec hark session list
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":459\}.*"context":\{"used":190,"window":"none","left":"none","added":"none"\}'
+
+-- turns.txt --
+reply one

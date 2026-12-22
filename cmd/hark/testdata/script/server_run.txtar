@@ -1,0 +1,94 @@
+# hark server run listens on $HARK_SERVER and refuses a second server on it.
+exec hark server run --db $WORK/state/hark.db &serve&
+ready $WORK/hark.sock
+exec hark session new
+stdout '^\{"sessionId":"[0-9a-f-]{36}"\}$'
+! exec hark server run --db $WORK/other.db
+stderr '^error: hark already serving on .*/hark.sock$'
+! exists $WORK/other.db
+kill -INT serve
+wait serve
+stderr 'level=INFO msg=serving'
+stderr 'level=INFO msg=stopped'
+! exists $WORK/hark.sock
+
+# A stale socket from a killed server is replaced.
+! exec hark server run --db $WORK/state/hark.db &killed&
+ready $WORK/hark.sock
+kill -KILL killed
+wait killed
+exists $WORK/hark.sock
+exec hark server run --db $WORK/state/hark.db &again&
+ready $WORK/hark.sock
+kill -INT again
+wait again
+stderr 'level=INFO msg=stopped'
+! exists $WORK/hark.sock
+
+# A second server on the same database is refused, and removes its socket.
+exec hark server run --db $WORK/state/hark.db &first&
+ready $WORK/hark.sock
+! exec hark server run --socket $WORK/second.sock --db $WORK/state/hark.db
+stderr '^error: another hark server is using .*/state/hark.db$'
+! exists $WORK/second.sock
+kill -INT first
+wait first
+
+# A path that exists but isn't a socket is refused and left alone.
+! exec hark server run --socket $WORK/notes.txt --db $WORK/state/hark.db
+stderr '^error: .*/notes.txt exists and is not a socket; not replacing it$'
+cmp notes.txt notes.want
+
+# A startup failure after binding removes the socket.
+mkdir dbdir
+! exec hark server run --db $WORK/dbdir
+stderr '^error: '
+! exists $WORK/hark.sock
+
+# An unknown --effort is a usage error naming the levels, and leaves no socket.
+! exec hark server run --db $WORK/state/hark.db --effort turbo
+stderr '^error: invalid effort "turbo": want one of default, low, medium, high, xhigh, max$'
+stderr '^Usage: hark server run '
+! exists $WORK/hark.sock
+
+# --listen needs a token, and leaves no socket without it.
+! exec hark server run --db $WORK/state/hark.db --listen 127.0.0.1:0
+stderr '^error: listening on 127.0.0.1:0 needs a server token'
+! exists $WORK/hark.sock
+
+# With it, the server also listens on TCP and logs the address it got.
+env HARK_SERVER_TOKEN=server-secret
+exec hark server run --db $WORK/state/hark.db --listen 127.0.0.1:0 &tcp&
+ready $WORK/hark.sock
+kill -INT tcp
+wait tcp
+stderr 'level=INFO msg=serving socket=.*/hark.sock listen=127\.0\.0\.1:[0-9]+ db='
+! exists $WORK/hark.sock
+
+# An address it can't listen on fails after the socket was made, and removes
+# it.
+! exec hark server run --db $WORK/state/hark.db --listen 127.0.0.1:99999
+stderr '^error: listen tcp: address 99999: invalid port$'
+! exists $WORK/hark.sock
+env HARK_SERVER_TOKEN=
+
+# hark server run needs a socket, not a URL.
+env HARK_SERVER=http://127.0.0.1:7070
+! exec hark server run --db $WORK/state/hark.db
+stderr '^error: hark server run needs a socket; pass --socket$'
+env HARK_SERVER=$WORK/hark.sock
+
+# A malformed or missing --config is refused before serving.
+! exec hark server run --db $WORK/state/hark.db --config bad.toml
+stderr '^error: bad.toml: unknown keys bash.timeout$'
+! exec hark server run --db $WORK/state/hark.db --config missing.toml
+stderr '^error: missing.toml: open missing.toml: no such file or directory$'
+! exists $WORK/hark.sock
+
+-- bad.toml --
+[bash]
+timeout = "5s"
+-- notes.txt --
+my notes
+-- notes.want --
+my notes

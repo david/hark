@@ -1,0 +1,7 @@
+# Settings of hark tui. Copy to ~/.config/hark/tui.toml
+# ($XDG_CONFIG_HOME/hark/tui.toml), next to hark.toml. Each commented setting
+# shows the default. hark tui --help describes them.
+
+# The time under each message and at the start of each turn's end
+# line, in this machine's time zone.
+#time_format = "%m/%d/%Y · %-I:%M %p"

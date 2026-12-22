@@ -1,0 +1,142 @@
+# A session subscribes itself to any session's events with session subscribe,
+# not only its children's, and stops with session unsubscribe. Subscriptions
+# that would make a loop are refused. A, B, C, D and E are top-level sessions
+# that save their tokens in their first turn and then echo what they get.
+server start
+env A=00000000-0000-7000-8000-000000000001
+env B=00000000-0000-7000-8000-000000000002
+env C=00000000-0000-7000-8000-000000000003
+env D=00000000-0000-7000-8000-000000000004
+env E=00000000-0000-7000-8000-000000000005
+exec hark session new --runtime scripted --script s.txt
+exec hark session new --runtime scripted --script s.txt
+exec hark session new --runtime scripted --script s.txt
+exec hark session new --runtime scripted --script s.txt
+exec hark session new --runtime scripted --script s.txt
+stdout '"'$E'"'
+exec hark message send --session $A go
+exec hark message send --session $B go
+exec hark message send --session $C go
+await $A turn-ended
+await $B turn-ended
+await $C turn-ended
+
+# Nobody hears of A until someone subscribes.
+exec hark message send --session $A work
+await $A turn-ended 2
+exec hark events $B --type message-received
+! stdout 'session:'$A
+
+# B and C subscribe to A: each gets each of A's turn ends once.
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe $A'
+stdout '^\{"sessionId":"'$A'","subscriber":"'$B'","events":\["turn-ended"\]\}$'
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $C.token) hark session subscribe $A turn-ended'
+stdout '^\{"sessionId":"'$A'","subscriber":"'$C'","events":\["turn-ended"\]\}$'
+exec hark events $A --type subscribed
+stdout -count=2 '"type":"subscribed.v1"'
+stdout '"tags":\["session:'$A'","subscriber:'$B'"\]'
+exec hark message send --session $A work
+await $B message-received 2
+await $C message-received 2
+exec hark events $B --type message-received
+stdout -count=1 '"from":"session:'$A'","text":"\{\\"type\\":\\"turn-ended.v1\\",\\"reason\\":\\"completed\\",\\"errors\\":\[\],\\"durationMs\\":[0-9]+,\\"tokens\\":\{\\"in\\":110,\\"out\\":20\}\}"'
+exec hark events $C --type message-received
+stdout -count=1 '"from":"session:'$A'"'
+
+# Subscribing again replaces the list; the same list again records nothing.
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe $A session-killed'
+stdout '"events":\["session-killed"\]'
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe $A session-killed'
+exec hark events $A --type subscribed
+stdout -count=3 '"type":"subscribed.v1"'
+exec hark message send --session $A work
+await $C message-received 3
+exec timeout 10 sh -c 'until hark session show $B | grep -q "\"status\":\"idle\""; do sleep 0.01; done'
+exec hark events $B --type message-received
+stdout -count=1 '"from":"session:'$A'"'
+
+# C unsubscribes: nothing more reaches it. Again, there was nothing to end.
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $C.token) hark session unsubscribe $A'
+stdout '^\{"sessionId":"'$A'","unsubscribed":true\}$'
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $C.token) hark session unsubscribe $A'
+stdout '^\{"sessionId":"'$A'","unsubscribed":false\}$'
+exec hark events $A --type unsubscribed
+stdout -count=1 '"data":\{"sessionId":"'$A'","subscriber":"'$C'"\}'
+exec hark message send --session $A work
+await $A turn-ended 5
+exec hark events $C --type message-received
+stdout -count=2 '"from":"session:'$A'"'
+
+# A's events reach B, so A can't subscribe to B, nor C to B and then A to C.
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat $A.token) hark session subscribe $B'
+stderr '^error: subscribing to '$B' would close a loop: your events already reach it \('$A' → '$B'\)$'
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $C.token) hark session subscribe $B'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat $A.token) hark session subscribe $C'
+stderr '^error: subscribing to '$C' would close a loop: your events already reach it \('$A' → '$B' → '$C'\)$'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe $B'
+stderr '^error: a session can.t subscribe to itself'
+exec hark events --all --type subscribed
+stdout -count=4 '"type":"subscribed.v1"'
+
+# A child can't subscribe to the spawner that gets its turn ends.
+exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session new --title Kid --runtime scripted --script s.txt | grep -o "[0-9a-f-]\{36\}" > k.id'
+exec sh -c 'hark message send --session $(cat k.id) go'
+await $B message-received 3
+! exec sh -c 'K=$(cat k.id); HARK_SESSION_TOKEN=$(cat $K.token) hark session subscribe $B'
+stderr '^error: subscribing to '$B' would close a loop: your events already reach it \([0-9a-f-]{36} → '$B'\)$'
+exec sh -c 'hark events $(cat k.id) --type subscribed'
+stdout '"subscriber":"'$B'","events":\["turn-ended"\]'
+
+# Killed, archived and missing sessions can't be subscribed to, and only a
+# session can subscribe or unsubscribe.
+exec hark session kill $D
+exec hark session archive $E
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe $D'
+stderr '^error: session '$D' is killed$'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe $E'
+stderr '^error: session '$E' is archived$'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat $B.token) hark session subscribe 00000000-0000-7000-8000-0000000000ff'
+stderr '^error: session 00000000-0000-7000-8000-0000000000ff not found$'
+! exec hark session subscribe $A
+stderr '^error: subscribing needs a session to deliver to'
+! exec hark session unsubscribe $A
+stderr '^error: subscribing needs a session to deliver to'
+! exec hark session subscribe $A turn-ended extra
+stderr 'want 1 or 2 arguments, got 3'
+
+# B kept session-killed: killing A reaches it, and C, unsubscribed, got
+# nothing more.
+exec hark session kill $A
+await $B message-received 4
+exec hark events $B --type message-received
+stdout '"from":"session:'$A'","text":"\{\\"type\\":\\"session-killed.v1\\",\\"by\\":\\"user\\"\}"'
+exec hark events $C --type message-received
+stdout -count=2 '"from":"session:'$A'"'
+
+-- s.txt --
+bash {"command":"printf %s \"$HARK_SESSION_TOKEN\" > \"$WORK/$HARK_SESSION_ID.token\"","description":"Save the token"}
+reply saved
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input

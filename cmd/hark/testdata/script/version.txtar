@@ -1,0 +1,19 @@
+# hark --version is this program's version and commit, with no server needed.
+# A test binary has neither.
+exec hark --version
+stdout '^{"version":"devel","commit":"unknown"}$'
+! exec hark server version
+stderr '^error: no hark server at '
+
+# hark server version is the running server's, so a server that still runs an
+# older hark is told apart, from another machine too.
+env HARK_SERVER_TOKEN=server-secret
+server start --listen
+exec hark server version
+stdout '^{"version":"v0.1.0-test","commit":"0123abc"}$'
+env HARK_SERVER=$HARK_TCP
+exec hark server version
+stdout '^{"version":"v0.1.0-test","commit":"0123abc"}$'
+env HARK_SERVER_TOKEN=
+! exec hark server version
+stderr '^error: this server needs HARK_SERVER_TOKEN$'

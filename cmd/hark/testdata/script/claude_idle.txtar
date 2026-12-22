@@ -1,0 +1,21 @@
+# A claude with no turn for the idle timeout exits. The next message starts a
+# new one that resumes the same Claude session, and binds nothing new.
+claude-script reply reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec sh -c 'pid=$(cat $FAKE_CLAUDE_DIR/log/1/pid); for i in $(seq 300); do kill -0 $pid 2>/dev/null || exit 0; sleep 0.1; done; exit 1'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended,runtime-session-bound
+stdout -count=1 '"type":"runtime-session-bound.v1"'
+stdout -count=2 '"reason":"completed"'
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '^--resume$'
+exec sh -c 'test "$(tail -1 $FAKE_CLAUDE_DIR/log/1/argv)" = "$(tail -1 $FAKE_CLAUDE_DIR/log/2/argv)"'
+
+-- hark.toml --
+[claude]
+idle-timeout = "100ms"

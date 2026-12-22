@@ -1,0 +1,49 @@
+# hark mw run runs the configured chain here, around hark mw exec.
+env XDG_CONFIG_HOME=$WORK/config
+mkdir config/hark
+cp upper.toml config/hark/hark.toml
+chmod 755 shout.sh
+stdin request.json
+exec hark mw run
+cmp stdout upper.want
+
+# Programs given as arguments replace the configured chain.
+stdin request.json
+exec hark mw run ./shout.sh
+cmp stdout shout.want
+
+# --max-output and --config apply as they would on the server.
+stdin request.json
+exec hark mw run --max-output 3 ./shout.sh
+cmp stdout cut.want
+stdin request.json
+exec hark mw run --config cut.toml
+cmp stdout cut-upper.want
+
+# A broken chain prints the failed call the agent would get.
+stdin request.json
+exec hark mw run ./missing.sh
+stdout '^\{"exitCode":126,"stdout":"","stderr":"hark: middleware chain failed: '
+! exec hark mw run --config nope.toml
+stderr '^error: nope.toml: open nope.toml: no such file or directory$'
+
+-- request.json --
+{"command":"echo hello","description":"Say hello","env":{},"stdin":"","session":"00000000-0000-7000-8000-000000000001"}
+-- upper.toml --
+[bash]
+middleware = [{ sh = '"$@" | sed s/hello/HELLO/' }]
+-- cut.toml --
+[bash]
+max-output = "2"
+middleware = [{ sh = '"$@" | sed s/he/HE/' }]
+-- shout.sh --
+#!/bin/sh
+"$@" | sed 's/hello/hello!/'
+-- upper.want --
+{"exitCode":0,"stdout":"HELLO\n","stderr":""}
+-- shout.want --
+{"exitCode":0,"stdout":"hello!\n","stderr":""}
+-- cut.want --
+{"exitCode":0,"stdout":"hel\n[truncated: 6 B total]","stderr":""}
+-- cut-upper.want --
+{"exitCode":0,"stdout":"HE\n[truncated: 6 B total]","stderr":""}

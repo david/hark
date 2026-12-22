@@ -1,0 +1,75 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+stdin text.txt
+exec hark-schedule add weekly-cost --at '2099-01-01 09:00' --model sonnet --effort low --stdin
+stdout '^\{"name":"weekly-cost","at":"2099-01-01 09:00","unit":"hark-schedule-weekly-cost.timer"\}$'
+exists config/systemd/user/hark-schedule-weekly-cost.timer
+exists config/systemd/user/hark-schedule-weekly-cost.service
+grep 'OnCalendar=2099-01-01 09:00' config/systemd/user/hark-schedule-weekly-cost.timer
+grep '^systemctl --user enable --now hark-schedule-weekly-cost.timer$' calls.log
+! grep 'q"uote' config/systemd/user/hark-schedule-weekly-cost.service
+
+# the stored text round-trips exactly
+exec sh -c 'sed -n "s/^Environment=HARK_SCHEDULE=//p" config/systemd/user/hark-schedule-weekly-cost.service > payload'
+exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run weekly-cost'
+cmp sent.txt text.txt
+grep 'hark session new --cwd .* --model sonnet --effort low' calls.log
+grep 'hark message send --session S1 --stdin' calls.log
+
+# the text as an argument
+exec hark-schedule add arg --at '2099-01-01 09:00' -- '-starts with a dash'
+exec sh -c 'sed -n "s/^Environment=HARK_SCHEDULE=//p" config/systemd/user/hark-schedule-arg.service > payload'
+exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run arg'
+grep '^-starts with a dash$' sent.txt
+
+# refused: nothing written
+! exec hark-schedule add past --at '2020-01-01 09:00' hi
+stderr 'error: time "2020-01-01 09:00" is not in the future'
+! exists config/systemd/user/hark-schedule-past.timer
+! exists config/systemd/user/hark-schedule-past.service
+! exec hark-schedule add weekly --at 'Mon 09:00' hi
+stderr 'error: time "Mon 09:00" repeats'
+! exists config/systemd/user/hark-schedule-weekly.service
+! exec hark-schedule add bad --at 'garbage' hi
+stderr 'error: invalid time "garbage"'
+! exists config/systemd/user/hark-schedule-bad.service
+! exec hark-schedule add 'Bad Name' --at '2099-01-01 09:00' hi
+stderr 'invalid name'
+! exec hark-schedule add empty --at '2099-01-01 09:00' ' '
+stderr 'text is empty'
+! exec hark-schedule add nodir --at '2099-01-01 09:00' --cwd /no/such/dir hi
+stderr 'is not a directory'
+! exists config/systemd/user/hark-schedule-nodir.service
+! exec hark-schedule add noat hi
+stderr '--at is required'
+
+# existing name
+cp config/systemd/user/hark-schedule-weekly-cost.service before
+! exec hark-schedule add weekly-cost --at '2099-01-01 09:00' other
+stderr 'error: schedule "weekly-cost" already exists'
+cmp config/systemd/user/hark-schedule-weekly-cost.service before
+
+-- text.txt --
+Line one with "double" and 'single' quotes, 50% of $HOME and ${X} and $$,
+a backslash \ and \n, %h %% %t,
+	a tab, unicode é ✓,
+
+and a last line.
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+-- bin/systemd-analyze --
+#!/bin/sh
+for a; do spec=$a; done
+case "$spec" in
+  Mon*) echo "    Next elapse: Mon 2099-01-05 09:00:00 UTC"; echo "   Iteration #2: Mon 2099-01-12 09:00:00 UTC" ;;
+  2099-*) echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC" ;;
+  2020-*) echo "    Next elapse: never" ;;
+  *) echo "Failed to parse calendar specification" >&2; exit 1 ;;
+esac
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+if [ "$1 $2" = "session new" ]; then echo "{\"sessionId\":\"S1\"}"; else cat > "$WORK/sent.txt"; fi
+

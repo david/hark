@@ -1,0 +1,44 @@
+# Claude's bash goes through hark: it's recorded, runs through hark mw exec, and
+# Claude gets the result as JSON.
+claude-script echo bash_env bash_invalid echo
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi` with the bash tool, then reply done.'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-requested,tool-call-completed
+stdout '"type":"tool-call-requested.v1".*"command":"echo hi","description":"Print hi","env":\{\},"stdin":""'
+stdout '"type":"tool-call-completed.v1".*"exitCode":0,"stdout":"hi\\n","stderr":""'
+exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+stdout '"mcp_response":\{"jsonrpc":"2.0","id":2,"result":\{"content":\[\{"type":"text","text":"\{\\"exitCode\\":0,\\"stdout\\":\\"hi\\\\n\\",\\"stderr\\":\\"\\"\}"\}\],"isError":false\}\}'
+
+# The command has the session's hark variables, and the hark binary on PATH.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Print your variables.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"stdout":"00000000-0000-7000-8000-000000000001\\n[^"]*/hark.sock\\ntoken\\n[^"]*/hark\\n"'
+
+# An invalid input, such as one without a description, is refused with the
+# reason, and nothing is recorded.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run nothing.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-requested
+stdout -count=2 '"type":"tool-call-requested.v1"'
+exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+stdout '"text":"invalid bash input: command is blank"\}\],"isError":true'
+stdout '"text":"invalid bash input: [^}]*cwd[^}]*\}\],"isError":true'
+stdout '"text":"invalid bash input: description is blank"\}\],"isError":true'
+
+# A middleware that refuses is the result Claude gets, and the one recorded.
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000017 'Run `echo hi` with the bash tool, then reply done.'
+await 00000000-0000-7000-8000-000000000017 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000017 --type tool-call-completed
+stdout '"exitCode":1,"stdout":"","stderr":"denied"'
+exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout 'stderr\\":\\"denied'
+
+-- hark.toml --
+[stream]
+text-flush = "1h"
+[bash]
+middleware = [{ sh = 'case "$HARK_SESSION_ID" in *17) echo "{\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"denied\"}" ;; *) exec "$@" ;; esac' }]

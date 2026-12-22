@@ -1,0 +1,15 @@
+# A Claude Code older than 2.1.248 is refused before any prompt is sent.
+claude-script reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["Claude Code 2.1.100 is too old; 2.1.248 or later is required. Run claude update."\]'
+exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+stdout '"subtype":"initialize"'
+! stdout '"type":"user"'
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_VERSION = "2.1.100" }

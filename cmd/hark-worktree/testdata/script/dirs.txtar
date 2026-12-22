@@ -1,0 +1,31 @@
+exec git init -q -b trunk repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+exec git commit -q --allow-empty -m init
+mkdir ../worktrees
+env HARK_SESSION_ID=S
+
+exec hark-worktree new --dir ../elsewhere a
+stdout 'elsewhere/a$'
+exists ../elsewhere/a/.git
+! exists ../worktrees/a
+
+exec git config hark.worktreesDir ../cfg
+exec hark-worktree new b
+stdout 'cfg/b$'
+exists ../cfg/b/.git
+
+exec git config hark.worktreesDir inside
+exec hark-worktree new c
+stdout 'repo/inside/c$'
+
+exec hark-worktree new --dir ../flagwins d
+stdout 'flagwins/d$'
+
+cd ../cfg/b
+exec hark-worktree new e
+stdout 'repo/inside/e$'
+exec hark-worktree list
+stdout 'cfg/b'
+stdout 'elsewhere/a'

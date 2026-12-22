@@ -1,0 +1,67 @@
+# On a machine without hark, --server puts the programs and units in place,
+# starts nothing and says what to run next.
+release v1.0.0
+exec v1.0.0/install.sh --server
+stdout '^hark v1\.0\.0 \(commit 0123abc\) for a server\. Installed until now: no hark\.$'
+stdout '^The programs go into ~/\.local/bin, and the systemd user units into ~/\.config/systemd/user\.$'
+stdout '^- added ~/\.local/bin/hark$'
+stdout '^- added ~/\.config/systemd/user/hark\.service$'
+stdout '^1\. systemctl --user daemon-reload$'
+stdout '^2\. systemctl --user enable --now hark hark-compactor$'
+stdout 'There is no ~/\.config/hark/hark\.toml'
+stdout 'unless you run: loginctl enable-linger "\$\(id -un\)"$'
+! stdout 'restart hark'
+exec home/.local/bin/hark --version
+stdout v1.0.0
+exists home/.local/bin/hark-tui home/.local/bin/hark-compactor home/.local/bin/hark-titler home/.local/bin/hark-schedule home/.local/bin/hark-worktree
+cmp home/.config/systemd/user/hark.service v1.0.0/doc/examples/hark.service
+cmp home/.config/systemd/user/hark-compactor.service v1.0.0/doc/examples/hark-compactor.service
+cmp home/.config/systemd/user/hark-titler.service v1.0.0/doc/examples/hark-titler.service
+! exists home/.agents v1.0.0/skills
+cmp home/.local/share/hark/hark.example.toml v1.0.0/doc/examples/hark.toml
+! exists home/.config/hark
+! grep FORBIDDEN systemd/calls
+
+# Again, it changes nothing, but still says what is left to run.
+snapshot home before.txt
+exec v1.0.0/install.sh --server
+stdout '^The programs go into ~/\.local/bin, and'
+stdout '^none: everything was already in place$'
+stdout 'systemctl --user enable --now hark hark-compactor$'
+snapshot home after.txt
+cmp before.txt after.txt
+
+# Once hark runs, and its server says so, nothing is left. HARK_SERVER may be
+# set to another machine's.
+env HARK_SERVER=http://elsewhere:7070
+exec v1.0.0/bin/hark --version
+cp stdout running
+cp v1.0.0/RELEASE systemd/hark.active
+cp v1.0.0/RELEASE systemd/hark.enabled
+cp v1.0.0/RELEASE systemd/hark-compactor.active
+cp v1.0.0/RELEASE systemd/hark-compactor.enabled
+exec v1.0.0/install.sh --server
+stdout '^nothing: the running server says it is hark v1\.0\.0$'
+
+# A server that says otherwise, or nothing, is not up to date.
+cp other-version running
+exec v1.0.0/install.sh --server
+! stdout '^nothing'
+stdout '^1\. systemctl --user restart hark$'
+stdout '^   HARK_SERVER=/run/test/hark\.sock ~/\.local/bin/hark session list --children'
+stdout '^   HARK_SERVER=/run/test/hark\.sock ~/\.local/bin/hark server version   # v1\.0\.0$'
+rm running
+exec v1.0.0/install.sh --server
+! stdout '^nothing'
+stdout '^1\. hark is active, but the server doesn''t tell its version at /run/test/hark\.sock'
+stdout '^   journalctl --user -u hark -n 20 --no-pager$'
+
+# Without a user manager to ask, it lists the commands for both cases.
+cp v1.0.0/RELEASE systemd/down
+exec v1.0.0/install.sh --server
+stdout '^2\. systemctl --user enable --now hark-compactor$'
+stdout '^3\. systemctl --user enable --now hark$'
+stdout '^4\. systemctl --user restart hark   # only if it was running'
+
+-- other-version --
+{"version":"v0.9.0","commit":"0123abc"}

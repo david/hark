@@ -1,0 +1,198 @@
+package migrations
+
+import (
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+)
+
+var log = slog.New(slog.DiscardHandler)
+
+var at = time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+func fsOf(n int) fstest.MapFS {
+	m := fstest.MapFS{
+		"00001_a.sql": {Data: []byte("-- +goose Up\nCREATE TABLE t (v TEXT);\nINSERT INTO t VALUES ('old');\n")},
+		"00002_b.sql": {Data: []byte("-- +goose Up\nUPDATE t SET v = 'new';\n")},
+	}
+	for name := range m {
+		if name[:5] > fmt.Sprintf("%05d", n) {
+			delete(m, name)
+		}
+	}
+	return m
+}
+
+func run(t *testing.T, path string, n int, now time.Time) error {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path+pragmas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	return up(t.Context(), log, db, path, fsOf(n), func() time.Time { return now })
+}
+
+func value(t *testing.T, path string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var v string
+	if err := db.QueryRow("SELECT v FROM t").Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func backups(t *testing.T, dir string) []string {
+	t.Helper()
+	m, _ := filepath.Glob(filepath.Join(dir, "*.bak-*"))
+	return m
+}
+
+func TestBackupBeforePendingMigration(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "events.sqlite")
+	if err := run(t, path, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	if got := backups(t, dir); len(got) != 0 {
+		t.Fatalf("fresh database was backed up: %v", got)
+	}
+	if err := run(t, path, 2, at); err != nil {
+		t.Fatal(err)
+	}
+	want := path + ".bak-1-20260102T030405Z"
+	if got := backups(t, dir); len(got) != 1 || got[0] != want {
+		t.Fatalf("backups = %v, want %s", got, want)
+	}
+	if v := value(t, want); v != "old" {
+		t.Fatalf("backup value = %q", v)
+	}
+	if v := value(t, path); v != "new" {
+		t.Fatalf("migrated value = %q", v)
+	}
+}
+
+func TestNothingPendingNoBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	for range 2 {
+		if err := run(t, path, 2, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := backups(t, dir); len(got) != 0 {
+		t.Fatalf("backups = %v", got)
+	}
+}
+
+func TestBackupFailureStopsMigration(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	if err := run(t, path, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	target := path + ".bak-1-20260102T030405Z"
+	if err := os.WriteFile(target, []byte("in the way"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := run(t, path, 2, at)
+	if err == nil || !strings.Contains(err.Error(), target) {
+		t.Fatalf("err = %v, want it to name %s", err, target)
+	}
+	if v := value(t, path); v != "old" {
+		t.Fatalf("database changed: %q", v)
+	}
+}
+
+func TestPruneKeepsNewestThree(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "events.sqlite")
+	if err := run(t, path, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	keep := []string{
+		"events.sqlite.bak-1-20250101T000000Z",
+		"events.sqlite.bak-1-20250102T000000Z",
+		"events.sqlite.bak-1-20250103T000000Z",
+		"events.sqlite.bak-1-20250104T000000Z",
+		"events.sqlite.bak-1-20250105T000000Z",
+	}
+	unrelated := []string{"events.sqlite.bak-x", "events.sqlite.bak-1-2025", "other.sqlite.bak-1-20240101T000000Z", "events.sqlite.bak-1-20240101T000000Z.old", "notes.txt"}
+	for _, n := range append(slices.Clone(keep), unrelated...) {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run(t, path, 2, at); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, b := range backups(t, dir) {
+		got = append(got, filepath.Base(b))
+	}
+	slices.Sort(got)
+	want := []string{"events.sqlite.bak-1-20240101T000000Z.old", "events.sqlite.bak-1-2025", "events.sqlite.bak-x", "events.sqlite.bak-1-20250104T000000Z", "events.sqlite.bak-1-20250105T000000Z", "events.sqlite.bak-1-20260102T030405Z", "other.sqlite.bak-1-20240101T000000Z"}
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "notes.txt")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPruneKeepsTheNewBackupEvenIfOlderOnesSortLater(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	if err := run(t, path, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"20300101", "20300102", "20300103"} {
+		os.WriteFile(filepath.Join(dir, "hark.db.bak-1-"+d+"T000000Z"), []byte("x"), 0o600)
+	}
+	if err := run(t, path, 2, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path + ".bak-1-20260102T030405Z"); err != nil {
+		t.Fatal(err)
+	}
+	if got := backups(t, dir); len(got) != 3 {
+		t.Fatalf("backups = %v", got)
+	}
+}
+
+func TestFailedMigrationRemovesNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	if err := run(t, path, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"20250101", "20250102", "20250103"} {
+		os.WriteFile(filepath.Join(dir, "hark.db.bak-1-"+d+"T000000Z"), []byte("x"), 0o600)
+	}
+	db, err := sql.Open("sqlite", "file:"+path+pragmas)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bad := fsOf(1)
+	bad["00002_b.sql"] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT * FROM missing;\n")}
+	if err := up(t.Context(), log, db, path, bad, func() time.Time { return at }); err == nil {
+		t.Fatal("migration should fail")
+	}
+	if got := backups(t, dir); len(got) != 4 {
+		t.Fatalf("backups = %v, want the 3 old ones and the new one", got)
+	}
+}

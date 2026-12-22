@@ -1,0 +1,67 @@
+# An unknown command NAME runs hark-NAME from PATH, with the arguments as
+# given, the same environment and streams, and its exit status.
+chmod 755 bin/hark-foo
+chmod 755 bin/hark-fail
+chmod 755 bin/hark-exec
+chmod 755 bin/hark-mw
+chmod 755 bin/hark-session
+env PATH=$WORK/bin:$PATH
+env HARK_X=from-env
+stdin in.txt
+exec hark foo a 'b c' --x
+cmp stdout foo.txt
+stderr '^foo stderr$'
+
+exec sh -c 'hark fail; echo $?'
+stdout '^3$'
+
+# A built-in command, or a word that starts one, never runs an external one.
+stdin exec.json
+exec hark mw exec
+stdout builtin
+! stdout external
+! exec hark session frob
+stderr '^error: unknown command "session frob"$'
+! stdout external
+
+# hark exec was renamed hark mw exec, with no alias: exec is now a free name.
+exec hark exec
+stdout external
+
+# Without hark-NAME, or with a NAME that can't be a command, it's still a usage
+# error.
+! exec hark nope
+stderr '^error: unknown command "nope"$'
+! exec hark --nope
+stderr '^error: unknown command "--nope"$'
+! exec hark ../bin/foo
+stderr '^error: unknown command "../bin/foo"$'
+
+-- exec.json --
+{"command":"echo builtin"}
+-- in.txt --
+input line
+-- bin/hark-foo --
+#!/bin/sh
+printf '%s\n' "${0##*/}" "$@" "$HARK_X"
+cat
+echo 'foo stderr' >&2
+-- bin/hark-fail --
+#!/bin/sh
+exit 3
+-- bin/hark-exec --
+#!/bin/sh
+echo external
+-- bin/hark-mw --
+#!/bin/sh
+echo external
+-- bin/hark-session --
+#!/bin/sh
+echo external
+-- foo.txt --
+hark-foo
+a
+b c
+--x
+from-env
+input line

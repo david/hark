@@ -1,0 +1,49 @@
+# Each message starts a turn on the default runtime, so this test matches
+# events by pattern rather than by position.
+server start
+exec hark session new
+
+# A message is recorded from the user, and its ID printed at once.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+cmp stdout first.json
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '^\{"position":3,"type":"message-received.v1","tags":\["message:00000000-0000-7000-8000-000000000002","session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","messageId":"00000000-0000-7000-8000-000000000002","from":"user","text":"hi","images":\[\]\},"metadata":\{"actor":"user","client":"none"\},"recordedAt":"[^"]+"\}$'
+
+# --stdin sends the input exactly, newlines included.
+stdin multi.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --stdin
+stdout '^\{"messageId":"[0-9a-f-]{36}"\}$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"from":"user","text":"first line\\n\\n  indented line\\n","images":\[\]\}'
+
+# Both TEXT and --stdin, neither, or blank text are usage errors, and nothing
+# is recorded.
+stdin multi.txt
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --stdin hi
+stderr '^error: give the text either as one argument or with --stdin$'
+stderr '^Usage: hark message send'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001
+stderr '^error: give the text either as one argument or with --stdin$'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 ' '
+stderr '^error: the message text is blank$'
+stdin blank.txt
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --stdin
+stderr '^error: the message text is blank$'
+! exec hark message send hi
+stderr '^error: --session is required$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout -count=2 '"type":"message-received.v1"'
+
+# A session that doesn't exist.
+! exec hark message send --session 00000000-0000-7000-8000-000000000009 hi
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+
+-- first.json --
+{"messageId":"00000000-0000-7000-8000-000000000002"}
+-- multi.txt --
+first line
+
+  indented line
+-- blank.txt --
+ 
+	

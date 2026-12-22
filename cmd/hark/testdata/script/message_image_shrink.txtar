@@ -1,0 +1,37 @@
+# hark message send --image first makes an image what Claude sees: a long
+# side over 1568 pixels is scaled down to it, keeping its shape and format,
+# and an image still over 3.75 MB, 5 MB in base64, becomes a JPEG. What's
+# stored, and what the agent gets, is that image.
+png 3136 1000 wide.png
+png 1300 1300 noise noisy.png
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image wide.png 'how wide is [image]?'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"images":\[\{"number":1,"id":"[0-9a-f]{64}","mediaType":"image/png","size":\d+\}\]'
+# A PNG's width and height are bytes 17 to 24.
+sqlq 'select hex(substr(data, 17, 8)) from images'
+stdout '^00000620000001F4$'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image noisy.png 'what is [image]?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '\[image 2\] image/jpeg, \d+ bytes'
+sqlq 'select count(*) from images where media_type = ''image/jpeg'' and length(data) <= 3932160'
+stdout '^1$'
+
+# The server refuses an image over 5 MB in base64, which hark can't shrink,
+# and records nothing.
+exec sh -c '{ printf ''RIFF\000\000\000\000WEBPVP8 ''; head -c 4000000 /dev/zero; } > big.webp'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image big.webp 'and [image]?'
+stderr '^error: image 3 is 4000016 bytes, 5333356 in base64; an image may be at most 5242880 bytes \(5 MB\) in base64$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout -count=2 '"type":"message-received.v1"'
+sqlq 'select count(*) from images'
+stdout '^2$'
+
+-- turns.txt --
+reply-input
+---
+reply-input

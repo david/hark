@@ -1,0 +1,87 @@
+package sessions
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"math"
+
+	"hark/events"
+)
+
+// ContextSize is how full a session's context is, projected from its events. Its zero value knows nothing.
+type ContextSize struct {
+	window, used int64
+	// base is the size the next turn's growth is counted from, or 0 when that turn's size can't be compared with it.
+	base  int64
+	added *int64
+	// compacted is set until a turn tells the size after a compaction.
+	compacted bool
+	// fork is a compacted fork no turn runs on yet. A turn that ends while there is one ran beside the compaction, in
+	// the old runtime session, so its size is the old context's.
+	fork *events.RuntimeSessionID
+}
+
+func (c ContextSize) WindowReported(e events.ContextWindowReported) ContextSize {
+	c.window = e.ContextWindow.Int()
+	return c
+}
+
+func (c ContextSize) Compacted(e events.SessionCompacted) ContextSize {
+	c.base = 0
+	if fork, ok := e.Fork.Fork(); ok {
+		c.used, c.added, c.compacted, c.fork = 0, nil, true, &fork.RuntimeSessionID
+	}
+	return c
+}
+
+// Bound follows the loop's own rule for when a fork stops waiting: a turn bound it, or bound a runtime session that
+// started some other way, so that the fork is lost.
+func (c ContextSize) Bound(e events.RuntimeSessionBound) ContextSize {
+	if e.Start != events.StartedCompaction {
+		c.base, c.fork = 0, nil
+	} else if c.fork != nil && *c.fork == e.RuntimeSessionID {
+		c.fork = nil
+	}
+	return c
+}
+
+func (c ContextSize) TurnEnded(e events.TurnEnded) ContextSize {
+	tokens := e.ContextTokens.Int()
+	// A turn with no completed request has 0 tokens: the context is as it was.
+	if tokens == 0 || c.fork != nil {
+		return c
+	}
+	c.added = nil
+	if c.base > 0 {
+		added := tokens - c.base
+		c.added = &added
+	}
+	c.used, c.base, c.compacted = tokens, tokens, false
+	return c
+}
+
+func (c ContextSize) MarshalJSONTo(enc *jsontext.Encoder) error {
+	view := struct {
+		Used   any `json:"used"`
+		Window any `json:"window"`
+		Left   any `json:"left"`
+		Added  any `json:"added"`
+	}{"none", "none", "none", "none"}
+	if c.compacted {
+		view.Used = "compacted"
+	}
+	if c.used > 0 {
+		view.Used = c.used
+	}
+	if c.window > 0 {
+		view.Window = c.window
+	}
+	if c.used > 0 && c.window > 0 {
+		// Rounded as hark tui's gauge is.
+		view.Left = 100 - min(100, int64(math.Round(float64(c.used)*100/float64(c.window))))
+	}
+	if c.added != nil {
+		view.Added = *c.added
+	}
+	return json.MarshalEncode(enc, view)
+}

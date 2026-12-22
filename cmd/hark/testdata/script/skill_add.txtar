@@ -1,0 +1,82 @@
+# A session's skill list names its skills without paths and says how to load
+# one; the skills are recorded in context-loaded when the session is created.
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout 'Skills \(when a skill''s description matches the task, load it with `hark skill add NAME`\):\\n- review: Review code.'
+! stdout 'SKILL.md'
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-loaded
+stdout '"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","files":\[\],"skills":\[\{"name":"review","description":"Review code.","path":"'$WORK'/proj/.agents/skills/review/SKILL.md","sha256":"[0-9a-f]{64}"\}\]\}'
+
+# The agent adds a skill from its own list wherever its bash has cd'd: its
+# SKILL.md is printed and registered as hark context add does, and the
+# skill-added event names the bash call that ran it.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"stdout":"File '$WORK'/proj/.agents/skills/review/SKILL.md:\\n\\n---\\nname: review\\ndescription: Review code.\\n---\\n\\n# Review\\n\\nRead scripts/check.sh.\\n"'
+stdout '"exitCode":1,"stdout":"","stderr":"error: no skill \\"deploy\\" \(skills: review\)\\n"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-requested,skill-added,context-loaded
+stdout '"type":"tool-call-requested.v1","tags":\["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000004","turn:00000000-0000-7000-8000-000000000003"\]'
+stdout '"type":"skill-added.v1","tags":\["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000004","turn:00000000-0000-7000-8000-000000000003"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000004","skill":"review","path":"'$WORK'/proj/.agents/skills/review/SKILL.md"\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001"'
+stdout '"type":"context-loaded.v1",.*"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","files":\[\{"path":"'$WORK'/proj/.agents/skills/review/SKILL.md","sha256":"71fff606e035ead9cb8be404a285271907ee310e713b44ad4a02ea611d839555"\}\],"skills":"none"\}'
+
+# A session whose frozen prompt says hark skill read gets exactly skill add,
+# and the alias is not listed.
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout -count=2 '"stdout":"File '$WORK'/proj/.agents/skills/review/SKILL.md:\\n\\n---\\nname: review'
+exec hark events 00000000-0000-7000-8000-000000000001 --type skill-added
+stdout -count=2 '"type":"skill-added.v1"'
+exec hark skill --help
+stdout 'hark skill add NAME'
+! stdout 'skill read'
+exec hark skill read --help
+stdout 'The old name of hark skill add'
+
+# Outside a session, a skill comes from the directory's skills, as hark context
+# finds them, and nothing is recorded.
+exec hark skill add review --cwd proj
+cmpenv stdout review.txt
+exec hark skill read review --cwd proj
+cmpenv stdout review.txt
+exec hark events --all --type skill-added
+stdout -count=2 '"type":"skill-added.v1"'
+! exec hark skill add review
+stderr '^error: no skill "review": there are no skills$'
+
+# A database from before skill-added migrates in place: each skill-read.v1
+# becomes skill-added.v1, its data and tags unchanged.
+server stop
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cp stdout events.before
+sql 'update events set type = ''skill-read.v1'' where type = ''skill-added.v1''; delete from goose_db_version where version_id >= 7'
+server start
+server stop
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cmp stdout events.before
+
+-- agent.txt --
+bash {"command":"cd /tmp && hark skill add review","description":"Load the review skill"}
+bash {"command":"hark skill add deploy","description":"Load a skill the session doesn't have"}
+bash {"command":"hark skill read review","description":"Load the review skill by its old name"}
+reply done
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Review code.
+---
+
+# Review
+
+Read scripts/check.sh.
+-- review.txt --
+File $WORK/proj/.agents/skills/review/SKILL.md:
+
+---
+name: review
+description: Review code.
+---
+
+# Review
+
+Read scripts/check.sh.

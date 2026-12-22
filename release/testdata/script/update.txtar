@@ -1,0 +1,81 @@
+# A machine with a hark installed by hand: its own settings and skill, an
+# edited unit, one that is a symlink, a .old from before, and no compactor.
+release v1.0.0
+release v2.0.0
+mkdir home/.local/bin home/.config/systemd/user home/.config/hark home/.agents/skills/hark-schedule dotfiles
+cp old-hark home/.local/bin/hark
+exec chmod 755 home/.local/bin/hark
+cp edited home/.config/systemd/user/hark.service
+cp older home/.config/systemd/user/hark.service.old
+cp linked dotfiles/hark-titler.service
+symlink home/.config/systemd/user/hark-titler.service -> ../../../../dotfiles/hark-titler.service
+cp my-settings home/.config/hark/hark.toml
+cp my-skill home/.agents/skills/hark-schedule/SKILL.md
+cp edited systemd/hark.active
+cp edited systemd/hark.enabled
+cp yes systemd/hark.reload
+snapshot home/.config/hark settings-before.txt
+
+exec v1.0.0/install.sh --server
+stdout 'Installed until now: a hark too old to tell its version\.$'
+stdout '^- updated ~/\.local/bin/hark$'
+stdout '^- updated ~/\.config/systemd/user/hark\.service \(the previous one is kept as ~/\.config/systemd/user/hark\.service\.old\.1\)$'
+stdout '^- updated ~/\.config/systemd/user/hark-titler\.service \(it was a symlink to .*dotfiles/hark-titler\.service, which is left as it is; the previous one is kept as ~/\.config/systemd/user/hark-titler\.service\.old\)$'
+! stdout 'There is no ~/\.config/hark/hark\.toml'
+
+# The compactor comes before the restart, which is warned about.
+stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark-titler\.service\.old ~/\.config/systemd/user/hark\.service\.old\.1$'
+stdout '^2\. systemctl --user daemon-reload$'
+stdout '^3\. systemctl --user enable --now hark-compactor$'
+stdout '^4\. systemctl --user restart hark$'
+stdout 'WARNING: this cuts off every running turn'
+! stdout 'You are in a hark session'
+! grep FORBIDDEN systemd/calls
+
+exec home/.local/bin/hark --version
+stdout v1.0.0
+cmp home/.config/systemd/user/hark.service v1.0.0/doc/examples/hark.service
+cmp home/.config/systemd/user/hark.service.old.1 edited
+cmp home/.config/systemd/user/hark.service.old older
+cmp home/.config/systemd/user/hark-titler.service v1.0.0/doc/examples/hark-titler.service
+exec readlink home/.config/systemd/user/hark-titler.service.old
+stdout dotfiles/hark-titler.service
+cmp dotfiles/hark-titler.service linked
+cmp home/.agents/skills/hark-schedule/SKILL.md my-skill
+snapshot home/.config/hark settings-after.txt
+cmp settings-before.txt settings-after.txt
+
+# From a hark session, it says who has to restart the server.
+env HARK_SESSION_ID=00000000-0000-7000-8000-000000000001
+exec v1.0.0/install.sh --server
+stdout '^none: everything was already in place$'
+stdout 'You are in a hark session, so it would cut off your own turn: ask the user to run it\.$'
+env HARK_SESSION_ID=
+
+# What the last install put there is replaced without keeping it.
+cp edited v2.0.0/doc/examples/hark.service
+exec v2.0.0/install.sh --server
+stdout 'Installed until now: hark v1\.0\.0\.$'
+stdout '^- updated ~/\.config/systemd/user/hark\.service$'
+cmp home/.config/systemd/user/hark.service edited
+! exists home/.config/systemd/user/hark.service.old.2
+
+-- old-hark --
+#!/bin/sh
+echo "error: unknown command" >&2
+exit 2
+-- edited --
+[Service]
+ExecStart=%h/.local/bin/hark server run --listen 100.x.y.z:7070
+-- older --
+from an earlier update
+-- linked --
+[Service]
+ExecStart=%h/.local/bin/hark-titler --llm cat
+-- my-settings --
+[server]
+model = "opus"
+-- my-skill --
+mine
+-- yes --
+yes

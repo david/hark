@@ -1,0 +1,24 @@
+# A skill folder may be a symlink, as when skills live in a dotfiles repo. One
+# whose target is missing is skipped with a reason; symlinks to files are
+# ignored like any other file.
+mkdir home/.agents/skills
+symlink home/.agents/skills/linked -> $WORK/store/linked
+symlink home/.agents/skills/gone -> $WORK/store/missing
+symlink home/.agents/skills/filelink -> $WORK/store/file.txt
+server start
+exec hark context --cwd proj
+stdout '"skills":\[\{"name":"linked","description":"Via symlink.","path":"'$WORK'/home/.agents/skills/linked/SKILL.md"\}\]'
+stdout '"skipped":\[\{"path":"'$WORK'/home/.agents/skills/gone","reason":"unreadable: '
+! stdout filelink
+
+-- home/AGENTS.md --
+Home rules.
+-- proj/AGENTS.md --
+Project rules.
+-- store/linked/SKILL.md --
+---
+name: linked
+description: Via symlink.
+---
+-- store/file.txt --
+not a skill

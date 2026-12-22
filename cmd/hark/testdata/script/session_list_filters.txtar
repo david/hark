@@ -1,0 +1,83 @@
+# session list leaves out child sessions by default and can keep to one
+# directory tree. Sessions are in a, a/sub, b and a-old. K is a coordinator in
+# k, and it spawns a child in k/kid.
+mkdir a/sub b a-old k/kid
+server start
+exec hark session new --cwd a
+exec hark session new --cwd a/sub
+exec hark session new --cwd b
+exec hark session new --cwd a-old
+
+# By default every directory is listed.
+exec hark session list
+stdout -count=4 '"sessionId"'
+stdout '"cwd":"'$WORK'/a"'
+stdout '"cwd":"'$WORK'/a/sub"'
+stdout '"cwd":"'$WORK'/b"'
+
+# --cwd keeps the directory and what's below it, whole names only, and a
+# relative DIR is resolved here.
+exec hark session list --cwd a
+stdout -count=2 '"sessionId"'
+stdout '"cwd":"'$WORK'/a"'
+stdout '"cwd":"'$WORK'/a/sub"'
+! stdout '/b"'
+! stdout 'a-old'
+exec hark session list --cwd $WORK/a/sub
+stdout -count=1 '"sessionId"'
+exec hark session list --cwd $WORK/a/
+stdout -count=2 '"sessionId"'
+exec hark session list --cwd $WORK/nowhere
+stdout '^\[\]$'
+
+# A coordinator and its child: only the coordinator by default.
+exec hark session new --runtime scripted --script coordinator.txt --cwd k
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000005"\}$'
+exec hark message send --session 00000000-0000-7000-8000-000000000005 spawn
+await 00000000-0000-7000-8000-000000000005 turn-ended
+exec cat kid.json
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000009"\}$'
+exec hark session list --cwd k
+stdout -count=1 '"sessionId"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000005"'
+
+# --children includes the child; --cwd applies to it too.
+exec hark session list --cwd k --children
+stdout -count=2 '"sessionId"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000009"'
+exec hark session list --cwd k/kid --children
+stdout -count=1 '"sessionId"'
+exec hark session list --cwd k/kid
+stdout '^\[\]$'
+exec hark session list --children
+stdout -count=6 '"sessionId"'
+
+# --spawned-by lists the child, whatever the defaults, and --cwd still applies.
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000005
+stdout -count=1 '"sessionId"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000009"'
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000005 --cwd k/kid
+stdout -count=1 '"sessionId"'
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000005 --cwd a
+stdout '^\[\]$'
+
+# An archived child is listed only with --archived --children.
+exec hark session archive 00000000-0000-7000-8000-000000000005
+exec hark session list --archived
+stdout -count=1 '"sessionId"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000005"'
+exec hark session list --archived --children
+stdout -count=2 '"sessionId"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000009"'
+exec hark session list --all --children
+stdout -count=6 '"sessionId"'
+exec hark session list --all
+stdout -count=5 '"sessionId"'
+
+-- coordinator.txt --
+bash {"command":"hark session new --title Kid --runtime scripted --script \"$WORK/kid.txt\" --cwd \"$WORK/k/kid\" > \"$WORK/kid.json\"","description":"Spawn a child"}
+reply spawned
+---
+reply-input
+-- kid.txt --
+reply ok

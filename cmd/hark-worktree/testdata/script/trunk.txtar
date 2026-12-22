@@ -1,0 +1,25 @@
+exec git init -q -b trunk repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+exec git commit -q --allow-empty -m init
+mkdir ../worktrees
+env HARK_SESSION_ID=S
+exec hark-worktree new feat
+exec git rev-parse trunk
+cp stdout ../trunk.sha
+exec git rev-parse feat
+cmp stdout ../trunk.sha
+exec git -C ../worktrees/feat commit -q --allow-empty -m x
+exec hark-worktree list
+stdout 'feat +S +1'
+stdout 'trunk +- +0'
+! exec hark-worktree check trunk
+stderr 'default branch'
+! exec hark-worktree claim trunk
+stderr 'default branch'
+
+exec git config hark.baseBranch feat
+exec hark-worktree new other
+exec git rev-list --count feat..other
+stdout '^0$'

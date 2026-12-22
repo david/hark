@@ -1,0 +1,80 @@
+# hark mw exec runs a request with its env and stdin, and prints the response; a
+# failing command still exits 0.
+stdin env-stdin.json
+exec hark mw exec
+cmp stdout env-stdin.want
+
+# Without --max-output nothing is cut.
+stdin two-mib.json
+exec hark mw exec
+stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
+! stdout truncated
+
+# Up to the limit a stream comes back unchanged.
+stdin one-mib.json
+exec hark mw exec --max-output 1MiB --spill-dir $WORK/spill
+stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
+! stdout truncated
+! exists $WORK/spill
+
+# Past it, a stream keeps its first part and a pointer to the whole stream.
+stdin two-mib.json
+exec hark mw exec --max-output 1MiB --spill-dir $WORK/spill
+stdout '^\{"exitCode":0,"stdout":"a+\\n\[truncated: 2 MiB total, full output at '$WORK'/spill/stdout-[0-9]+\.txt\]","stderr":""\}$'
+exec sh -c 'cat spill/stdout-*.txt | wc -c; stat -c %a spill/stdout-*.txt'
+stdout '^2097152\n600\n$'
+
+# The cut never splits a character; without --spill-dir the marker has no path.
+stdin utf8.json
+exec hark mw exec --max-output 4
+cmp stdout utf8.want
+
+# Invalid UTF-8 becomes U+FFFD; a signal death is 128+signal.
+stdin bad-utf8.json
+exec hark mw exec
+cmp stdout bad-utf8.want
+stdin signal.json
+exec hark mw exec
+stdout '^\{"exitCode":143,'
+
+# A malformed request or size is an error.
+stdin unknown-member.json
+! exec hark mw exec
+stderr '^error: invalid request: .*unknown object member name "cmd"'
+stdin blank.json
+! exec hark mw exec
+stderr '^error: invalid request: the command is blank$'
+stdin not-json.txt
+! exec hark mw exec
+stderr '^error: invalid request: '
+stdin env-stdin.json
+! exec hark mw exec --max-output 1MB
+stderr '^error: invalid size "1MB": want a number of bytes, optionally followed by B, KiB, MiB or GiB$'
+stdin env-stdin.json
+! exec hark mw exec --max-output 0
+stderr '^error: size "0" is not positive$'
+
+-- env-stdin.json --
+{"command":"printenv A; cat; echo oops >&2; exit 4","description":"Print A and the input, then fail","env":{"A":"1"},"stdin":"in\n","session":"00000000-0000-7000-8000-000000000001"}
+-- env-stdin.want --
+{"exitCode":4,"stdout":"1\nin\n","stderr":"oops\n"}
+-- one-mib.json --
+{"command":"head -c 1048576 /dev/zero | tr '\\0' a"}
+-- two-mib.json --
+{"command":"head -c 2097152 /dev/zero | tr '\\0' a"}
+-- utf8.json --
+{"command":"printf 'abc\u00e9'"}
+-- utf8.want --
+{"exitCode":0,"stdout":"abc\n[truncated: 5 B total]","stderr":""}
+-- bad-utf8.json --
+{"command":"printf '\\377\\376 ok'"}
+-- bad-utf8.want --
+{"exitCode":0,"stdout":"� ok","stderr":""}
+-- signal.json --
+{"command":"kill -TERM $$"}
+-- unknown-member.json --
+{"cmd":"pwd"}
+-- blank.json --
+{"command":" "}
+-- not-json.txt --
+pwd

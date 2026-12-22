@@ -1,0 +1,71 @@
+claude-script reply
+server start
+
+# Without --runtime, a session runs on claude-code: a message's turn runs on
+# claude (here the fake one).
+exec hark session new
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"runtime":"claude-code","model":"opus"'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"completed","errors":\[\],"stopReason":"end_turn"'
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"PELICAN"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type script-attached
+! stdout .
+
+# --runtime scripted with --script runs the script's turns, one per turn,
+# then ends further turns with an error.
+exec hark session new --runtime scripted --script turns.txt
+exec hark events 00000000-0000-7000-8000-000000000006 --type script-attached
+stdout '"script":"reply one\\nreply two\\n---\\nreply three\\n"'
+exec hark message send --session 00000000-0000-7000-8000-000000000006 a
+await 00000000-0000-7000-8000-000000000006 turn-ended 1
+exec hark message send --session 00000000-0000-7000-8000-000000000006 b
+await 00000000-0000-7000-8000-000000000006 turn-ended 2
+exec hark message send --session 00000000-0000-7000-8000-000000000006 c
+await 00000000-0000-7000-8000-000000000006 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000006 --type assistant-text-appended,assistant-message-completed,turn-ended
+cmp stdout scripted.jsonl
+
+# Refusals record nothing.
+! exec hark session new --runtime scripted
+stderr '^error: the scripted runtime needs --script$'
+! exec hark session new --script turns.txt
+stderr '^error: --script is only for the scripted runtime, not claude-code$'
+! exec hark session new --runtime scripted --script bad.txt
+stderr '^error: script line 2: unknown step "dance" \(want bash, reply, reply-stdout, reply-input or fail\)$'
+! exec hark session new --runtime scripted --script empty-turn.txt
+stderr '^error: script line 3: turn 2 has no steps$'
+! exec hark session new --runtime scripted --script no-description.txt
+stderr '^error: script line 2: bash needs a description$'
+exec hark session list
+stdout -count=2 '"sessionId"'
+
+-- turns.txt --
+reply one
+reply two
+---
+reply three
+-- bad.txt --
+reply ok
+dance
+-- empty-turn.txt --
+reply ok
+---
+---
+reply late
+-- no-description.txt --
+reply ok
+bash {"command":"pwd","description":"  "}
+-- scripted.jsonl --
+{"position":16,"type":"assistant-text-appended.v1","tags":["message:00000000-0000-7000-8000-000000000009","session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000008"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000008","messageId":"00000000-0000-7000-8000-000000000009","text":"one"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:13.000Z"}
+{"position":17,"type":"assistant-message-completed.v1","tags":["message:00000000-0000-7000-8000-000000000009","session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000008"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000008","messageId":"00000000-0000-7000-8000-000000000009","runtimeMessageId":"scripted-1","model":"scripted","usage":{"inputTokens":100,"outputTokens":20,"cacheReadTokens":80,"cacheCreationTokens":10},"stopReason":"end_turn"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:14.000Z"}
+{"position":18,"type":"assistant-text-appended.v1","tags":["message:00000000-0000-7000-8000-000000000010","session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000008"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000008","messageId":"00000000-0000-7000-8000-000000000010","text":"two"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:15.000Z"}
+{"position":19,"type":"assistant-message-completed.v1","tags":["message:00000000-0000-7000-8000-000000000010","session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000008"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000008","messageId":"00000000-0000-7000-8000-000000000010","runtimeMessageId":"scripted-2","model":"scripted","usage":{"inputTokens":100,"outputTokens":20,"cacheReadTokens":80,"cacheCreationTokens":10},"stopReason":"end_turn"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:16.000Z"}
+{"position":20,"type":"turn-ended.v1","tags":["session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000008"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000008","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":200,"outputTokens":40,"cacheReadTokens":160,"cacheCreationTokens":20},"contextTokens":190,"runtimeCostUsd":0.02,"costUsd":0.02,"durationMs":5000,"runtimeApiDurationMs":200,"apiDurationMs":200},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:18.000Z"}
+{"position":23,"type":"assistant-text-appended.v1","tags":["message:00000000-0000-7000-8000-000000000013","session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000012"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000012","messageId":"00000000-0000-7000-8000-000000000013","text":"three"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:21.000Z"}
+{"position":24,"type":"assistant-message-completed.v1","tags":["message:00000000-0000-7000-8000-000000000013","session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000012"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000012","messageId":"00000000-0000-7000-8000-000000000013","runtimeMessageId":"scripted-3","model":"scripted","usage":{"inputTokens":100,"outputTokens":20,"cacheReadTokens":80,"cacheCreationTokens":10},"stopReason":"end_turn"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:22.000Z"}
+{"position":25,"type":"turn-ended.v1","tags":["session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000012"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000012","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":100,"outputTokens":20,"cacheReadTokens":80,"cacheCreationTokens":10},"contextTokens":190,"runtimeCostUsd":0.03,"costUsd":0.01,"durationMs":3000,"runtimeApiDurationMs":300,"apiDurationMs":100},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:24.000Z"}
+{"position":28,"type":"turn-ended.v1","tags":["session:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000015"],"data":{"sessionId":"00000000-0000-7000-8000-000000000006","turnId":"00000000-0000-7000-8000-000000000015","reason":"error","errors":["the script has no turn 3"],"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":1000,"runtimeApiDurationMs":"none","apiDurationMs":0},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:28.000Z"}

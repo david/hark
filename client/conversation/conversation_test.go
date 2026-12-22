@@ -1,0 +1,200 @@
+package conversation
+
+import (
+	"encoding/json/jsontext"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"hark/client"
+)
+
+type events struct {
+	list     []client.Event
+	position int64
+}
+
+func (e *events) add(typ, data string, metadata ...string) *events {
+	e.position++
+	meta := `{"actor":"user"}`
+	if len(metadata) > 0 {
+		meta = metadata[0]
+	}
+	e.list = append(e.list, client.Event{Position: e.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(meta)})
+	return e
+}
+
+func project(e *events) *Conversation {
+	c := New()
+	for _, event := range e.list {
+		c.Apply(event)
+	}
+	return c
+}
+
+func TestAnEventAtOrBeforeTheLastOneIsIgnored(t *testing.T) {
+	e := (&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"once"}`)
+	c := project(e)
+	revision := c.Revision()
+	c.Apply(e.list[0])
+	if len(c.Items()) != 1 || c.Revision() != revision || c.Last() != 1 {
+		t.Errorf("applying an old event again changed the conversation: %d items, revision %d, last %d", len(c.Items()), c.Revision(), c.Last())
+	}
+}
+
+func TestAClientEventAddsNothingToTheConversation(t *testing.T) {
+	e := (&events{}).
+		add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
+		add("client:message-received", `{"sessionId":"s","payload":{"messageId":"m2","from":"user","text":"two"}}`)
+	c := project(e)
+	if len(c.Items()) != 1 || c.Items()[0].MessageID != "m1" || len(c.Queued()) != 0 || c.Received("m2") || c.Last() != 2 {
+		t.Errorf("got items %v, queued %v, last %d; want only m1, and last 2", c.Items(), c.Queued(), c.Last())
+	}
+}
+
+func TestAMessageWaitsInTheQueueUntilATurnTakesIt(t *testing.T) {
+	e := (&events{}).
+		add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
+		add("turn-started.v1", `{"messageIds":["m1"]}`).
+		add("message-received.v1", `{"messageId":"m2","from":"session:abc","text":"two"}`)
+	c := project(e)
+	if len(c.Items()) != 1 || len(c.Queued()) != 1 || !c.Queued()[0].Queued || !c.Received("m2") {
+		t.Fatalf("m2 isn't queued: items %v, queued %v", c.Items(), c.Queued())
+	}
+	e.add("turn-ended.v1", `{"reason":"completed","errors":[]}`).add("turn-started.v1", `{"messageIds":["m2"]}`)
+	c = project(e)
+	if len(c.Queued()) != 0 || c.Items()[len(c.Items())-1].MessageID != "m2" || c.Items()[len(c.Items())-1].Queued {
+		t.Errorf("m2 didn't leave the queue when its turn started: items %v, queued %v", c.Items(), c.Queued())
+	}
+}
+
+func TestACallRunningWhenTheSessionIsKilledIsDoneButUnfinished(t *testing.T) {
+	e := (&events{}).
+		add("turn-started.v1", `{"messageIds":[]}`).
+		add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Sleep"}`).
+		add("session-killed.v1", `{"sessionId":"s"}`, `{"actor":"session:p1"}`)
+	c := project(e)
+	if call := c.Items()[0]; !call.Done || !call.Unfinished {
+		t.Errorf("call: done %v, unfinished %v", call.Done, call.Unfinished)
+	}
+	if notice := c.Items()[1]; notice.Kind != Notice || notice.Text != "session killed by session p1" {
+		t.Errorf("notice: %+v", notice)
+	}
+	if c.Status() != Killed || c.Working() {
+		t.Errorf("status %s, working %v", c.Status(), c.Working())
+	}
+}
+
+func TestASessionArchivedDuringItsTurnStaysArchivedWhenTheTurnEnds(t *testing.T) {
+	e := (&events{}).
+		add("turn-started.v1", `{"turnId":"t1","messageIds":["m1"]}`).
+		add("session-archived.v1", `{"sessionId":"s"}`, `{"actor":"session:s","client":"none"}`).
+		add("turn-ended.v1", `{"reason":"completed","errors":[]}`)
+	if c := project(e); c.Status() != Archived {
+		t.Errorf("status %s, want archived", c.Status())
+	}
+}
+
+func TestAKilledSessionStaysKilledThroughArchiveAndUnarchive(t *testing.T) {
+	e := (&events{}).
+		add("session-killed.v1", `{"sessionId":"s"}`).
+		add("session-archived.v1", `{"sessionId":"s"}`).
+		add("session-unarchived.v1", `{"sessionId":"s"}`)
+	if c := project(e); c.Status() != Killed {
+		t.Errorf("status %s, want killed", c.Status())
+	}
+}
+
+func items(c *Conversation) (lines []string) {
+	for _, it := range c.Items() {
+		switch it.Kind {
+		case BashCall:
+			lines = append(lines, fmt.Sprintf("call %d", it.Folded))
+		case TurnEnd:
+			lines = append(lines, it.Reason)
+		default:
+			lines = append(lines, it.Text)
+		}
+	}
+	return lines
+}
+
+func TestACompactionShowsWhenItStartsAndWhenItEnds(t *testing.T) {
+	compacted := `{"turnId":"none","fork":{"runtimeSessionId":"r"}}`
+	e := (&events{}).
+		add("compaction-requested.v1", `{}`).
+		add("compaction-started.v1", `{"coversTo":3}`).
+		add("session-compacted.v1", compacted).
+		add("compaction-requested.v1", `{}`).
+		add("compaction-started.v1", `{"coversTo":3}`).
+		add("compaction-failed.v1", `{"error":"claude exited:\n  boom\n"}`)
+	want := []string{"compacting context", "context compacted", "compacting context", "compaction failed: claude exited: boom"}
+	if got := items(project(e)); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing.T) {
+	for name, end := range map[string]struct{ event, data, line string }{
+		"done":   {"session-compacted.v1", `{"turnId":"none"}`, "context compacted"},
+		"failed": {"compaction-failed.v1", `{"error":"boom"}`, "compaction failed: boom"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := (&events{}).
+				add("compaction-started.v1", `{"coversTo":3}`).
+				add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
+				add("turn-started.v1", `{"messageIds":["m1"]}`).
+				add("assistant-text-appended.v1", `{"messageId":"a1","text":"Let me "}`).
+				add(end.event, end.data).
+				add("assistant-text-appended.v1", `{"messageId":"a1","text":"look."}`).
+				add("tool-call-requested.v1", `{"toolCallId":"c1"}`).
+				add("tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0}`).
+				add("tool-call-requested.v1", `{"toolCallId":"c2"}`).
+				add("tool-call-completed.v1", `{"toolCallId":"c2","exitCode":0}`)
+			want := []string{"compacting context", "one", "Let me look.", "call 0", "call 0"}
+			if got := items(project(e)); !slices.Equal(got, want) {
+				t.Errorf("during the turn: %q, want %q", got, want)
+			}
+			e.add("turn-ended.v1", `{"reason":"completed","errors":[]}`)
+			want = []string{"compacting context", "one", "Let me look.", "call 2", "call 0", "completed", end.line}
+			if got := items(project(e)); !slices.Equal(got, want) {
+				t.Errorf("after it: %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestAMessageKeepsItsImageReferences(t *testing.T) {
+	c := project((&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"see [image 2]","images":[{"number":2,"id":"abc","mediaType":"image/png","size":11}]}`))
+	want := []Image{{Number: 2, ID: "abc", MediaType: "image/png", Size: 11}}
+	if got := c.Items()[0].Images; len(got) != 1 || got[0] != want[0] {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestAMessageKeepsWhenTheServerReceivedIt(t *testing.T) {
+	c := New()
+	at := time.Date(2026, 12, 22, 14, 5, 0, 0, time.UTC)
+	c.Apply(client.Event{Position: 1, Type: "turn-started.v1", RecordedAt: "2026-12-22T14:00:00Z", Data: jsontext.Value(`{"messageIds":[]}`)})
+	c.Apply(client.Event{Position: 2, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"hi"}`)})
+	if q := c.Queued(); len(q) != 1 || !q[0].At.Equal(at) {
+		t.Fatalf("queued: got %+v", q)
+	}
+	c.Apply(client.Event{Position: 3, Type: "turn-ended.v1", RecordedAt: "2026-12-22T14:06:00Z", Data: jsontext.Value(`{"reason":"completed","errors":[]}`)})
+	c.Apply(client.Event{Position: 4, Type: "turn-started.v1", RecordedAt: "2026-12-22T14:07:00Z", Data: jsontext.Value(`{"messageIds":["m1"]}`)})
+	items := c.Items()
+	if last := items[len(items)-1]; last.Kind != UserMessage || last.Queued || !last.At.Equal(at) {
+		t.Errorf("after its turn started: got %+v", last)
+	}
+}
+
+func TestATurnsEndKeepsWhenItEnded(t *testing.T) {
+	for _, reason := range []string{"completed", "interrupted", "error"} {
+		c := New()
+		c.Apply(client.Event{Position: 1, Type: "turn-ended.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"reason":"` + reason + `","errors":[]}`)})
+		if items := c.Items(); len(items) != 1 || !items[0].At.Equal(time.Date(2026, 12, 22, 14, 5, 0, 0, time.UTC)) {
+			t.Errorf("%s: got %+v", reason, items)
+		}
+	}
+}

@@ -1,0 +1,17 @@
+# An agent command's output past the limit spills under the session's data
+# directory, next to the database.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"stdout":"a+\\n\[truncated: 1 MiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]"'
+# Binary output, six bytes a byte once JSON-escaped, comes back cut too.
+stdout '"stdout":"(\\u0000)+\\n\[truncated: 1 MiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]"'
+exec sh -c 'for f in sessions/00000000-0000-7000-8000-000000000001/spill/stdout-*.txt; do wc -c < "$f"; done'
+stdout '^1048577\n1048577\n$'
+
+-- turns.txt --
+bash {"command":"head -c 1048577 /dev/zero | tr '\\0' a","description":"Print just over 1 MiB of a"}
+bash {"command":"head -c 1048577 /dev/zero","description":"Print just over 1 MiB of NUL bytes"}
+reply done

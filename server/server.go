@@ -1,0 +1,277 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"time"
+	"uuid"
+
+	"hark/config"
+	"hark/core"
+	"hark/events"
+	"hark/executor"
+	"hark/loop"
+	"hark/migrations"
+	"hark/prompt"
+	"hark/rawlog"
+	"hark/runtimes"
+	"hark/runtimes/claudecode"
+	"hark/runtimes/scripted"
+)
+
+type Runtime struct {
+	DefaultModel  events.ModelName
+	DefaultEffort events.Effort
+	Runtime       runtimes.Runtime
+}
+
+// Version says which build of hark the server is.
+type Version struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
+
+type Config struct {
+	Version          Version
+	Socket, DB       string
+	Listen           string
+	Listener         net.Listener
+	ServerToken      string
+	DefaultModel     events.ModelName
+	DefaultEffort    events.Effort
+	Claude           claudecode.Config
+	BasePrompt       events.SystemPrompt
+	SystemPromptFile string
+	NewID            func() uuid.UUID
+	Now              func() time.Time
+	Log              *slog.Logger
+	HarkPath         string
+	Middleware       []executor.Entry
+	MaxOutput        int64
+	Env              []string
+	Home             string
+	ContextCeiling   string
+	ContextFiles     []string
+	ContextSkills    []string
+	TextFlush        time.Duration
+}
+
+func Run(ctx context.Context, cfg Config) error {
+	tcp := cfg.Listener
+	if tcp != nil {
+		defer tcp.Close()
+	}
+	// The agent's bash runs in the session's cwd, so a relative socket or data directory would point elsewhere there.
+	var err error
+	if cfg.Socket, err = filepath.Abs(cfg.Socket); err != nil {
+		return err
+	}
+	if cfg.DB, err = filepath.Abs(cfg.DB); err != nil {
+		return err
+	}
+	if (tcp != nil || cfg.Listen != "") && cfg.ServerToken == "" {
+		return errors.New("listening on TCP needs a server token")
+	}
+	listener, err := listen(cfg.Socket)
+	if err != nil {
+		return err
+	}
+	defer listener.Close()
+	if tcp == nil && cfg.Listen != "" {
+		if tcp, err = net.Listen("tcp", cfg.Listen); err != nil {
+			return err
+		}
+		defer tcp.Close()
+	}
+	if err := os.MkdirAll(filepath.Dir(cfg.DB), 0o700); err != nil {
+		return err
+	}
+	lock, err := lockDB(cfg.DB)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	db, err := migrations.Open(ctx, cfg.Log, cfg.DB, cfg.Now)
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
+	store := core.NewEventStore(db, cfg.Now)
+	raw := rawlog.Start(db, time.Now, cfg.Log)
+	defer raw.Close()
+	available := cfg.runtimes(raw)
+	loopRuntimes := map[events.RuntimeName]runtimes.Runtime{}
+	for name, runtime := range available {
+		loopRuntimes[name] = runtime.Runtime
+	}
+	maxOutput := cfg.MaxOutput
+	if maxOutput == 0 {
+		maxOutput = config.DefaultMaxOutput
+	}
+	manager := loop.Start(ctx, loop.Config{
+		Store:      store,
+		Runtimes:   loopRuntimes,
+		NewID:      cfg.NewID,
+		Now:        cfg.Now,
+		Log:        cfg.Log,
+		HarkPath:   cfg.HarkPath,
+		Socket:     cfg.Socket,
+		DataDir:    filepath.Dir(cfg.DB),
+		MaxOutput:  maxOutput,
+		Middleware: cfg.Middleware,
+		Env:        cfg.Env,
+		TextFlush:  cfg.TextFlush,
+		Context:    cfg.contextObserver(),
+	})
+	defer manager.Stop()
+
+	if _, _, err := prompt.Render(cfg.SystemPromptFile, cfg.BasePrompt.String(), prompt.Loaded{}, prompt.Data{TopLevel: true, Runtime: "claude-code", Model: cfg.DefaultModel.String(), Effort: cfg.DefaultEffort.String(), Cwd: cfg.Home}); err != nil {
+		cfg.Log.Warn("the system prompt template doesn't render; new sessions are refused until it does", "error", err)
+	}
+	handler := routes(cfg, available, store, manager)
+	baseContext := func(net.Listener) context.Context { return ctx }
+	servers := []*http.Server{{Handler: handler, BaseContext: baseContext}}
+	listeners := []net.Listener{listener}
+	logged := []any{"socket", cfg.Socket}
+	if tcp != nil {
+		servers = append(servers, &http.Server{
+			Handler:           requireServerToken(cfg.ServerToken, cfg.Log, handler),
+			BaseContext:       baseContext,
+			ReadHeaderTimeout: 10 * time.Second,
+		})
+		listeners = append(listeners, tcp)
+		logged = append(logged, "listen", tcp.Addr().String())
+	}
+	served := make(chan error, len(servers))
+	for i, srv := range servers {
+		go func() { served <- srv.Serve(listeners[i]) }()
+	}
+	cfg.Log.Info("serving", append(logged, "db", cfg.DB)...)
+
+	var failed error
+	select {
+	case failed = <-served:
+	case <-ctx.Done():
+	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	for _, srv := range servers {
+		if err := shutdown(shutdownCtx, srv); err != nil && failed == nil {
+			failed = err
+		}
+	}
+	if failed != nil {
+		return failed
+	}
+	cfg.Log.Info("stopped")
+	return nil
+}
+
+// Shutdown waits for connections that never sent a request, such as a client's spare dial.
+func shutdown(ctx context.Context, srv *http.Server) error {
+	err := srv.Shutdown(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		srv.Close()
+		return nil
+	}
+	return err
+}
+
+// The in-process notifier only sees this process's appends, so the database must have a single server.
+// It's a POSIX lock, not flock: a child forked by this process shares a flock until it execs, which can outlive Close.
+func lockDB(db string) (*os.File, error) {
+	lock, err := os.OpenFile(db+".lock", os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	exclusive := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart}
+	if err := syscall.FcntlFlock(lock.Fd(), syscall.F_SETLK, &exclusive); err != nil {
+		lock.Close()
+		if errors.Is(err, syscall.EAGAIN) || errors.Is(err, syscall.EACCES) {
+			return nil, fmt.Errorf("another hark server is using %s", db)
+		}
+		return nil, err
+	}
+	return lock, nil
+}
+
+func listen(socket string) (net.Listener, error) {
+	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(socket)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil:
+		return nil, err
+	case info.Mode().Type() != fs.ModeSocket:
+		return nil, fmt.Errorf("%s exists and is not a socket; not replacing it", socket)
+	default:
+		if conn, err := net.Dial("unix", socket); err == nil {
+			conn.Close()
+			return nil, fmt.Errorf("hark already serving on %s", socket)
+		}
+		if err := os.Remove(socket); err != nil {
+			return nil, err
+		}
+	}
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	if err != nil {
+		return nil, err
+	}
+	listener.SetUnlinkOnClose(true)
+	if err := os.Chmod(socket, 0o600); err != nil {
+		listener.Close()
+		return nil, err
+	}
+	return listener, nil
+}
+
+var (
+	claudeCode, _    = events.ParseRuntimeName("claude-code")
+	scriptedName, _  = events.ParseRuntimeName("scripted")
+	scriptedModel, _ = events.ParseModelName("scripted")
+)
+
+func (cfg Config) runtimes(raw *rawlog.Writer) map[events.RuntimeName]Runtime {
+	claude := cfg.Claude
+	claude.Raw = raw
+	if claude.NewID == nil {
+		claude.NewID = cfg.NewID
+	}
+	if claude.Log == nil {
+		claude.Log = cfg.Log
+	}
+	if claude.BaseEnv == nil {
+		claude.BaseEnv = cfg.Env
+	}
+	if claude.MaxOutput == 0 {
+		claude.MaxOutput = cfg.MaxOutput
+	}
+	if claude.Path == "" {
+		claude.Path = "claude"
+	}
+	if path, err := exec.LookPath(claude.Path); err == nil {
+		claude.Path = path
+	} else {
+		cfg.Log.Warn("claude was not found; sessions on the claude-code runtime will fail until it is installed", "path", claude.Path)
+	}
+	return map[events.RuntimeName]Runtime{
+		claudeCode:   {DefaultModel: cfg.DefaultModel, DefaultEffort: cfg.DefaultEffort, Runtime: claudecode.New(claude)},
+		scriptedName: {DefaultModel: scriptedModel, DefaultEffort: events.DefaultEffort(), Runtime: scripted.Runtime{}},
+	}
+}

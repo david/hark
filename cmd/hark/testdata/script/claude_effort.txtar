@@ -1,0 +1,65 @@
+# A session's effort is passed to claude as --effort, right after the thinking
+# flags. "default" is the model's own: claude gets no --effort. Without
+# --effort the session gets the server's default, and the session's own
+# --effort wins over it. An effort in the server's environment can't override
+# the session's.
+claude-script reply reply reply reply
+env CLAUDE_CODE_EFFORT_LEVEL=max
+server start
+exec hark session new --model sonnet --effort low
+cmpenv stdout $WORK/first.json
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec cat $FAKE_CLAUDE_DIR/log/1/argv
+stdout '--thinking-display\nsummarized\n--effort\nlow\n--session-id\n'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"model":"sonnet","effort":"low"'
+exec cat $FAKE_CLAUDE_DIR/log/1/env
+! stdout 'CLAUDE_CODE_EFFORT_LEVEL'
+
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000006 hi
+await 00000000-0000-7000-8000-000000000006 turn-ended
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+! stdout '--effort'
+exec hark session show 00000000-0000-7000-8000-000000000006
+stdout '"model":"opus","effort":"default"'
+exec hark session list
+stdout -count=1 '"effort":"low"'
+stdout -count=1 '"effort":"default"'
+
+# A server default applies to a session that names none, and a session that
+# names one keeps it. A restarted server's new default changes no session.
+server stop
+env CLAUDE_CODE_EFFORT_LEVEL=
+server effort low
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000011 hi
+await 00000000-0000-7000-8000-000000000011 turn-ended
+exec cat $FAKE_CLAUDE_DIR/log/3/argv
+stdout '--thinking-display\nsummarized\n--effort\nlow\n--session-id\n'
+exec hark session new --effort high
+exec hark message send --session 00000000-0000-7000-8000-000000000016 hi
+await 00000000-0000-7000-8000-000000000016 turn-ended
+exec cat $FAKE_CLAUDE_DIR/log/4/argv
+stdout '--thinking-display\nsummarized\n--effort\nhigh\n--session-id\n'
+! stdout '--effort\nlow'
+server stop
+server effort high
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000011 again
+await 00000000-0000-7000-8000-000000000011 turn-ended 2
+exec cat $FAKE_CLAUDE_DIR/log/5/argv
+stdout '--effort\nlow\n--resume\n'
+exec hark session show 00000000-0000-7000-8000-000000000011
+stdout '"effort":"low"'
+
+# Unknown levels are refused, naming the six, and make no session.
+! exec hark session new --effort turbo
+stderr '^error: invalid effort "turbo": want one of default, low, medium, high, xhigh, max$'
+exec hark session list
+stdout -count=4 '"sessionId"'
+
+-- first.json --
+{"sessionId":"00000000-0000-7000-8000-000000000001"}

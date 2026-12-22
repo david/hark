@@ -1,0 +1,39 @@
+# session list shows how many messages each session has waiting for its next
+# turn, and the position it was read at: following the events after it misses
+# nothing and repeats nothing.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001",.*"status":"running",.*"waiting":2,"context":\{[^}]*\},"position":[0-9]+\}'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000002",.*"status":"idle",.*"waiting":0,"context":\{[^}]*\},"position":[0-9]+\}'
+
+# The position is the last event the list reflects: every event that changes it
+# comes after it, and the list's position is the same on every row.
+exec sh -c 'hark session list | jq -r "map(.position) | unique | .[]"'
+stdout -count=1 '^[0-9]+$'
+cp stdout position
+exec sh -c 'hark events --all --type session-created,message-received,turn-started,turn-ended,session-titled | tail -n 1 | jq .position'
+cmp stdout position
+exec sh -c 'hark events --all --since $(cat position) --type session-created,message-received,turn-started,turn-ended,session-killed,session-archived,session-unarchived,session-titled'
+! stdout .
+
+# When the turn ends, the next one takes both messages.
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001",.*"status":"idle",.*"waiting":0,'
+exec sh -c 'hark events --all --since $(cat position) --type turn-started,turn-ended'
+stdout -count=2 '"type":"turn-ended.v1"'
+stdout -count=1 '"type":"turn-started.v1"'
+
+-- turns.txt --
+bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply first
+---
+reply-input

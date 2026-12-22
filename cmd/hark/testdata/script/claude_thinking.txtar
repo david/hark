@@ -1,0 +1,17 @@
+# Claude's streamed thinking (summaries) is recorded as thinking events of the
+# same message as its reply, and isn't reply text.
+claude-script reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What is the marker word?'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-thinking-appended,assistant-text-appended
+stdout '(?s)"type":"assistant-thinking-appended.v1","tags":\["message:00000000-0000-7000-8000-000000000005".*"text":"The user is asking for a marker word.*"type":"assistant-text-appended.v1","tags":\["message:00000000-0000-7000-8000-000000000005".*"text":"PELICAN"'
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout -count=1 '"role":"assistant"'
+stdout '"role":"assistant","text":"PELICAN","stopReason":"end_turn"'
+! stdout 'marker word\. The system prompt'
+
+-- hark.toml --
+[stream]
+text-flush = "1h"

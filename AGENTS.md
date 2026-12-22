@@ -1,0 +1,123 @@
+# Agent guidelines
+
+Read `doc/overview.md` before any change: the principles, the map, the
+invariants, the decisions whose reasons must not be lost, and the terms. What
+hark does is stated by the testscripts and `--help`.
+
+- This repository is public. Code, commits, issues and test recordings hold no
+  secrets, private host names or addresses, user names, email addresses, real
+  home paths (write `/home/you`), names of private projects, or quotes from
+  conversations. State the reason for a change, not who said it or where. Read a
+  new recording in full before committing it.
+- Planned work is in the issues of github.com/david/hark (`gh issue`). Whether
+  work gets one is the maintainer's call, never a rule.
+- An issue holds the goal, the Given / When / Then checks, what's known and
+  the open questions. When work builds an issue, write the approved plan into
+  it, and update it if the build differs.
+- The commit that finishes an issue says `Fixes #N`; pushing `main` closes
+  it. An item of an issue's task list is ticked when it lands. An item that
+  needs its own plan becomes its own issue, linked from the list.
+- A decision whose *why* must survive goes in `doc/overview.md`, Decisions,
+  or in a short *why* comment in the code. The rest goes in commit messages.
+- `doc/overview.md` changes only when an invariant, the map, a term or such
+  a decision changes.
+- `INSTALL.md` is what an agent follows to install or update hark, so a change
+  that alters it updates it in the same commit: a binary, service, setting,
+  file location, requirement, or a step someone must take when updating.
+
+Skills (load one with `hark skill add NAME`):
+
+- Commits: `commit`
+- Events, their properties and tags: `event-modeling`
+- Reviewing a finished branch: `code-review`
+
+## Terms
+
+**Slice** and **feature** are defined in `doc/overview.md`, Terms.
+
+## Rules
+
+- The agent inside hark has exactly one tool, `bash`. Never add other tools,
+  such as read, write or edit. A helper, if one is ever needed, is an executable on PATH.
+- Prompt cache: a session's system prompt and the `bash` schema never change
+  during its life. Changing data goes in env vars or messages. Notices are new
+  messages, never rewrites of earlier ones. Cache-busting changes are explicit
+  events. See `doc/overview.md`, Prompt cache.
+- Report only what's worth acting on. For each finding, question or option,
+  ask: if it's left alone, does it cause harm that's hard to undo or hard to
+  notice? Leave it out if it's covered elsewhere, cheap to fix when it bites,
+  or would change no decision. Don't list what you left out. When unsure
+  about one, give it one line and say why.
+- No comments. The rare exception is a short *why* when it isn't obvious.
+- Before building something the user asked for, write Given / When / Then
+  checks in plain words and show them with the plan.
+
+## Commands
+
+    go vet ./... && gofmt -l . && go build ./... && go test -race ./...
+    go generate ./...    # sqlc; commit the output, then git status is clean
+    go test ./cmd/hark -run 'TestScript/<name>' [-update]
+
+- Worktrees and branch ownership: `hark worktree --help` (`hark worktree new`,
+  `hark worktree check`). It is built from `./cmd/hark-worktree`.
+- sqlc runs only through `go generate` (`go run …/sqlc@v1.31.1`). Don't install it
+  or add it as a `tool`.
+- Never delete the user's database. Test and private worktree databases are
+  throwaway. A migration that's on `main` is never edited: a schema or data
+  change is a new migration. An event type changes in
+  place, never with a new version, and the same change adds a migration that
+  rewrites the stored events.
+- To try hark by hand, run a server private to your worktree:
+  `hark server run --config /dev/null --socket .hark/s.sock --db .hark/hark.db`,
+  with `HARK_SERVER=$PWD/.hark/s.sock`. `--config /dev/null` keeps it off the
+  user's `hark.toml`, whose `listen` address their own server uses. Keep its socket in the worktree's
+  `.hark/`, never in a scratchpad, whose paths are too long for a socket.
+- Start a private server in the background and save its PID in
+  `.hark/server.pid`. Stop it with `kill $(cat .hark/server.pid)`, never by
+  matching its name (`pgrep`, `pkill`, `ps | grep`): other worktrees run
+  servers too.
+- Never start a server on a copy of the user's database with the real
+  `~/.claude`: it resumes their sessions' interrupted turns through real
+  Claude and writes into their transcripts. Test a migration on a fresh
+  database, or with `CLAUDE_CONFIG_DIR` set to an empty directory.
+- Build with `-o` into `.hark/`, never into the worktree's root.
+- Run `git status` before each commit: `git commit -a` skips new files.
+
+## Releases
+
+Only the maintainer decides when to release, and pushes the tag. Never create or
+push one unasked.
+
+1. `go run ./release` builds the archives and `SHA256SUMS` in `dist/`, as the
+   workflow does: it fails if a module that is compiled in has no licence. To try
+   the workflow itself, run it by hand on `main`
+   (`gh workflow run release.yml --ref main`): it only keeps the archives as an
+   artifact.
+2. The tag is the version: `git tag vX.Y.Z && git push origin vX.Y.Z` on a pushed
+   commit of `main`; the workflow refuses any other. It runs CI's checks, builds,
+   and creates the release. A tag with a `-`, such as `v1.2.0-rc.1`, makes a prerelease, which
+   the "latest" download leaves out.
+3. `https://github.com/david/hark/releases/latest/download/hark-linux-amd64.tar.gz`
+   (and `arm64`, and `SHA256SUMS`) then serves it. INSTALL.md relies on these
+   names, and on the archive's top directory having the same name.
+
+`release/install.sh` is run on people's machines: try a change to it in a
+container, never with your own `HOME`. Its tests are testscripts in
+`release/testdata/script`.
+
+## Tests
+
+Other workers run tests at the same time:
+
+- Never use the default socket or database. Each test gets its own under its temp dir.
+- Keep socket paths under 100 bytes.
+- Tests that run git clear its environment variables (`GIT_DIR` and the like)
+  first, so they can't act on the repository they run in.
+- The default suite never runs the real `claude` or touches the network.
+- Never put a proxy in front of Anthropic's API or rewrite Claude Code's
+  requests. Never run live tests, or anything else that uses the user's Claude
+  subscription, unless the user asks.
+- End-to-end tests are testscripts in `cmd/hark/testdata/script`.
+- Stop a hung test by its PID, never with `pkill -f`: the pattern can match
+  your own shell.
+- In teatest, wait with `WaitFor` and a timeout. Never call `WaitFinished` with `WithFinalTimeout`: it fails the test from another goroutine, and the test hangs.

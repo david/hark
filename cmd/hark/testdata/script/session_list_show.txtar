@@ -1,0 +1,35 @@
+mkdir elsewhere
+server start
+
+exec hark session list
+stdout '^\[\]$'
+
+exec hark session new
+exec hark session new --cwd elsewhere
+exec hark session list
+cmpenv stdout list.json
+
+exec hark session show 00000000-0000-7000-8000-000000000002
+cmpenv stdout show.json
+
+# A scripted session's totals: its replies' fake usage and cost.
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000003 hi
+await 00000000-0000-7000-8000-000000000003 turn-ended
+exec hark session show 00000000-0000-7000-8000-000000000003
+stdout '"totals":\{"turns":1,"usage":\{"inputTokens":200,"outputTokens":40,"cacheReadTokens":160,"cacheCreationTokens":20\},"cacheHitRate":0.4211,"costUsd":0.02\}\}$'
+
+! exec hark session show 00000000-0000-7000-8000-000000000009
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+! exec hark session show nope
+stderr '^error: invalid session ID "nope"$'
+! exec hark session show
+stderr '^error: want 1 arguments, got 0$'
+
+-- turns.txt --
+reply one
+reply two
+-- list.json --
+[{"sessionId":"00000000-0000-7000-8000-000000000001","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:00.000Z","waiting":0,"context":{"used":"none","window":"none","left":"none","added":"none"},"position":3},{"sessionId":"00000000-0000-7000-8000-000000000002","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK/elsewhere","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:01.000Z","waiting":0,"context":{"used":"none","window":"none","left":"none","added":"none"},"position":3}]
+-- show.json --
+{"sessionId":"00000000-0000-7000-8000-000000000002","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK/elsewhere","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:01.000Z","pending":[],"context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0}}

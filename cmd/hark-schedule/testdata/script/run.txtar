@@ -1,0 +1,54 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+exec hark-schedule add job --at '2099-01-01 09:00' --cwd . hi
+grep '^ExecStart=/usr/bin/env hark-schedule run job$' config/systemd/user/hark-schedule-job.service
+grep '^ExecStartPost=/usr/bin/env hark-schedule cancel job$' config/systemd/user/hark-schedule-job.service
+grep '^After=hark.service$' config/systemd/user/hark-schedule-job.service
+grep '^Restart=on-failure$' config/systemd/user/hark-schedule-job.service
+grep '^RestartSec=30s$' config/systemd/user/hark-schedule-job.service
+grep '^TimeoutStartSec=1min$' config/systemd/user/hark-schedule-job.service
+grep '^StartLimitBurst=12$' config/systemd/user/hark-schedule-job.service
+grep '^Environment=PATH=%h/.local/bin' config/systemd/user/hark-schedule-job.service
+
+# what the service runs, in order
+exec sh -c 'sed -n "s/^Environment=HARK_SCHEDULE=//p" config/systemd/user/hark-schedule-job.service > payload'
+exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run job'
+grep '^hi$' sent.txt
+grep '^hark session new --cwd .* --title job$' calls.log
+! grep '^Wants=' config/systemd/user/hark-schedule-job.service
+exec hark-schedule cancel job
+grep '^systemctl --user stop hark-schedule-job.service$' calls.log
+! exists config/systemd/user/hark-schedule-job.timer
+! exists config/systemd/user/hark-schedule-job.service
+grep '^systemctl --user disable --now hark-schedule-job.timer$' calls.log
+
+# cancel as the service's own ExecStartPost doesn't stop the service
+exec hark-schedule add own --at '2099-01-01 09:00' hi
+rm calls.log
+exec sh -c 'HARK_SCHEDULE=x hark-schedule cancel own'
+! exists config/systemd/user/hark-schedule-own.service
+grep 'disable --now hark-schedule-own.timer' calls.log
+! grep 'stop' calls.log
+
+# a broken payload fails and starts nothing
+rm calls.log
+! exec sh -c 'HARK_SCHEDULE=zzz hark-schedule run job'
+stderr '^error: HARK_SCHEDULE'
+! exists calls.log
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+-- bin/systemd-analyze --
+#!/bin/sh
+for a; do spec=$a; done
+case "$spec" in
+  2099-*) echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC" ;;
+  2020-*) echo "    Next elapse: never" ;;
+  *) echo "Failed to parse calendar specification" >&2; exit 1 ;;
+esac
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+if [ "$1 $2" = "session new" ]; then echo "{\"sessionId\":\"S1\"}"; else cat > "$WORK/sent.txt"; fi
+

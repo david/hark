@@ -1,0 +1,48 @@
+# The agent's bash knows its session, the server and its token; hark records
+# what the agent does as that session, whatever else it claims.
+server start
+exec hark session new --runtime scripted --script agent.txt
+exec hark session new --runtime scripted --script other.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
+stdout '"text":"00000000-0000-7000-8000-000000000001\\n'$WORK'/hark.sock\\ntoken set\\nparent unset\\n"'
+
+# Its messages are from session:S, even with HARK_CLIENT or a forged
+# HARK_SESSION_ID.
+exec hark events 00000000-0000-7000-8000-000000000002 --type message-received
+stdout -count=2 '"type":"message-received.v1"'
+stdout '"from":"session:00000000-0000-7000-8000-000000000001","text":"labelled","images":\[\]\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
+stdout '"from":"session:00000000-0000-7000-8000-000000000001","text":"forged","images":\[\]\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
+
+# A made-up token is refused, from the agent or anyone else.
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"stderr":"error: invalid HARK_SESSION_TOKEN\\n"'
+env HARK_SESSION_TOKEN=made-up
+! exec hark session list
+stderr '^error: invalid HARK_SESSION_TOKEN$'
+
+# A restart invalidates every token.
+env HARK_SESSION_TOKEN=
+server restart
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session list'
+stderr '^error: invalid HARK_SESSION_TOKEN$'
+
+# Commands from a terminal are the user's.
+exec hark message send --session 00000000-0000-7000-8000-000000000002 mine
+exec hark events 00000000-0000-7000-8000-000000000002 --type message-received
+stdout '"text":"mine","images":\[\]\},"metadata":\{"actor":"user","client":"none"\}'
+
+-- agent.txt --
+bash {"command":"printf '%s\\n' \"$HARK_SESSION_ID\" \"$HARK_SERVER\" \"token ${HARK_SESSION_TOKEN:+set}\" \"parent ${HARK_PARENT_ID-unset}\"; printf %s \"$HARK_SESSION_TOKEN\" > token","description":"Print the hark variables and save the token"}
+reply-stdout
+bash {"command":"HARK_CLIENT=claude-code hark message send --session 00000000-0000-7000-8000-000000000002 labelled","description":"Send a message as claude-code"}
+bash {"command":"HARK_SESSION_ID=00000000-0000-7000-8000-000000000002 hark message send --session 00000000-0000-7000-8000-000000000002 forged","description":"Send a message with another session's ID"}
+bash {"command":"HARK_SESSION_TOKEN=made-up hark session list","description":"List sessions with a made-up token"}
+reply done
+-- other.txt --
+reply ok
+---
+reply ok
+---
+reply ok

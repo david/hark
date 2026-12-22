@@ -1,0 +1,52 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+exec hark-schedule add job --at '2099-01-01 09:00' hi
+exec hark-schedule list
+stdout '"state":"pending"'
+exec sh -c 'sed -n "s/^Environment=HARK_SCHEDULE=//p" config/systemd/user/hark-schedule-job.service > payload'
+
+# session new works, message send fails: the new session is killed, the run fails
+cp /dev/null calls.log
+env FAIL=send
+! exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run job'
+stderr '^error: hark message send: boom'
+grep '^hark session kill S1$' calls.log
+
+# session new fails: nothing to kill
+cp /dev/null calls.log
+env FAIL=new
+! exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run job'
+stderr '^error: hark session new'
+! grep 'session kill' calls.log
+
+# the failed run left the units, and the time has passed
+exists config/systemd/user/hark-schedule-job.service
+cp /dev/null past
+exec hark-schedule list
+stdout '"name":"job","state":"overdue"'
+rm past
+cp /dev/null broken
+exec hark-schedule list
+stdout '"name":"job","state":"unknown"'
+rm broken
+exec hark-schedule cancel job
+grep '^systemctl --user stop hark-schedule-job.service$' calls.log
+exec hark-schedule list
+stdout '^\[\]$'
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+-- bin/systemd-analyze --
+#!/bin/sh
+[ -e "$WORK/broken" ] && { echo bad >&2; exit 1; }
+[ -e "$WORK/past" ] && { echo "    Next elapse: never"; exit 0; }
+echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC"
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+case "$1 $2" in
+  "session new") [ "$FAIL" = new ] && { echo boom >&2; exit 1; }; echo "{\"sessionId\":\"S1\"}" ;;
+  "message send") [ "$FAIL" = send ] && { echo boom >&2; exit 1; }; cat > "$WORK/sent.txt" ;;
+  "session kill") echo "{}" ;;
+esac

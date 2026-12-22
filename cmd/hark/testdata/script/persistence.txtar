@@ -1,0 +1,7 @@
+server start
+exec hark session new
+server restart
+exec hark session new
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000001"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000002"'

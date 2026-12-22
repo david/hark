@@ -1,0 +1,50 @@
+# Everything is checked before anything is changed.
+release v1.0.0
+release v1.0.0-other sparc
+snapshot home before.txt
+
+exec v1.0.0/install.sh --help
+stdout '^Usage: \./install\.sh --server \| --client$'
+! exec v1.0.0/install.sh
+stderr '^error: say what this machine is: --server or --client$'
+! exec v1.0.0/install.sh --server --client
+stderr 'not both'
+! exec v1.0.0/install.sh --sever
+stderr '^error: unknown argument --sever'
+
+! exec v1.0.0-other/install.sh --client
+stderr '^error: this release is for sparc, and this machine is '$MACHINE
+stderr '^Nothing was changed\.$'
+
+# Programs are files, and systemd has to look for the units where they go.
+mkdir home/.local/bin/hark
+! exec v1.0.0/install.sh --client
+stderr '^error: ~/\.local/bin/hark is in the way: it is a directory, and hark''s is a regular file\. Move it away\. Nothing was changed\.$'
+rm home/.local/bin/hark
+cp environment systemd/environment
+! exec v1.0.0/install.sh --server
+stderr '^error: systemd''s user manager has XDG_CONFIG_HOME=/cfg, .* supports only ~/\.config'
+rm home/.local
+rm systemd/environment
+snapshot home before.txt
+
+rm fakes/systemctl
+! exec v1.0.0/install.sh --server
+stderr '^error: systemctl was not found'
+
+rm v1.0.0/bin/hark-tui
+! exec v1.0.0/install.sh --client
+stderr 'bin/hark-tui is missing: run install\.sh from a whole unpacked release$'
+
+snapshot home after.txt
+cmp before.txt after.txt
+
+# A file where a directory has to be.
+release v1.0.1
+cp v1.0.0/RELEASE home/.local
+! exec v1.0.1/install.sh --client
+stderr '^error: can''t write to ~/\.local/bin: ~/\.local is not a directory you can write to$'
+
+-- environment --
+LANG=C
+XDG_CONFIG_HOME=/cfg

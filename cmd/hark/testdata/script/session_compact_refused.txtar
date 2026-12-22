@@ -1,0 +1,30 @@
+# What can't be compacted is refused, and nothing is recorded.
+claude-script reply
+server start
+exec hark session new
+! exec hark session compact 00000000-0000-7000-8000-000000000001
+stderr '^error: session 00000000-0000-7000-8000-000000000001 has nothing to compact: the model has answered none of its turns yet$'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session archive 00000000-0000-7000-8000-000000000001
+! exec hark session compact 00000000-0000-7000-8000-000000000001
+stderr '^error: session 00000000-0000-7000-8000-000000000001 is archived$'
+exec hark session kill 00000000-0000-7000-8000-000000000001
+! exec hark session compact 00000000-0000-7000-8000-000000000001
+stderr '^error: session 00000000-0000-7000-8000-000000000001 is killed$'
+! exec hark session compact 00000000-0000-7000-8000-000000000099
+stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
+! exec hark session compact nope
+stderr '^error: '
+
+exec hark session new --runtime scripted --script turns.txt
+stdout '"sessionId":"(\S+)"'
+exec sh -c 'hark session list | jq -r ".[-1].sessionId" > id && hark message send --session $(cat id) hi'
+exec sh -c 'until hark events $(cat id) --type turn-ended | grep -q .; do sleep 0.01; done; hark session compact $(cat id) 2>err; test $? = 1'
+exec cat err
+stdout '^error: the scripted runtime can''t compact a session$'
+exec hark events --all --type compaction-requested,compaction-started,compaction-failed
+! stdout .
+
+-- turns.txt --
+reply ok

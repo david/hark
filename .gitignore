@@ -1,0 +1,5 @@
+/hark
+*.test
+*.out
+.hark/
+/dist/

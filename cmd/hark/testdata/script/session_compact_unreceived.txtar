@@ -1,0 +1,33 @@
+# A message interrupted before claude got it isn't covered by the next
+# compaction, which would lose it: the model gets it as catch-up.
+claude-script reply compact_manual reply compact_manual reply_resumed
+exec touch started
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec rm started
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Use port 4711.'
+await 00000000-0000-7000-8000-000000000001 turn-started 3
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 session-compacted 2
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type compaction-started,turn-ended | jq -se "(map(select(.type == \"turn-ended.v1\"))[1].position) == (map(select(.type == \"compaction-started.v1\"))[1].data.coversTo)"'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep 4711'
+stdout -count=1 '"type":"user"'
+stdout '<conversation-catch-up>.*Use port 4711\..*</conversation-catch-up>.*"text":"What now\?"'
+! stdout 'Said meanwhile'
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }

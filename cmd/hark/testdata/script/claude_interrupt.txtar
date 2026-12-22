@@ -1,0 +1,35 @@
+# Interrupting a turn while claude runs sleep: the command is killed and its
+# exit 130 recorded before the turn ends as interrupted, by the interrupter.
+# The next message continues the same claude.
+claude-script sleep reply sleep_stuck reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `sleep 60` with the bash tool.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+env HARK_CLIENT=terminal
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+env HARK_CLIENT=
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed,turn-ended
+stdout '(?s)"exitCode":130,"stdout":"","stderr":"hark: interrupted".*"type":"turn-ended.v1".*"reason":"interrupted","errors":\[\].*"metadata":\{"actor":"user","client":"terminal"\}'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What did I ask?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"PELICAN"'
+! exists $FAKE_CLAUDE_DIR/log/2
+
+# A claude that doesn't stop after the interrupt is killed; the turn still
+# ends as interrupted after the command's result, and the next message
+# resumes the Claude session in a new claude.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `sleep 60` with the bash tool.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested 2
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed,turn-ended
+stdout '(?s)"exitCode":130.*"type":"turn-ended.v1".*"reason":"interrupted","errors":\[\]'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout -count=1 '"reason":"completed".*\n.*\n.*"reason":"completed"'
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '^--resume$'

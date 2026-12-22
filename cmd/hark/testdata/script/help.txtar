@@ -1,0 +1,136 @@
+# hark --help is the first of three levels an agent reads: one line per group,
+# then hark GROUP --help, then hark GROUP CMD --help with the whole contract.
+env PATH=$HARK_BIN
+exec hark --help
+cmp stdout help.txt
+exec hark help
+cmp stdout help.txt
+
+! exec hark
+cmp stderr help.txt
+
+! exec hark nope
+stderr '^error: unknown command "nope"$'
+stderr '^Next: hark GROUP --help'
+
+# hark serve was renamed hark server run, with no alias.
+! exec hark serve
+stderr '^error: unknown command "serve"$'
+
+# A group lists its commands, each with its synopsis and a line for its output
+# and when to use it.
+exec hark session --help
+cmp stdout session.txt
+exec hark session -h
+cmp stdout session.txt
+! exec hark session
+cmp stderr session.txt
+! exec hark session nope
+stderr '^error: unknown command "session nope"$'
+stderr '^hark session: '
+stderr '^hark session new '
+
+exec hark mw --help
+cmp stdout mw.txt
+
+# A command's own help has the whole contract.
+exec hark session new --help
+stdout '^Usage: hark session new '
+stdout 'HARK_PARENT_ID'
+stdout '^Flags:$'
+exec hark events --help
+stdout '^Usage: hark events '
+stdout 'hark events append --help'
+exec hark events append --help
+stdout '^Usage: hark events append --session ID --type client:NAME --payload JSON$'
+
+# Each hark-NAME on PATH is listed with the first line of its --help, the
+# first on PATH wins, and a built-in group's name is never listed.
+chmod 755 bin/hark-foo
+chmod 755 bin/hark-bare
+chmod 755 bin/hark-session
+chmod 755 other/hark-foo
+env PATH=$HARK_BIN:$WORK/bin:$WORK/other
+exec hark --help
+stdout '^External \(hark NAME runs hark-NAME from PATH; hark NAME --help\):$'
+stdout '^  bare$'
+stdout '^  foo       does foo things$'
+! stdout 'second foo'
+! stdout '^  session'
+
+-- bin/hark-foo --
+#!/bin/sh
+echo 'hark foo: does foo things.'
+echo 'More text.'
+-- other/hark-foo --
+#!/bin/sh
+echo 'hark foo: second foo'
+-- bin/hark-bare --
+#!/bin/sh
+echo 'Usage: hark bare'
+-- bin/hark-session --
+#!/bin/sh
+echo 'hark session: external'
+-- help.txt --
+hark: create and drive agent sessions. Output is JSON (context add, skill add: text).
+Errors: stderr "error: ...", exit 1; bad usage: exit 2 and that command's usage.
+Next: hark GROUP --help lists a group's commands; hark GROUP CMD --help has
+the details (events and context are commands: hark events --help).
+
+session   create, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
+message   give a session a message; read its replies
+events    a session's raw event log, or every session's; --follow for live; events append: record your own client:NAME event
+context   what a new session in DIR would load; context add FILE: load a file, get its changes
+skill     skill add NAME: load a skill's instructions
+mw        try bash middleware; mw exec is the innermost step the server runs
+server    server run: the user starts it (systemd), agents don't; server version: the running one's (hark --version: this program's)
+
+Env: HARK_SERVER         socket (default $XDG_RUNTIME_DIR/hark.sock) or http://host:port
+     HARK_SERVER_TOKEN   bearer token, sent only to an http:// HARK_SERVER
+     HARK_CLIENT         label for callers outside sessions, recorded with their events
+     HARK_SESSION_ID, HARK_SESSION_TOKEN   set in a session; never print the token
+-- session.txt --
+hark session: create, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
+Next: hark session CMD --help has a command's flags, output and edge cases.
+
+hark session new [--title TEXT] [--model M] [--effort LEVEL] [--cwd DIR] [--system FILE] [--no-parent]
+    → {"sessionId"}. Create a session, optionally titled TEXT, a few words on its task. Run from a session, it is your child and you're told when its turns end; --no-parent makes it top-level.
+
+hark session list [--cwd DIR] [--children] [--archived | --all] [--spawned-by ID]
+    → [{"sessionId","title","status","cwd","spawnedBy","context",...}], oldest first. Find sessions: top-level ones from every directory by default; --cwd DIR only those in DIR or below; --children adds child sessions; --spawned-by lists one session's children; archived ones are hidden unless --archived (only them) or --all (both).
+
+hark session show ID
+    → one session: title, status, model, effort, context size, pending messages, totals, system prompt. Check on a session.
+
+hark session title ID TEXT
+    → {"sessionId","title"}. Rename a session.
+
+hark session compact ID
+    → {"position"}. Shrink what the model receives of a session's history to a summary, from its next turn on; the log keeps everything.
+
+hark session interrupt ID
+    → {"interrupted"}. Stop a session's running turn; its queued messages start the next one.
+
+hark session kill ID
+    → {"killed":[...]}. Stop a session and every session it spawned, for good.
+
+hark session archive ID
+    → {"archived":[...]}. Hide a finished session and its descendants from list; history stays, and unarchive undoes it. Refused while it runs or has messages waiting.
+
+hark session unarchive ID
+    → {"status"}. Bring back one archived session, without its descendants.
+
+hark session subscribe ID [EVENTS]
+    → {"sessionId","subscriber","events"}. From a session: get ID's events as messages (default: every turn end).
+
+hark session unsubscribe ID
+    → {"unsubscribed"}. From a session: stop getting ID's events, a child's turn ends included.
+-- mw.txt --
+hark mw: try bash middleware; mw exec is the innermost step the server runs
+Next: hark mw CMD --help has a command's flags, output and edge cases.
+
+hark mw run [--config FILE] [--max-output SIZE] [--spill-dir DIR] [MW...] < request.json
+    → {"exitCode","stdout","stderr"}. Try a bash request through a middleware chain, as the server would run it.
+
+hark mw exec [--max-output SIZE] [--spill-dir DIR] < request.json
+    → {"exitCode","stdout","stderr"}. Run a bash request: the innermost step of every chain. The server runs it; agents rarely do.

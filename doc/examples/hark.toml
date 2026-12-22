@@ -1,0 +1,102 @@
+# hark's settings, for the server, hark-compactor and hark-titler. Copy it to
+# ~/.config/hark/hark.toml and uncomment what you want to change: every setting
+# is optional, except the titler's llm, and a commented one shows its default,
+# or an example where the comment says so.
+#
+# Each program reads the file when it starts, so restart it after a change:
+#   systemctl --user restart hark             # the other two restart with it
+#   systemctl --user restart hark-compactor
+#   systemctl --user restart hark-titler
+# A second later, see that it took the file, as a restart succeeds even when
+# the program goes on to refuse its settings; the journal has the error:
+#   systemctl --user is-active hark hark-compactor hark-titler
+#   journalctl --user -u hark-compactor -n 5
+#
+# A flag given to a program wins over this file, and so does HARK_SERVER in its
+# environment over socket and server. An unknown key stops only the program
+# whose table it is in; the server's are all but [compactor] and [titler]. An
+# unknown table stops all three.
+# Paths are absolute; ~ is not expanded.
+
+# hark server run --help has the details of [server].
+[server]
+# Also serve other machines on this address (example; by default only the
+# socket). It needs the server token as a systemd credential, which takes
+# systemd 258 or later, never in this file: see hark.service.
+#listen = "100.x.y.z:7070"
+# The model and the thinking effort of new sessions.
+#model = "opus"
+#effort = "default"
+# Directories added at the end of PATH for claude and the sessions' bash
+# (example; none by default).
+#extra-path = ["/home/linuxbrew/.linuxbrew/bin"]
+# Examples: the defaults are $XDG_RUNTIME_DIR/hark.sock and
+# ~/.local/state/hark/hark.db. Clients of another socket need HARK_SERVER.
+#socket = "/run/user/1000/hark.sock"
+#db = "/home/me/.local/state/hark/hark.db"
+
+[bash]
+# Programs wrapped around each bash call, outermost first (example; none by
+# default). hark mw run --help has the details.
+#middleware = [{ sh = 'tee -a /tmp/hark-audit.jsonl | "$@"' }, "my-guard"]
+# Where each output stream is cut.
+#max-output = "1MiB"
+
+[context]
+# The instruction files and skill directories a session loads, looked for in
+# its directory and above, and in the home directory.
+#files = ["AGENTS.md", "CLAUDE.md"]
+#skills = [".agents/skills", ".claude/skills"]
+
+[stream]
+# How often streamed text is recorded.
+#text-flush = "150ms"
+
+[claude]
+# The claude to run, found on PATH.
+#path = "claude"
+# How long an idle session's claude keeps running.
+#idle-timeout = "5m"
+# Its configuration directory (example; by default claude's own).
+#config-dir = "/home/me/.claude"
+# Variables added to its environment (example; none by default).
+#env = { SOME_VARIABLE = "value" }
+
+# When hark-compactor compacts sessions; hark-compactor --help has the details.
+[compactor]
+# Compact a session this long after it last used its prompt cache, but don't
+# ask from the deadline on: the cache expires after 1h.
+#idle = "55m"
+#deadline = "57m"
+# Leave idle sessions with a smaller context alone.
+#min-tokens = 100000
+# true: compact idle subagents too.
+#children = false
+# Compact any session whose turn ends with this much context, or with this much
+# of its context window in percent. 0 turns either off.
+#max-tokens = 350000
+#max-percent = 50
+# A server on another machine (example; by default this machine's socket). Its
+# token is a systemd credential, which takes systemd 258 or later: see
+# hark-compactor.service.
+#server = "http://100.x.y.z:7070"
+
+# How hark-titler names sessions; hark-titler --help has the details.
+[titler]
+# Required, with no default: any command that reads the prompt on stdin and
+# prints a title. This one needs claude on PATH and logged in. Its flags keep
+# each call apart from your Claude Code use: no transcript, settings, hooks,
+# MCP servers, tools or skills, and a short system prompt in place of Claude
+# Code's own, about 3,000 tokens. Not --bare: it never reads the OAuth login,
+# so a subscription can't use it.
+#llm = 'claude -p --model haiku --no-session-persistence --setting-sources= --strict-mcp-config --tools "" --disable-slash-commands --system-prompt "You write short titles. Output only the title."'
+# The completed turns to title a session at.
+#schedule = [1, 2, 4, 8]
+# Examples: the defaults are ~/.config/hark/titler.md if it exists, else the
+# built-in prompt, and ~/.local/state/hark/titler.pos.
+#prompt = "/home/me/.config/hark/titler.md"
+#state = "/home/me/.local/state/hark/titler.pos"
+# Directories added at the end of PATH for llm (example; none by default).
+#extra-path = ["/home/linuxbrew/.linuxbrew/bin"]
+# As for the compactor (example).
+#server = "http://100.x.y.z:7070"

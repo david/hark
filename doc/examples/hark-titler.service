@@ -1,0 +1,44 @@
+# A systemd user unit for hark-titler, which names sessions automatically. It
+# is the same on every machine, so never edit it: an update replaces it.
+# Settings go in the [titler] table of ~/.config/hark/hark.toml. It needs one,
+# llm, the command that writes the titles: doc/examples/hark.toml has one for
+# claude, and the other settings. After a change:
+#   systemctl --user restart hark-titler
+#
+# Install it, replacing a link rather than the file it points to, then:
+#   cp --remove-destination hark-titler.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now hark-titler
+# Logs: journalctl --user -u hark-titler
+#
+# llm runs in an empty directory, ~/.local/state/hark-titler, rather than a
+# project, and gets neither the server token nor the credentials path.
+#
+# It follows hark.service: it starts, stops and restarts with it. While the
+# server is down, or its settings have a mistake, it logs an error, exits and
+# is restarted every 10 seconds, with no limit.
+#
+# For a server on another machine, set server in its table, encrypt that
+# server's token as hark.service's comments show, which needs systemd 258 or
+# later, and, as there is no hark.service here to follow:
+#   systemctl --user add-wants default.target hark-titler.service
+
+[Unit]
+Description=hark titler
+After=hark.service
+PartOf=hark.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+Environment=PATH=%h/.local/bin:/usr/bin:/usr/local/bin
+LoadCredentialEncrypted=hark-server-token:%h/.config/hark/server-token.cred
+SetCredential=hark-server-token:\n
+StateDirectory=hark-titler
+WorkingDirectory=%S/hark-titler
+ExecStart=%h/.local/bin/hark-titler
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=hark.service

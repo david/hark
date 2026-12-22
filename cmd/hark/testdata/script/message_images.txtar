@@ -1,0 +1,73 @@
+# --image sends image files with a message, in order, and the text has a bare
+# [image] for each, which becomes [image N] with the file's number. The agent
+# receives the text and the images; the events and the messages carry only
+# each image's number, id (its sha256), media type and size, never its bytes.
+# A session's first images are numbered from 1.
+exec sh -c 'printf ''\211PNG\r\n\032\nabc'' > shot.png; printf ''\377\330\377\340jpeg'' > photo.jpg; printf ''hello'' > notes.txt'
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image shot.png --image photo.jpg 'what are [image] and [image]?'
+stdout '^\{"messageId":"00000000-0000-7000-8000-000000000002","images":\[\{"file":"shot.png","number":1\},\{"file":"photo.jpg","number":2\}\]\}$'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"user: what are \[image 1\] and \[image 2\]\?\\n\[image 1\] image/png, 11 bytes\\n\[image 2\] image/jpeg, 8 bytes"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"text":"what are \[image 1\] and \[image 2\]\?","images":\[\{"number":1,"id":"2cb922ecae93d405c9b9631a154ff097e354a411d5444196a182a0ffcbe63071","mediaType":"image/png","size":11\},\{"number":2,"id":"195dc2e36f7128a2a49831a8c8e93a098c3f0ba4d9318fb5fd578ac1302bcc7e","mediaType":"image/jpeg","size":8\}\]\}'
+! stdout 'iVBORw0KGgphYmM='
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout '"role":"user","from":"user","text":"what are \[image 1\] and \[image 2\]\?","images":\[\{"number":1,"id":"[0-9a-f]{64}","mediaType":"image/png","size":11\},\{"number":2,'
+! stdout 'iVBORw0KGgphYmM='
+
+# Image tags are numbered per session and never reused: a later message's
+# files take the next free numbers. A numbered tag is the session's image and
+# is left as it is. A picture sent again is stored once.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image shot.png 'again [image], not [image 2]'
+stdout '^\{"messageId":"[0-9a-f-]{36}","images":\[\{"file":"shot.png","number":3\}\]\}$'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"user: again \[image 3\], not \[image 2\]\\n\[image 3\] image/png, 11 bytes"'
+sqlq 'select count(*) from images'
+stdout '^2$'
+
+# A message without images says nothing of them in message read.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'no pictures'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout '"text":"no pictures","recordedAt"'
+
+# A file that isn't a PNG, JPEG, GIF or WebP image, a missing file, or images
+# over 5 MB in all are refused, and nothing is recorded.
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image shot.png --image notes.txt 'two [image] [image]'
+stderr '^error: image 5 is not a PNG, JPEG, GIF or WebP image \(text/plain; charset=utf-8\)$'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image missing.png 'gone [image]'
+stderr 'missing.png'
+exec sh -c '{ printf ''\211PNG\r\n\032\n''; head -c 3000000 /dev/zero; } > big1.png; { printf ''\211PNG\r\n\032\n''; head -c 3000001 /dev/zero; } > big2.png'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image big1.png --image big2.png 'too big [image] [image]'
+stderr '^error: the images are 6000017 bytes in all; a message may carry at most 5242880 \(5 MB\)$'
+exec sh -c '{ printf ''\211PNG\r\n\032\n''; head -c 7000000 /dev/zero; } > huge.png'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image huge.png 'far too big [image]'
+stderr '^error: the message is over 8388608 bytes; its images may be at most 5242880 bytes \(5 MB\) in all$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout -count=3 '"type":"message-received.v1"'
+sqlq 'select count(*) from images'
+stdout '^2$'
+
+# The text needs one [image] for each file, or nothing is sent; without
+# --image, [image] is plain text.
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image shot.png --image photo.jpg 'just [image]'
+stderr '^error: the text has 1 \[image\] for 2 --image files; give one \[image\] for each file, in order$'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 --image shot.png 'none [image 3]'
+stderr '^error: the text has 0 \[image\] for 1 --image files; give one \[image\] for each file, in order$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout -count=3 '"type":"message-received.v1"'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'a bare [image] stays'
+stdout '^\{"messageId":"[0-9a-f-]{36}"\}$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"text":"a bare \[image\] stays","images":\[\]'
+
+-- turns.txt --
+reply-input
+---
+reply-input
+---
+reply-input

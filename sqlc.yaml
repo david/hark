@@ -1,0 +1,10 @@
+version: "2"
+sql:
+  - engine: sqlite
+    schema: migrations
+    queries: core/queries.sql
+    gen:
+      go:
+        package: core
+        out: core
+        omit_unused_structs: true

@@ -1,0 +1,15 @@
+! exec hark session new
+stderr '^error: no hark server at .*/hark\.sock \(start one with: hark server run\)$'
+
+# An http:// HARK_SERVER is a TCP address.
+env HARK_SERVER=http://127.0.0.1:1
+! exec hark session list
+stderr '^error: no hark server at http://127\.0\.0\.1:1 \(start one with: hark server run\)$'
+
+# hark speaks plain HTTP, and the URL has no path.
+env HARK_SERVER=https://127.0.0.1:1
+! exec hark session list
+stderr '^error: HARK_SERVER https://127\.0\.0\.1:1: hark speaks plain HTTP; use http:// over Tailscale$'
+env HARK_SERVER=http://127.0.0.1:1/api
+! exec hark session list
+stderr '^error: HARK_SERVER http://127\.0\.0\.1:1/api: want http://host:port, with no path$'

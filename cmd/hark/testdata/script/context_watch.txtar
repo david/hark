@@ -1,0 +1,206 @@
+# hark watches every file a session loaded, at creation or with hark context
+# add or hark skill add. A changed file's notice, naming its path and the
+# command that reloads it, never its text, travels with the session's next
+# message, from system; it never starts a turn by itself.
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark message send --session $S one
+await $S turn-ended
+exec hark message read --session $S --last
+stdout '"text":"user: one"'
+
+# An idle session whose files change stays idle: no turn starts and no
+# message is added until someone sends one.
+cp plan-b.md proj/plan.md
+cp plan-c.md proj/plan.md
+cp agents-2.md proj/AGENTS.md
+exec sleep 0.3
+exec hark session show $S
+stdout '"status":"idle"'
+exec hark events $S --type message-received,turn-started
+stdout -count=1 '"type":"message-received.v1"'
+stdout -count=1 '"type":"turn-started.v1"'
+
+# The next message carries a notice for each changed file, not its text.
+exec hark message send --session $S two
+await $S turn-ended 2
+exec hark message read --session $S --last
+stdout '"text":"user: two\\nsystem: File '$WORK'/proj/AGENTS.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/AGENTS.md`.\\nsystem: File '$WORK'/proj/plan.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/plan.md`."'
+! stdout 'New project rules'
+! stdout 'Plan'
+exec hark events $S --type message-received
+stdout -count=2 '"from":"system"'
+
+# Each of those messages is followed by an event naming its file, so a client
+# knows the message without reading its text.
+exec hark events $S --type message-received,file-change-sent,catalog-change-sent
+stdout -count=2 '"type":"file-change-sent.v1"'
+stdout '"path":"'$WORK'/proj/AGENTS.md","content":"text"'
+stdout '"path":"'$WORK'/proj/plan.md","content":"text"'
+! stdout 'catalog-change-sent'
+exec sh -c 'hark events $S --type message-received,file-change-sent | grep -A1 ''"from":"system"'' | grep -c file-change-sent'
+stdout '^2$'
+
+# A file saved by writing a temp file and renaming it over the path is a
+# change; so is an edit to a skill added with skill add, and a skill added to
+# the catalog gets a short notice. AGENTS.md was told of already and hasn't
+# changed since, so it isn't told again.
+cp plan-d.md proj/plan.tmp
+mv proj/plan.tmp proj/plan.md
+cp review-2.md proj/.agents/skills/review/SKILL.md
+mkdir proj/.agents/skills/deploy
+cp deploy.md proj/.agents/skills/deploy/SKILL.md
+exec hark message send --session $S three
+await $S turn-ended 3
+exec hark message read --session $S --last
+stdout '"text":"user: three\\nsystem: File '$WORK'/proj/plan.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/plan.md`.\\nsystem: File '$WORK'/proj/.agents/skills/review/SKILL.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/.agents/skills/review/SKILL.md`.\\nsystem: Your skill catalog changed \(load a skill with `hark skill add NAME`\):\\n- added deploy: Ship it."'
+exec hark events $S --type catalog-change-sent
+stdout -count=1 '"type":"catalog-change-sent.v1"'
+stdout '"added":\["deploy"\],"changed":\[\],"removed":\[\]'
+exec hark events $S --type file-change-sent
+stdout -count=4 '"type":"file-change-sent.v1"'
+stdout '"path":"'$WORK'/proj/.agents/skills/review/SKILL.md","content":"text"'
+
+# A file deleted for good adds nothing, and nothing fails.
+rm proj/AGENTS.md
+exec hark message send --session $S four
+await $S turn-ended 4
+exec hark message read --session $S --last
+stdout '"text":"user: four"'
+exec hark events $S --type turn-ended
+stdout -count=4 '"reason":"completed"'
+
+# What was sent is recorded, so it isn't sent again, even after a restart.
+server restart
+exec hark message send --session $S five
+await $S turn-ended 5
+exec hark message read --session $S --last
+stdout '"text":"user: five"'
+
+# A file that comes back is told of again.
+cp agents-3.md proj/AGENTS.md
+exec hark message send --session $S six
+await $S turn-ended 6
+exec hark message read --session $S --last
+stdout '"text":"user: six\\nsystem: File '$WORK'/proj/AGENTS.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/AGENTS.md`."'
+! stdout 'Back again'
+
+# A watched path that becomes a FIFO is read as missing and doesn't hold up
+# the turn; a file that is no longer UTF-8 text is told of with its own
+# notice, and the other changes still go.
+rm proj/plan.md
+exec sh -c 'mkfifo proj/plan.md && printf ''caf\351\n'' > proj/AGENTS.md'
+cp review-3.md proj/.agents/skills/review/SKILL.md
+exec hark message send --session $S seven
+await $S turn-ended 7
+exec hark message read --session $S --last
+stdout '"text":"user: seven\\nsystem: File '$WORK'/proj/AGENTS.md changed, but it is not UTF-8 text, so it can''t be shown here.\\nsystem: File '$WORK'/proj/.agents/skills/review/SKILL.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/.agents/skills/review/SKILL.md`."'
+exec hark events $S --type file-change-sent
+stdout '"path":"'$WORK'/proj/AGENTS.md","content":"not-text"'
+exec hark events $S --type turn-ended
+stdout -count=7 '"reason":"completed"'
+
+# The agent reloads with hark context add, which prints the full text and
+# records its hash. A change after that is told of once, and a file told of
+# and unchanged since is never told of again.
+cp review-4.md proj/.agents/skills/review/SKILL.md
+exec hark message send --session $S eight
+await $S turn-ended 8
+exec hark message read --session $S --last
+stdout '"text":"user: eight\\nsystem: File '$WORK'/proj/.agents/skills/review/SKILL.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/.agents/skills/review/SKILL.md`."'
+exec hark message send --session $S nine
+await $S turn-ended 9
+exec hark message read --session $S --last
+stdout '"text":"user: nine"'
+cp review-5.md proj/.agents/skills/review/SKILL.md
+exec hark message send --session $S ten
+await $S turn-ended 10
+exec hark message read --session $S --last
+stdout '"text":"user: ten\\nsystem: File '$WORK'/proj/.agents/skills/review/SKILL.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/.agents/skills/review/SKILL.md`."'
+! stdout 'Review'
+exec hark message send --session $S eleven
+await $S turn-ended 11
+exec hark message read --session $S --last
+stdout '"text":"user: eleven"'
+
+-- agent.txt --
+bash {"command":"hark context add plan.md && hark skill add review","description":"Load the plan and the review skill"}
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+---
+bash {"command":"hark context add .agents/skills/review/SKILL.md","description":"Reload the review skill"}
+reply-input
+---
+reply-input
+---
+reply-input
+---
+reply-input
+-- proj/AGENTS.md --
+Project rules.
+-- proj/plan.md --
+Plan A.
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Review code.
+---
+
+Review once.
+-- plan-b.md --
+Plan B.
+-- plan-c.md --
+Plan C.
+-- plan-d.md --
+Plan D.
+-- agents-2.md --
+New project rules.
+-- agents-3.md --
+Back again.
+-- review-2.md --
+---
+name: review
+description: Review code.
+---
+
+Review twice.
+-- deploy.md --
+---
+name: deploy
+description: Ship it.
+---
+
+Deploy.
+-- review-3.md --
+---
+name: review
+description: Review code.
+---
+
+Review thrice.
+-- review-4.md --
+---
+name: review
+description: Review code.
+---
+
+Review four times.
+-- review-5.md --
+---
+name: review
+description: Review code.
+---
+
+Review five times.

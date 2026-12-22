@@ -1,0 +1,116 @@
+package main
+
+import (
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func goList(t *testing.T, args ...string) []string {
+	t.Helper()
+	gocmd, err := exec.LookPath("go")
+	if err != nil {
+		t.Skip("go is not on PATH")
+	}
+	out, err := exec.Command(gocmd, append([]string{"list"}, args...)...).Output()
+	if err != nil {
+		t.Fatalf("go list %s: %v", strings.Join(args, " "), err)
+	}
+	return strings.Fields(string(out))
+}
+
+func isHark(path string) bool {
+	return path == "hark" || strings.HasPrefix(path, "hark/")
+}
+
+// hark starts on every agent command, so it must not link the TUI and markdown libraries hark tui uses.
+func TestHarkDoesNotLinkTheTUILibraries(t *testing.T) {
+	deps := goList(t, "-deps", ".")
+	for _, dep := range deps {
+		if strings.HasPrefix(dep, "charm.land/") || strings.HasPrefix(dep, "github.com/charmbracelet/") || strings.HasPrefix(dep, "github.com/yuin/goldmark") {
+			t.Errorf("hark depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/client") {
+		t.Errorf("go list -deps didn't list hark/client: %v", deps)
+	}
+}
+
+// Every client of hark, such as hark tui or a phone app, builds on these packages, so they stay free of the server
+// and of any UI.
+func TestTheClientPackagesUseOnlyTheStandardLibrary(t *testing.T) {
+	deps := goList(t, "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/client/...")
+	for _, dep := range deps {
+		if dep != "hark/client" && dep != "hark/client/conversation" {
+			t.Errorf("the client packages depend on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/client/conversation") {
+		t.Errorf("go list didn't list hark/client/conversation: %v", deps)
+	}
+}
+
+func TestHarkAttachUsesOnlyTheClientPackages(t *testing.T) {
+	imports := goList(t, "-f", `{{join .Imports "\n"}}`, "hark/cmd/hark-tui")
+	for _, path := range imports {
+		if isHark(path) && path != "hark/client" && path != "hark/client/conversation" {
+			t.Errorf("hark-tui imports %s", path)
+		}
+	}
+	if !slices.Contains(imports, "hark/client") {
+		t.Errorf("go list didn't list hark-tui's imports: %v", imports)
+	}
+}
+
+func TestHarkWorktreeUsesNothingFromHark(t *testing.T) {
+	deps := goList(t, "-deps", "-test", "-f", "{{.ImportPath}}", "hark/cmd/hark-worktree")
+	for _, dep := range deps {
+		if isHark(dep) && !strings.HasPrefix(dep, "hark/cmd/hark-worktree") {
+			t.Errorf("hark-worktree depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/cmd/hark-worktree") {
+		t.Errorf("go list didn't list hark-worktree: %v", deps)
+	}
+}
+
+func TestHarkScheduleUsesNothingFromHark(t *testing.T) {
+	deps := goList(t, "-deps", "-test", "-f", "{{.ImportPath}}", "hark/cmd/hark-schedule")
+	for _, dep := range deps {
+		if isHark(dep) && !strings.HasPrefix(dep, "hark/cmd/hark-schedule") {
+			t.Errorf("hark-schedule depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/cmd/hark-schedule") {
+		t.Errorf("go list didn't list hark-schedule: %v", deps)
+	}
+}
+
+// A policy is built on hark, so it uses only what every client does, and its own table of hark.toml.
+func TestThePoliciesUseOnlyTheClientAndSettingsPackages(t *testing.T) {
+	for _, name := range []string{"hark-titler", "hark-compactor"} {
+		imports := goList(t, "-f", `{{join .Imports "\n"}}`, "hark/cmd/"+name)
+		for _, path := range imports {
+			if isHark(path) && path != "hark/client" && path != "hark/settings" {
+				t.Errorf("%s imports %s", name, path)
+			}
+		}
+		if !slices.Contains(imports, "hark/client") {
+			t.Errorf("go list didn't list %s's imports: %v", name, imports)
+		}
+	}
+}
+
+// The policies link this package, so it must not bring the server's code into them.
+func TestTheSettingsPackageUsesNothingFromHark(t *testing.T) {
+	deps := goList(t, "-deps", "hark/settings")
+	for _, dep := range deps {
+		if isHark(dep) && dep != "hark/settings" {
+			t.Errorf("hark/settings depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/settings") {
+		t.Errorf("go list didn't list hark/settings: %v", deps)
+	}
+}

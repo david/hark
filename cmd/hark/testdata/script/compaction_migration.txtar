@@ -1,0 +1,36 @@
+# A database from before hark compacted sessions itself migrates in place: each
+# stored session-compacted event, all of them Claude Code compacting in a turn,
+# gains "fork":"none", and nothing else changes. The old database is made by
+# taking the fork out of a current one and forgetting its migration.
+claude-script compact compact_manual reply
+exec touch compact-go
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server stop
+sql 'update events set data = cast(json_remove(cast(data as text), ''$.fork'') as blob) where type = ''session-compacted.v1''; delete from goose_db_version where version_id >= 12'
+sqlq 'select data from events where type = ''session-compacted.v1'''
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","trigger":"auto","preTokens":155000\}$'
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.fork'') from events order by position'
+cp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+
+server start
+server stop
+sqlq 'select data from events where type = ''session-compacted.v1'''
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","trigger":"auto","preTokens":155000,"fork":"none"\}$'
+sqlq 'select typeof(data) from events where type = ''session-compacted.v1'''
+stdout '^blob$'
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.fork'') from events order by position'
+cmp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+
+# The session still works, and can be compacted.
+server start
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 session-compacted 2
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2

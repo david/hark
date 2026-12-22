@@ -1,0 +1,124 @@
+# The system prompt is rendered from system-prompt.md, next to hark.toml, for each new session.
+server start
+
+# No file: the built-in prompt, and context says so.
+exec hark context
+stdout '"template":"none"'
+exec hark session new --cwd proj
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"systemPrompt":"test base prompt\\n\\nInstructions from '$WORK'/proj/AGENTS.md:\\n\\nUse {{oops}} verbatim.\\n\\nSkills'
+
+# A file that only includes the default renders the same prompt.
+cp default.md system-prompt.md
+exec hark context --cwd proj
+stdout '"template":"'$WORK'/system-prompt.md"'
+stdout '"systemPrompt":"test base prompt\\n\\nInstructions from '$WORK'/proj/AGENTS.md:\\n\\nUse {{oops}} verbatim.\\n\\nSkills'
+
+# .TopLevel: a user's session has it, a child created inside a session doesn't, and --no-parent does.
+cp toplevel.md system-prompt.md
+exec hark session new --cwd proj
+exec hark session show 00000000-0000-7000-8000-000000000002
+stdout '^\{.*"systemPrompt":"EXTRA \| claude-code \| opus \| default \| '$WORK'/proj"'
+exec hark context --cwd proj
+stdout '"systemPrompt":"EXTRA '
+exec hark context --cwd proj --no-parent --model sonnet
+stdout '"systemPrompt":"EXTRA \| claude-code \| sonnet'
+exec hark session new --runtime scripted --script spawn.txt --cwd proj
+exec hark message send --session 00000000-0000-7000-8000-000000000003 spawn
+await 00000000-0000-7000-8000-000000000003 turn-ended
+exec cat child.json
+stdout '^\{"sessionId":"(\S+)"\}$'
+exec cat noparent.json
+exec cat ctx-child.json
+stdout '"template":"'$WORK'/system-prompt.md"'
+! stdout 'EXTRA'
+stdout '"systemPrompt":" \| scripted'
+exec cat ctx-noparent.json
+stdout '"systemPrompt":"EXTRA '
+
+# Editing the file leaves an existing session alone and changes new ones.
+cp edited.md system-prompt.md
+exec hark session show 00000000-0000-7000-8000-000000000002
+stdout 'EXTRA'
+! stdout 'EDITED'
+exec hark session new --cwd proj
+exec hark session show 00000000-0000-7000-8000-000000000010
+stdout '"systemPrompt":"EDITED'
+
+# A file that redefines a block and has no text of its own renders the default with it.
+cp skills.md system-prompt.md
+exec hark context --cwd proj
+stdout 'verbatim.\\n\\nNEW SKILLS"'
+exec hark session new --system extra.md
+exec hark session show 00000000-0000-7000-8000-000000000011
+stdout 'NEW SKILLS'
+
+# --system is outside the template: it comes last, even when the file never uses default.
+cp plain.md system-prompt.md
+exec hark session new --system extra.md --cwd proj
+exec hark session show 00000000-0000-7000-8000-000000000012
+stdout '"systemPrompt":"Just this.\\n\\nSystem text.\\n"'
+
+# A broken template refuses the session and context, naming file and line; nothing is created.
+exec hark session list
+cp stdout before.json
+cp syntax.md system-prompt.md
+! exec hark session new
+stderr '^error: '$WORK'/system-prompt.md:2: '
+! exec hark context
+stderr '^error: '$WORK'/system-prompt.md:2: '
+cp nope.md system-prompt.md
+! exec hark session new
+stderr '^error: '$WORK'/system-prompt.md:3: .*"nope"'
+cp field.md system-prompt.md
+! exec hark session new
+stderr '^error: '$WORK'/system-prompt.md:1: .*Nothing'
+cp empty.md system-prompt.md
+! exec hark session new
+stderr '^error: '$WORK'/system-prompt.md:1: .*renders nothing'
+! exec hark context
+stderr 'renders nothing'
+exec hark session list
+cmp stdout before.json
+
+# The server starts with a broken template, and existing sessions keep working.
+cp syntax.md system-prompt.md
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000002 hi
+await 00000000-0000-7000-8000-000000000002 turn-ended
+
+-- proj/AGENTS.md --
+Use {{oops}} verbatim.
+-- proj/.agents/skills/s/SKILL.md --
+---
+name: s
+description: A skill.
+---
+-- default.md --
+{{template "default" .}}
+-- toplevel.md --
+{{if .TopLevel}}EXTRA{{end}} | {{.Runtime}} | {{.Model}} | {{.Effort}} | {{.Cwd}}
+-- edited.md --
+EDITED
+-- skills.md --
+{{define "skills"}}NEW SKILLS{{end}}
+-- plain.md --
+Just this.
+-- extra.md --
+System text.
+-- syntax.md --
+fine
+{{if}}
+-- nope.md --
+one
+two
+{{template "nope" .}}
+-- field.md --
+{{.Nothing}}
+-- empty.md --
+{{if false}}x{{end}}
+-- spawn.txt --
+bash {"command":"hark session new --title Child --runtime scripted --script \"$WORK/idle.txt\" > \"$WORK/child.json\"; hark session new --title Other --no-parent --runtime scripted --script \"$WORK/idle.txt\" > \"$WORK/noparent.json\"; hark context --cwd \"$WORK/proj\" --runtime scripted > \"$WORK/ctx-child.json\"; hark context --no-parent --cwd \"$WORK/proj\" --runtime scripted > \"$WORK/ctx-noparent.json\"","description":"Create sessions and print contexts"}
+reply done
+-- idle.txt --
+reply ok

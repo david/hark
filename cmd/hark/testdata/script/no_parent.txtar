@@ -1,0 +1,47 @@
+# A session that runs hark session new --no-parent creates a session with no
+# spawner, but session-created still names it as the actor. P is 01; it
+# creates N 05 with --no-parent.
+server start
+exec hark session new --runtime scripted --script parent.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 spawn
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec cat n.json
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000005"\}$'
+
+# N is listed at the top level, not as P's child.
+exec hark session show 00000000-0000-7000-8000-000000000005
+stdout '"spawnedBy":"none"'
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000001
+stdout '^\[\]$'
+
+# session-created has no spawnedBy tag, and P is its actor.
+exec hark events 00000000-0000-7000-8000-000000000005 --type session-created
+stdout '"tags":\["session:00000000-0000-7000-8000-000000000005"\]'
+stdout '"spawnedBy":"none"'
+stdout '"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
+
+# N's bash gets no HARK_PARENT_ID.
+exec hark message send --session 00000000-0000-7000-8000-000000000005 work
+await 00000000-0000-7000-8000-000000000005 turn-ended
+exec cat parent-00000000-0000-7000-8000-000000000005
+stdout '^unset$'
+
+# Killing P doesn't kill N.
+exec hark session kill 00000000-0000-7000-8000-000000000001
+stdout '"killed":\["00000000-0000-7000-8000-000000000001"\]'
+exec hark session show 00000000-0000-7000-8000-000000000005
+stdout '"status":"idle"'
+
+# From a terminal, --no-parent changes nothing: there's no spawner anyway.
+exec hark session new --no-parent --runtime scripted --script child.txt
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000011"\}$'
+exec hark events 00000000-0000-7000-8000-000000000011 --type session-created
+stdout '"spawnedBy":"none"'
+stdout '"metadata":\{"actor":"user","client":"none"\}'
+
+-- parent.txt --
+bash {"command":"hark session new --title Child --no-parent --runtime scripted --script \"$WORK/child.txt\" > \"$WORK/n.json\"","description":"Create a session with no parent"}
+reply spawned
+-- child.txt --
+bash {"command":"printf %s \"${HARK_PARENT_ID-unset}\" > \"$WORK/parent-$HARK_SESSION_ID\"","description":"Save the parent's ID"}
+reply ok

@@ -1,0 +1,41 @@
+# A systemd user unit for the hark server. It is the same on every machine, so
+# never edit it: an update replaces it. Settings, such as the listen address,
+# the default model and extra PATH directories, go in the [server] table of
+# ~/.config/hark/hark.toml; doc/examples/hark.toml has them all. After a change:
+#   systemctl --user restart hark
+#
+# Install it, replacing a link rather than the file it points to, then:
+#   cp --remove-destination hark.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now hark
+# To keep it running while you're logged out: loginctl enable-linger "$(id -un)"
+# Logs: journalctl --user -u hark
+#
+# As it is, the server listens on its socket only. To serve other machines
+# too, set listen in hark.toml, and encrypt the server token once as a systemd
+# credential, so it is in no file in plain text. This needs systemd 258 or
+# later: an older one can't decrypt it for a user service, and while the file
+# exists the unit fails with status=243/CREDENTIALS.
+#   secret-tool lookup service hark |
+#     systemd-creds encrypt --user --name=hark-server-token - ~/.config/hark/server-token.cred
+# hark reads the credential itself. SetCredential= is its default, a lone
+# newline, which means no token: without it, systemd would refuse to start the
+# unit when there is no server-token.cred.
+
+[Unit]
+Description=hark server
+StartLimitIntervalSec=5min
+StartLimitBurst=20
+
+[Service]
+Type=exec
+Environment=PATH=%h/.local/bin:/usr/bin:/usr/local/bin
+LoadCredentialEncrypted=hark-server-token:%h/.config/hark/server-token.cred
+SetCredential=hark-server-token:\n
+ExecStart=%h/.local/bin/hark server run
+KillMode=mixed
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,150 @@
+package main
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+func perform(t *testing.T, m *model, cmd tea.Cmd) {
+	t.Helper()
+	if cmd == nil {
+		return
+	}
+	switch msg := cmd().(type) {
+	case tea.BatchMsg:
+		for _, c := range msg {
+			perform(t, m, c)
+		}
+	case nil:
+	default:
+		_, next := m.Update(msg)
+		if _, ok := msg.(copiedMsg); !ok {
+			perform(t, m, next)
+		}
+	}
+}
+
+func drag(t *testing.T, m *model, x0, y0, x1, y1 int) {
+	t.Helper()
+	m.Update(tea.MouseClickMsg{X: x0, Y: y0, Button: tea.MouseLeft})
+	m.Update(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+	_, cmd := m.Update(tea.MouseReleaseMsg{X: x1, Y: y1, Button: tea.MouseLeft})
+	perform(t, m, cmd)
+}
+
+func TestDraggingSelectsTextHighlightsItAndCopiesIt(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	var copied []string
+	m.copier = func(text string) error {
+		copied = append(copied, text)
+		return nil
+	}
+	m.events(received(1, "m1", "alpha beta"), received(2, "m2", "gamma delta"))
+	drag(t, m, 1, 1, 5, 7)
+	if want := []string{"alpha beta\n\ngamma"}; !slices.Equal(copied, want) {
+		t.Errorf("copied %q, want %q", copied, want)
+	}
+	if !strings.Contains(m.snapshot, "· copied") {
+		t.Errorf("no notice:\n%s", m.snapshot)
+	}
+	view := m.view.View()
+	if !strings.Contains(view, "\x1b[7m") || !strings.Contains(ansi.Strip(view), "alpha beta") {
+		t.Errorf("the selection isn't highlighted, or the text changed:\n%q", view)
+	}
+	m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	if strings.Contains(m.view.View(), "\x1b[7m") {
+		t.Error("a key press didn't clear the selection")
+	}
+	m.Update(tea.MouseClickMsg{X: 3, Y: 0, Button: tea.MouseLeft})
+	_, cmd := m.Update(tea.MouseReleaseMsg{X: 3, Y: 0, Button: tea.MouseLeft})
+	if cmd != nil || len(copied) != 1 {
+		t.Errorf("a click without a drag copied something: %q", copied)
+	}
+}
+
+func TestACopyTheLocalToolRefusesSaysSo(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.copier = func(string) error { return errors.New("boom") }
+	m.events(received(1, "m1", "alpha beta"))
+	drag(t, m, 0, 0, 3, 0)
+	if !strings.Contains(m.snapshot, "· copied with OSC 52 only: boom") {
+		t.Errorf("got:\n%s", m.snapshot)
+	}
+}
+
+func TestTheLocalClipboardToolFollowsTheDisplay(t *testing.T) {
+	for _, test := range []struct {
+		env   map[string]string
+		tools []string
+		want  []string
+	}{
+		{map[string]string{"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, []string{"wl-copy", "xclip"}, []string{"/bin/wl-copy"}},
+		{map[string]string{"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}, []string{"xclip"}, []string{"/bin/xclip", "-selection", "clipboard"}},
+		{map[string]string{"DISPLAY": ":0"}, []string{"wl-copy"}, nil},
+		{map[string]string{}, []string{"wl-copy", "xclip"}, nil},
+	} {
+		lookPath := func(name string) (string, error) {
+			if slices.Contains(test.tools, name) {
+				return "/bin/" + name, nil
+			}
+			return "", errors.New("not found")
+		}
+		if got := clipboardCommand(func(name string) string { return test.env[name] }, lookPath); !slices.Equal(got, test.want) {
+			t.Errorf("%v with %v: got %q, want %q", test.env, test.tools, got, test.want)
+		}
+	}
+}
+
+func TestDraggingToAnEdgeScrollsAndKeepsScrollingWhileHeldThere(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 10})
+	m.messages(1, 20)
+	bottom := m.view.YOffset()
+	m.Update(tea.MouseClickMsg{X: 0, Y: 3, Button: tea.MouseLeft})
+	_, cmd := m.Update(tea.MouseMotionMsg{X: 2, Y: 0, Button: tea.MouseLeft})
+	if m.view.YOffset() != bottom-1 || cmd == nil {
+		t.Fatalf("dragging to the top row: offset %d, want %d, and a tick", m.view.YOffset(), bottom-1)
+	}
+	_, cmd = m.Update(cmd())
+	if m.view.YOffset() != bottom-2 || cmd == nil {
+		t.Fatalf("held at the top row: offset %d, want %d, and another tick", m.view.YOffset(), bottom-2)
+	}
+	m.Update(tea.MouseMotionMsg{X: 2, Y: 3, Button: tea.MouseLeft})
+	if _, next := m.Update(cmd()); m.view.YOffset() != bottom-2 || next != nil {
+		t.Errorf("moved away from the edge, it still scrolls: offset %d", m.view.YOffset())
+	}
+
+	_, cmd = m.Update(tea.MouseMotionMsg{X: 2, Y: m.view.Height(), Button: tea.MouseLeft})
+	if m.view.YOffset() != bottom-1 || cmd == nil {
+		t.Fatalf("dragging below the view: offset %d, want %d, and a tick", m.view.YOffset(), bottom-1)
+	}
+	m.Update(tea.MouseReleaseMsg{X: 2, Y: m.view.Height(), Button: tea.MouseLeft})
+	offset := m.view.YOffset()
+	if _, next := m.Update(cmd()); m.view.YOffset() != offset || next != nil {
+		t.Errorf("released, it still scrolls: offset %d, was %d", m.view.YOffset(), offset)
+	}
+}
+
+func TestACopyDropsARepliesMarginAndACodeBlocksIndent(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	var copied []string
+	m.copier = func(text string) error {
+		copied = append(copied, text)
+		return nil
+	}
+	m.events(received(1, "m1", "hello"), appended(2, "Run **this**, then that:\n\n```\necho hi\n  indented\n```\n\n    four spaces\n\n- item"))
+	drag(t, m, 0, 0, 30, 13)
+	drag(t, m, 5, 6, 30, 9)
+	want := []string{
+		"hello\n\nRun this, then that:\n\necho hi\n  indented\n\nfour spaces\n\n· item",
+		"this, then that:\n\necho hi\n  indented",
+	}
+	if !slices.Equal(copied, want) {
+		t.Errorf("copied %q, want %q", copied, want)
+	}
+}

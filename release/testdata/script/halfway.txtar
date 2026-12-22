@@ -1,0 +1,32 @@
+# When a change fails halfway, what was changed is listed and complete, the
+# rest is as it was, nothing is left behind, and a second run finishes.
+release v1.0.0
+release v2.0.0
+exec v1.0.0/install.sh --server
+exec sh -c 'for s in v2.0.0/doc/examples/*.service; do echo "# new" >>$s; done'
+
+cp fail-unit fail-mv
+! exec v2.0.0/install.sh --server
+stdout '^- updated ~/\.local/bin/hark-worktree$'
+stdout '^- updated ~/\.config/systemd/user/hark-compactor\.service$'
+! stdout 'updated ~/\.config/systemd/user/hark-titler\.service'
+! stdout '^Next'
+stderr '^mv: No space left on device$'
+stderr '^error: stopped halfway\. Only the changes listed above were made'
+exec home/.local/bin/hark --version
+stdout v2.0.0
+cmp home/.config/systemd/user/hark-compactor.service v2.0.0/doc/examples/hark-compactor.service
+cmp home/.config/systemd/user/hark-titler.service v1.0.0/doc/examples/hark-titler.service
+cmp home/.config/systemd/user/hark.service v1.0.0/doc/examples/hark.service
+exec find home -name '.hark-install*'
+! stdout .
+
+rm fail-mv
+exec v2.0.0/install.sh --server
+stdout '^- updated ~/\.config/systemd/user/hark-titler\.service$'
+! stdout 'is kept as'
+! stdout '~/\.local/bin/hark$'
+cmp home/.config/systemd/user/hark.service v2.0.0/doc/examples/hark.service
+
+-- fail-unit --
+.config/systemd/user/hark-titler.service

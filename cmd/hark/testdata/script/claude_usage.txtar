@@ -1,0 +1,32 @@
+# Each turn records Claude's running totals as reported, and its own share:
+# the growth since the session's previous turn, also on the first turn after a
+# server restart, which resumes the same Claude session.
+claude-script turn turn_resumed echo
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi` with the bash tool, then reply done.'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What is the marker word?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What did I ask before?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"runtimeCostUsd":0.013409400000000002,"costUsd":0.0134094,"durationMs":[0-9]+,"runtimeApiDurationMs":334169,"apiDurationMs":334169'
+stdout '"runtimeCostUsd":0.015190000000000002,"costUsd":0.0017806,"durationMs":[0-9]+,"runtimeApiDurationMs":349723,"apiDurationMs":15554'
+stdout '"runtimeCostUsd":0.021048400000000002,"costUsd":0.0058584,"durationMs":[0-9]+,"runtimeApiDurationMs":413608,"apiDurationMs":63885'
+
+# session show sums the tokens of every completed call and each turn's cost.
+# A turn cut off by a crash ends with zero usage, but its completed calls'
+# tokens still count. The crash is simulated by deleting what the clean stop
+# recorded after the turn's last completed call.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi` again.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+server stop
+sql 'delete from event_tags where position = (select max(position) from events); delete from events where position = (select max(position) from events)'
+server start
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"errors":\["the server stopped during the turn"\],"stopReason":"none","usage":\{"inputTokens":0,'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"totals":\{"turns":4,"usage":\{"inputTokens":3328,"outputTokens":633,"cacheReadTokens":2813,"cacheCreationTokens":0\},"cacheHitRate":0.4581,"costUsd":0.0210484\}\}$'

@@ -1,0 +1,39 @@
+exec git init -q -b main main-checkout
+cd main-checkout
+exec git config user.email t@t
+exec git config user.name t
+cp ../readme README
+exec git add .
+exec git commit -q -m init
+mkdir ../worktrees
+env HARK_SESSION_ID=S
+exec hark-worktree new owned
+cd ../worktrees/owned
+exec git config user.email t@t
+exec git config user.name t
+exec git commit -q --allow-empty -m a
+exec git commit -q --allow-empty -m b
+cd ../../main-checkout
+env HARK_SESSION_ID=
+exec git branch bare
+exec git worktree add ../worktrees/noowner -b noowner main
+exec hark-worktree new ghosted
+exec git config branch.ghosted.harkSession ghost
+exec git worktree add ../worktrees/det --detach main
+
+env HARK_SERVER=$WORK/none.sock
+exec hark-worktree list
+stdout 'owned +S +2'
+stdout 'noowner +- +0'
+stdout 'ghosted +ghost +0'
+stdout 'main +- +0'
+stdout '\(detached\)'
+! stdout bare
+! stdout 'STATUS'
+
+exec hark-worktree list --json
+stdout '"branch":"owned","owner":"S","ahead":2'
+stdout '"branch":"noowner","owner":"-"'
+
+-- readme --
+readme

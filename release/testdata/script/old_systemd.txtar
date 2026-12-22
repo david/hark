@@ -1,0 +1,19 @@
+# Before 258, systemd can't decrypt a user service's credential, so a server with a token file can't start.
+release v1.0.0
+cp 257 systemd/version
+exec v1.0.0/install.sh --server
+! stdout CREDENTIALS
+mkdir home/.config/hark
+cp 257 home/.config/hark/server-token.cred
+exec v1.0.0/install.sh --server
+stdout '^- hark''s services won''t start \(status=243/CREDENTIALS\) while ~/\.config/hark/server-token\.cred exists: only systemd 258 and later .* this is 257$'
+exec v1.0.0/install.sh --client
+! stdout CREDENTIALS
+cp 258 systemd/version
+exec v1.0.0/install.sh --server
+! stdout CREDENTIALS
+
+-- 257 --
+257
+-- 258 --
+258

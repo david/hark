@@ -1,0 +1,51 @@
+# Interrupting a turn kills its running command; the turn ends as interrupted,
+# by whoever interrupted it, and the session is idle again.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+env HARK_CLIENT=terminal
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","interrupted":true\}$'
+env HARK_CLIENT=
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed,turn-ended
+stdout '"exitCode":130,"stdout":"","stderr":"hark: interrupted"'
+stdout '"type":"turn-ended.v1".*"reason":"interrupted","errors":\[\],"stopReason":"interrupted".*"metadata":\{"actor":"user","client":"terminal"\}'
+
+# The pending message is kept, and starts the next turn.
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
+stdout '"text":"user: two"'
+! stdout '"text":"never"'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"context":\{[^}]*\},"totals":'
+
+# Interrupting an idle session changes nothing, and interrupting twice still
+# ends a turn once.
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","interrupted":false\}$'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 tool-call-requested 2
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+stdout '"interrupted":false'
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-started,turn-ended
+stdout -count=3 '"type":"turn-started.v1"'
+stdout -count=3 '"type":"turn-ended.v1"'
+
+# A session that doesn't exist.
+! exec hark session interrupt 00000000-0000-7000-8000-000000000009
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+
+-- turns.txt --
+bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply never
+---
+reply-input
+---
+bash {"command":"sleep 100","description":"Sleep for 100 seconds"}
+reply never

@@ -1,0 +1,32 @@
+env HARK_SESSION_ID=S
+exec git init -q -b main repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+cp ../readme README
+exec git add .
+exec git commit -q -m init
+mkdir ../worktrees
+
+exec hark-worktree new 42-skill-flag
+stdout 'worktrees/42-skill-flag$'
+exists ../worktrees/42-skill-flag/README
+exec git config branch.42-skill-flag.harkSession
+stdout '^S$'
+exec git rev-parse main
+cp stdout ../main.sha
+exec git rev-parse 42-skill-flag
+cmp stdout ../main.sha
+
+exec hark-worktree new fix-attach-wrap
+stdout 'worktrees/fix-attach-wrap$'
+exec git -C ../worktrees/fix-attach-wrap symbolic-ref --short HEAD
+stdout '^fix-attach-wrap$'
+
+! exec hark-worktree new plans/x.md
+stderr 'invalid branch name "plans/x.md"'
+! exec hark-worktree new 'bad name'
+stderr 'invalid branch'
+
+-- readme --
+readme

@@ -1,0 +1,33 @@
+exec git init -q -b trunk repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+exec git commit -q --allow-empty -m init
+mkdir ../worktrees
+env HARK_SESSION_ID=S
+exec git branch release
+exec git checkout -q release
+exec git commit -q --allow-empty -m rel
+exec git checkout -q trunk
+exec hark-worktree new --from release x
+exec git rev-parse release
+cp stdout ../rel.sha
+exec git rev-parse x
+cmp stdout ../rel.sha
+exec hark-worktree new v --from release
+exec git rev-parse v
+cmp stdout ../rel.sha
+! exec hark-worktree new --from nope y
+stderr 'no base branch'
+! exec git rev-parse --verify -q y
+! exists ../worktrees/y
+
+exec git config hark.baseBranch release
+exec hark-worktree new z
+exec git rev-parse z
+cmp stdout ../rel.sha
+
+exec git config --unset hark.baseBranch
+exec git checkout -q --detach
+! exec hark-worktree new w
+stderr 'hark.baseBranch'

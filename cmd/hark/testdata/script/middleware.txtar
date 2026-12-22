@@ -1,0 +1,78 @@
+# Three sessions, each run under a different hark.toml.
+server start
+exec hark session new --runtime scripted --script plain.txt
+exec hark session new --runtime scripted --script wrapped.txt
+exec hark session new --runtime scripted --script refused.txt
+
+# Without hark.toml the agent's bash runs straight through hark mw exec, with
+# the default 1 MiB limit.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
+stdout '"text":"/[^ "]*/hark mw exec --max-output 1048576 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill "'
+
+# Middleware wraps it: a side effect, a response transform, and an executable
+# that gets the rest of the chain, ending in hark mw exec with the configured
+# limit.
+cp wrapped.toml hark.toml
+chmod 755 args.sh
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000002 go
+await 00000000-0000-7000-8000-000000000002 turn-ended
+grep -count=2 '"session":"00000000-0000-7000-8000-000000000002"' audit.jsonl
+grep '^\{"command":"echo hello","description":"Say hello","env":\{\},"stdin":"","session":"00000000-0000-7000-8000-000000000002"\}$' audit.jsonl
+exec hark events 00000000-0000-7000-8000-000000000002 --type tool-call-completed,assistant-text-appended,assistant-message-completed
+stdout '"type":"tool-call-completed.v1".*"stdout":"HELLO\\n"'
+stdout '"type":"assistant-text-appended.v1".*"text":"HELLO\\n"'
+stdout '"stdout":"a+\\n\[truncated: 4.9 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill/stdout-[0-9]+\.txt\]"'
+exec cat args.txt
+stdout '^/[^ ]*/hark mw exec --max-output 4096 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill$'
+
+# A middleware can refuse a command; a chain that crashes or prints something
+# that isn't a response gives the agent a failed call, and the turn goes on.
+cp refusing.toml hark.toml
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000003 go
+await 00000000-0000-7000-8000-000000000003 turn-ended
+! exists ran
+exec hark events 00000000-0000-7000-8000-000000000003 --type tool-call-completed,assistant-text-appended,assistant-message-completed,turn-ended
+stdout '"exitCode":1,"stdout":"","stderr":"denied"'
+stdout '"exitCode":126,"stdout":"","stderr":"hark: middleware chain failed: exit status 3\\ncrashing\\n"'
+stdout '"exitCode":126,"stdout":"","stderr":"hark: middleware chain failed: invalid response: '
+stdout '"text":"carried on"'
+stdout '"reason":"completed"'
+
+-- plain.txt --
+bash {"command":"tr '\\0' ' ' < /proc/$PPID/cmdline","description":"Show the parent process's command line"}
+reply-stdout
+-- wrapped.txt --
+bash {"command":"echo hello","description":"Say hello"}
+reply-stdout
+bash {"command":"head -c 5000 /dev/zero | tr '\\0' a","description":"Print 5000 bytes of a"}
+reply done
+-- refused.txt --
+bash {"command":"touch ran # refuse","description":"Create the file ran"}
+bash {"command":"echo crash","description":"Print a word"}
+bash {"command":"echo garbage","description":"Print another word"}
+reply carried on
+-- wrapped.toml --
+[bash]
+max-output = "4KiB"
+middleware = [
+  { sh = 'tee -a audit.jsonl | "$@"' },
+  { sh = '"$@" | sed s/hello/HELLO/' },
+  "./args.sh",
+]
+-- args.sh --
+#!/bin/sh
+echo "$@" > args.txt
+exec "$@"
+-- refusing.toml --
+[bash]
+middleware = [{ sh = '''
+case "$(cat)" in
+  *refuse*) echo '{"exitCode":1,"stdout":"","stderr":"denied"}' ;;
+  *crash*) echo crashing >&2; exit 3 ;;
+  *) echo garbage ;;
+esac
+''' }]

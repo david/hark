@@ -1,0 +1,18 @@
+# When claude dies between turns and its transcript is gone, the checkpoint
+# holds every earlier turn, not only those before the session was opened.
+claude-script reply reply reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 first
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 second
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec sh -c 'pid=$(cat $FAKE_CLAUDE_DIR/log/1/pid); kill $pid; while kill -0 $pid 2>/dev/null; do sleep 0.01; done'
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 third
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended,runtime-session-bound
+stdout -count=3 '"reason":"completed"'
+stdout '"start":"checkpoint"'
+exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout '"text":"<conversation-checkpoint>.*\[message from user\] first.*\[message from user\] second.*</conversation-checkpoint>"\},\{"type":"text","text":"third"\}'

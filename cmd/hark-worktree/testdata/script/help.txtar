@@ -1,0 +1,33 @@
+exec hark-worktree --help
+stdout 'hark worktree <command>'
+stdout 'branch\.<name>\.harkSession'
+stdout 'only the owner'
+stdout 'git only'
+stdout 'HARK_SESSION_ID'
+stdout 'hark\.worktreesDir'
+stdout 'hark\.baseBranch'
+stdout 'origin/HEAD'
+stdout 'new <name'
+stdout 'list'
+stdout 'check'
+stdout 'claim'
+
+exec hark-worktree new --help
+stdout '--dir'
+stdout '--from'
+stdout 'Exit 1'
+exec hark-worktree list --help
+stdout '--json'
+stdout 'Exit 0'
+exec hark-worktree check --help
+stdout 'Exit 0'
+stdout 'Exit 1'
+exec hark-worktree claim --help
+stdout '--session'
+stdout 'only the user'
+stdout 'Exit 1'
+
+! exec hark-worktree bogus
+stderr 'hark worktree --help'
+! exec hark-worktree
+stderr 'Usage: hark worktree'

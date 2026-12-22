@@ -1,0 +1,23 @@
+# A cwd removed after the session was created is named as the reason claude
+# could not start; claude itself is there.
+claude-script reply
+mkdir work
+mkdir other
+server start
+exec hark session new --cwd work
+rm work
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["session cwd [^"]*/work does not exist"\]'
+
+exec hark session new --cwd other
+rm other
+cp turns.txt other
+exec hark message send --session 00000000-0000-7000-8000-000000000005 hi
+await 00000000-0000-7000-8000-000000000005 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000005 --type turn-ended
+stdout '"reason":"error","errors":\["session cwd [^"]*/other is not a directory"\]'
+
+-- turns.txt --
+not a directory

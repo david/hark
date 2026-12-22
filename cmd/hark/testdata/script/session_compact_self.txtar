@@ -1,0 +1,29 @@
+# An agent compacts its own session from inside its first turn. The command
+# returns at once and the turn goes on. Once it has ended the compaction starts
+# and covers it, so the next turn, on the fork, isn't told it again.
+claude-script compact_self compact_manual reply_resumed
+exec touch compact-go
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Compact yourself.'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-requested,compaction-started,tool-call-completed,turn-ended,session-compacted
+cp stdout events.jsonl
+stdout '"type":"compaction-requested.v1".*"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001"'
+stdout '"exitCode":0,"stdout":"\{\\"sessionId\\":\\"00000000-0000-7000-8000-000000000001\\",\\"position\\":[0-9]+\}\\n"'
+exec sh -c 'jq -r .type events.jsonl'
+cmp stdout order
+exec sh -c 'jq -se ".[3].data.coversTo == .[2].position" events.jsonl'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
+stdout '<conversation-compacted>'
+! stdout 'conversation-catch-up'
+
+-- order --
+compaction-requested.v1
+tool-call-completed.v1
+turn-ended.v1
+compaction-started.v1
+session-compacted.v1

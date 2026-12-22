@@ -1,0 +1,24 @@
+# --client installs hark and hark-tui, and no units or other programs.
+# It needs no systemd.
+release v1.0.0
+rm fakes/systemctl
+exec v1.0.0/install.sh --client
+stdout '^The programs go into ~/\.local/bin\.$'
+stdout '^- added ~/\.local/bin/hark$'
+stdout '^- added ~/\.local/bin/hark-tui$'
+stdout 'export HARK_SERVER=http://'
+! stdout systemctl
+exists home/.local/bin/hark home/.local/bin/hark-tui
+! exists home/.local/bin/hark-schedule home/.local/bin/hark-worktree home/.local/bin/hark-compactor home/.config home/.agents home/.local/share
+
+snapshot home before.txt
+exec v1.0.0/install.sh --client
+stdout '^none: everything was already in place$'
+snapshot home after.txt
+cmp before.txt after.txt
+
+# On a server it warns that the rest stays old.
+mkdir home/.config/systemd/user
+cp v1.0.0/doc/examples/hark.service home/.config/systemd/user/hark.service
+exec v1.0.0/install.sh --client
+stdout 'If it is a server, use --server'

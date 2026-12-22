@@ -1,0 +1,24 @@
+# A session whose first turn never reached claude, so nothing was bound, still
+# gets its history as a checkpoint when claude first starts.
+cp missing.toml hark.toml
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'remember heron'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["claude not found'
+server stop
+
+rm hark.toml
+claude-script reply
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout '"start":"checkpoint"'
+exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+stdout '"text":"<conversation-checkpoint>.*\[message from user\] remember heron.*</conversation-checkpoint>"\},\{"type":"text","text":"again"\}'
+
+-- missing.toml --
+[claude]
+path = "/nonexistent/claude"

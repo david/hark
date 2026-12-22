@@ -1,0 +1,45 @@
+# A command that leaves a background process returns when the command exits;
+# the process keeps running, and dies when its session is killed or archived.
+server start
+exec hark session new --runtime scripted --script one.txt
+exec hark session new --runtime scripted --script two.txt
+exec hark session new --runtime scripted --script three.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed,turn-ended
+stdout '"exitCode":0,"stdout":"started\\n","stderr":""'
+stdout '"reason":"completed"'
+exec sh -c 'kill -0 $(cat one.pid)'
+exec hark session kill 00000000-0000-7000-8000-000000000001
+exec sh gone.sh one.pid
+
+# Archiving a session ends them too.
+exec hark message send --session 00000000-0000-7000-8000-000000000003 go
+await 00000000-0000-7000-8000-000000000003 turn-ended
+exec sh -c 'kill -0 $(cat three.pid)'
+exec hark session archive 00000000-0000-7000-8000-000000000003
+exec sh gone.sh three.pid
+
+# Stopping the server ends them too.
+exec hark message send --session 00000000-0000-7000-8000-000000000002 go
+await 00000000-0000-7000-8000-000000000002 turn-ended
+exec sh -c 'kill -0 $(cat two.pid)'
+server stop
+exec sh gone.sh two.pid
+
+-- one.txt --
+bash {"command":"sleep 600 & echo $! > one.pid; echo started","description":"Start a sleep in the background"}
+reply done
+-- two.txt --
+bash {"command":"sleep 600 > /dev/null 2>&1 & echo $! > two.pid","description":"Start a detached sleep in the background"}
+reply done
+-- three.txt --
+bash {"command":"sleep 600 > /dev/null 2>&1 & echo $! > three.pid","description":"Start a detached sleep in the background"}
+reply done
+-- gone.sh --
+for i in $(seq 300); do
+  kill -0 "$(cat "$1")" 2>/dev/null || exit 0
+  sleep 0.1
+done
+echo "$(cat "$1") is still running" >&2
+exit 1

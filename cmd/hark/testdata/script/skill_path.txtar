@@ -1,0 +1,67 @@
+# hark skill add searches the session's skills path when it runs, like PATH:
+# the directories a new session in the session's own cwd would search. A
+# skill added or renamed after the session started loads by its new name in
+# the same turn, an old name fails listing the skills there now, a cd
+# elsewhere changes nothing, and the system prompt stays as it was.
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark events $S --type session-created
+cp stdout created.before
+exec hark session show $S
+stdout '- review: Review code.'
+! stdout 'deploy'
+
+exec hark message send --session $S go
+await $S turn-ended
+exec hark events $S --type tool-call-completed
+cmpenv stdout calls.want
+
+exec hark events $S --type skill-added
+stdout -count=3 '"type":"skill-added.v1"'
+stdout '"skill":"deploy","path":"'$WORK'/proj/.agents/skills/deploy/SKILL.md"'
+stdout -count=2 '"skill":"critique","path":"'$WORK'/proj/.agents/skills/critique/SKILL.md"'
+exec hark events $S --type session-created
+cmp stdout created.before
+
+-- agent.txt --
+bash {"command":"mkdir -p .agents/skills/deploy && cp \"$WORK/deploy.md\" .agents/skills/deploy/SKILL.md && hark skill add deploy","description":"Add a skill and load it"}
+bash {"command":"mv .agents/skills/review .agents/skills/critique && cp \"$WORK/critique.md\" .agents/skills/critique/SKILL.md && hark skill add critique","description":"Rename a skill and load it"}
+bash {"command":"hark skill add review","description":"Load the old name"}
+bash {"command":"cd \"$WORK/other\" && hark skill add critique","description":"Load a skill from elsewhere"}
+bash {"command":"cd \"$WORK/other\" && hark skill add elsewhere","description":"Load a skill only elsewhere has"}
+reply done
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Review code.
+---
+
+Review.
+-- deploy.md --
+---
+name: deploy
+description: Ship it.
+---
+
+Deploy.
+-- critique.md --
+---
+name: critique
+description: Critique code.
+---
+
+Critique.
+-- other/.agents/skills/elsewhere/SKILL.md --
+---
+name: elsewhere
+description: Only here.
+---
+
+Elsewhere.
+-- calls.want --
+{"position":9,"type":"tool-call-completed.v1","tags":["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000004","turn:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000004","exitCode":0,"stdout":"File $WORK/proj/.agents/skills/deploy/SKILL.md:\n\n---\nname: deploy\ndescription: Ship it.\n---\n\nDeploy.\n","stderr":""},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:05.000Z"}
+{"position":13,"type":"tool-call-completed.v1","tags":["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000005","turn:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000005","exitCode":0,"stdout":"File $WORK/proj/.agents/skills/critique/SKILL.md:\n\n---\nname: critique\ndescription: Critique code.\n---\n\nCritique.\n","stderr":""},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:08.000Z"}
+{"position":15,"type":"tool-call-completed.v1","tags":["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000006","turn:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000006","exitCode":1,"stdout":"","stderr":"error: no skill \"review\": it was removed or renamed since this session started (skills: critique, deploy)\n"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:10.000Z"}
+{"position":19,"type":"tool-call-completed.v1","tags":["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000007","turn:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000007","exitCode":0,"stdout":"File $WORK/proj/.agents/skills/critique/SKILL.md:\n\n---\nname: critique\ndescription: Critique code.\n---\n\nCritique.\n","stderr":""},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:13.000Z"}
+{"position":21,"type":"tool-call-completed.v1","tags":["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000008","turn:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000008","exitCode":1,"stdout":"","stderr":"error: no skill \"elsewhere\" (skills: critique, deploy)\n"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:15.000Z"}

@@ -1,0 +1,28 @@
+# A compaction that finishes during a turn leaves the turn in its claude: the
+# next one runs on the fork.
+claude-script reply compact_manual wait_go reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for it.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running"'
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+! exists $FAKE_CLAUDE_DIR/log/3
+exec grep 'Wait for it.' $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=1 '"type"'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
+stdout '<conversation-catch-up>.*\[message from user\] Wait for it\.\\n.*\[assistant\] done\\n</conversation-catch-up>"\},\{"type":"text","text":"What now\?"\}\]'
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout '"start":"compaction"'

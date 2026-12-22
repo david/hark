@@ -1,0 +1,85 @@
+# A turn-end notice says what the turn took: its time and its tokens, as its
+# turn-ended event records them, without the input read from the cache. Tokens
+# the runtime reported none of are "none". Each turn's notice has its own.
+server start
+exec hark session new --runtime scripted --script p.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+env P=00000000-0000-7000-8000-000000000001
+env C=00000000-0000-7000-8000-000000000005
+exec cat child
+stdout '^'$C'$'
+
+exec hark message send --session $C one
+await $C turn-ended 1
+exec hark message send --session $C two
+await $C turn-ended 2
+exec hark message send --session $C fails
+await $C turn-ended 3
+exec hark message send --session $C 'fails after a reply'
+await $C turn-ended 4
+exec hark message send --session $C 'interrupted after a reply'
+await $C tool-call-requested 2
+exec hark session interrupt $C
+await $C turn-ended 5
+exec hark message send --session $C 'interrupted at once'
+await $C tool-call-requested 3
+exec hark session interrupt $C
+await $C turn-ended 6
+exec timeout 10 sh -c 'until [ $(hark events $P --type message-received | grep -c "session:$C") = 6 ]; do sleep 0.01; done'
+
+exec sh events.sh $C
+cp stdout from-events
+exec sh notices.sh $P $C
+cmp stdout from-events
+exec cut '-d ' -f1,3- from-events
+cmp stdout want
+
+-- want --
+completed 110 20
+completed 220 40
+error none
+error 110 20
+interrupted 110 20
+interrupted none
+-- events.sh --
+hark events "$1" --type turn-ended |
+	sed -n 's/.*"reason":"\([a-z]*\)".*"inputTokens":\([0-9]*\),"outputTokens":\([0-9]*\),"cacheReadTokens":[0-9]*,"cacheCreationTokens":\([0-9]*\).*"durationMs":\([0-9]*\),.*/\1 \2 \3 \4 \5/p' |
+	while read -r reason in out created ms; do
+		if [ $((in + out + created)) = 0 ]; then tokens=none; else tokens="$((in + created)) $out"; fi
+		echo "$reason $ms $tokens"
+	done
+-- notices.sh --
+hark events "$1" --type message-received | grep "\"from\":\"session:$2\"" |
+	sed -n 's/.*\\"reason\\":\\"\([a-z]*\)\\".*\\"durationMs\\":\([0-9]*\),\\"tokens\\":{\\"in\\":\([0-9]*\),\\"out\\":\([0-9]*\)}.*/\1 \2 \3 \4/p; s/.*\\"reason\\":\\"\([a-z]*\)\\".*\\"durationMs\\":\([0-9]*\),\\"tokens\\":\\"none\\".*/\1 \2 none/p'
+-- p.txt --
+bash {"command":"hark session new --runtime scripted --script \"$WORK/c.txt\" | sed 's/.*\"\\([0-9a-f-]\\{36\\}\\)\".*/\\1/' > \"$WORK/child\"","description":"Start a child session"}
+reply spawned
+---
+reply noted
+---
+reply noted
+---
+reply noted
+---
+reply noted
+---
+reply noted
+---
+reply noted
+-- c.txt --
+reply ok
+---
+bash {"command":"true","description":"Run a command"}
+reply one
+reply two
+---
+fail boom
+---
+reply partial
+fail boom
+---
+reply partial
+bash {"command":"sleep 30","description":"Wait to be interrupted"}
+---
+bash {"command":"sleep 30","description":"Wait to be interrupted"}

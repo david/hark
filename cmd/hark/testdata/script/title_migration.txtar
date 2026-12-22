@@ -1,0 +1,55 @@
+# The titles hark made up ("Untitled session N", marked with a placeholder
+# number) go when the server upgrades, after a backup: a session that never
+# got a title has none. A chosen title keeps its event, who set it and its
+# tags, and loses only the placeholder field. The old database is made by
+# adding what the previous server wrote to a current one: placeholder titles
+# for sessions 01 and 03, a "placeholder":"none" on every chosen title, and
+# forgetting migration 11.
+server start
+exec hark session new --runtime scripted --script idle.txt
+exec hark session new --runtime scripted --script idle.txt --title 'Review PR 123'
+exec hark session new --runtime scripted --script idle.txt
+env HARK_CLIENT=hark-titler
+exec hark session title 00000000-0000-7000-8000-000000000003 'Named by a titler'
+env HARK_CLIENT=
+server stop
+sqlq 'select position, type, data, metadata, recorded_at from events where type != ''session-titled.v1'' order by position'
+cp stdout events.before
+sql 'insert into events (type, data, metadata, recorded_at) values (''session-titled.v1'', cast(''{"sessionId":"00000000-0000-7000-8000-000000000001","title":"Untitled session 1","placeholder":1}'' as blob), cast(''{"actor":"user","client":"none"}'' as blob), ''2026-01-01T00:00:00.000Z''); insert into event_tags (tag, position) select ''session:00000000-0000-7000-8000-000000000001'', max(position) from events; insert into events (type, data, metadata, recorded_at) values (''session-titled.v1'', cast(''{"sessionId":"00000000-0000-7000-8000-000000000003","title":"Untitled session 2","placeholder":2}'' as blob), cast(''{"actor":"system","client":"none"}'' as blob), ''2026-01-01T00:00:00.000Z''); insert into event_tags (tag, position) select ''session:00000000-0000-7000-8000-000000000003'', max(position) from events; update events set data = cast(replace(cast(data as text), ''"}'', ''","placeholder":"none"}'') as blob) where type = ''session-titled.v1'' and json_type(cast(data as text), ''$.placeholder'') is null; delete from goose_db_version where version_id >= 11'
+sqlq 'select count(*) from events where type = ''session-titled.v1'' and cast(data as text) like ''%"placeholder"%'''
+stdout '^4$'
+
+server start
+exec hark session list
+stdout '\{"sessionId":"00000000-0000-7000-8000-000000000001","title":null,'
+stdout '\{"sessionId":"00000000-0000-7000-8000-000000000002","title":"Review PR 123",'
+stdout '\{"sessionId":"00000000-0000-7000-8000-000000000003","title":"Named by a titler",'
+exec hark events --all --type session-titled
+! stdout 'placeholder|Untitled'
+cmp stdout migrated.jsonl
+server stop
+
+# It backed up first, the backup still holds the old events, no tag points at
+# a deleted event, and nothing else changed.
+exec sh -c 'ls hark.db.bak-10-*'
+exec sh -c 'cp hark.db.bak-10-* old.db'
+sqlq old.db 'select count(*) from events where type = ''session-titled.v1'' and cast(data as text) like ''%"placeholder":%'''
+stdout '^4$'
+sqlq 'select count(*) from event_tags where position not in (select position from events)'
+stdout '^0$'
+sqlq 'select position, type, data, metadata, recorded_at from events where type != ''session-titled.v1'' order by position'
+cmp stdout events.before
+
+# A restart adds nothing, and a new untitled session still gets no title.
+server start
+exec hark session new --runtime scripted --script idle.txt
+exec hark session show 00000000-0000-7000-8000-000000000004
+stdout '"title":null'
+exec hark events --all --type session-titled
+stdout -count=2 '"type":"session-titled.v1"'
+
+-- idle.txt --
+reply ok
+-- migrated.jsonl --
+{"position":5,"type":"session-titled.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","title":"Review PR 123"},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:01.000Z"}
+{"position":11,"type":"session-titled.v1","tags":["session:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000003","title":"Named by a titler"},"metadata":{"actor":"user","client":"hark-titler"},"recordedAt":"2026-01-01T00:00:03.000Z"}

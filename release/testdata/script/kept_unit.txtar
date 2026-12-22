@@ -1,0 +1,50 @@
+# The step about a kept unit stays, whatever systemd says, until the file is
+# deleted: a hark restarted without the old --db opens another database.
+release v1.0.0
+mkdir home/.config/systemd/user
+cp edited home/.config/systemd/user/hark.service
+cp edited systemd/hark.active
+cp edited systemd/hark.enabled
+# Files this script didn't make are never mentioned, nor used as the copy.
+cp edited home/.config/systemd/user/hark.service.old
+cp edited home/.config/systemd/user/hark-titler.service.old
+
+# Also when the run that kept it fails later on.
+cp fail-unit fail-mv
+! exec v1.0.0/install.sh --server
+stderr 'run this again before you restart hark'
+cmp home/.config/systemd/user/hark.service edited
+cmp home/.config/systemd/user/hark.service.old.1 edited
+rm fail-mv
+exec v1.0.0/install.sh --server
+stdout 'hark\.service \(the previous one is kept as ~/\.config/systemd/user/hark\.service\.old\.1\)$'
+stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark\.service\.old\.1$'
+! exists home/.config/systemd/user/hark.service.old.2
+
+# Restarted, stopped or out of reach.
+exec v1.0.0/bin/hark --version
+cp stdout running
+exec v1.0.0/install.sh --server
+stdout '^none: everything was already in place$'
+stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark\.service\.old\.1$'
+stdout 'an agent asks the user which to move, without opening it\.$'
+stdout 'this step stays until it is gone\.$'
+! stdout 'restart hark'
+rm systemd/hark.active
+exec v1.0.0/install.sh --server
+stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark\.service\.old\.1$'
+cp edited systemd/down
+exec v1.0.0/install.sh --server
+stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark\.service\.old\.1$'
+rm systemd/down
+
+rm home/.config/systemd/user/hark.service.old.1
+exec v1.0.0/install.sh --server
+! stdout 'Carry over the settings in what was kept'
+exists home/.config/systemd/user/hark.service.old
+
+-- edited --
+[Service]
+ExecStart=%h/.local/bin/hark server run --db /data/hark.db
+-- fail-unit --
+.config/systemd/user/hark.service

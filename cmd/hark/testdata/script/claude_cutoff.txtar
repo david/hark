@@ -1,0 +1,40 @@
+# A reply cut off by an interrupt keeps the text that streamed, has no
+# completed event, and reads with stopReason "none".
+claude-script hang hang crash
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 assistant-text-appended
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"interrupted"'
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"PELI","stopReason":"none"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-message-completed
+! stdout .
+
+# After a server crash halfway through a reply, the text that streamed is
+# still the session's history, and recovery adds only the turn's end. The
+# crash is simulated by deleting what the clean stop recorded after the text.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 assistant-text-appended 2
+server stop
+sql 'delete from event_tags where position > (select max(position) from events where type = ''assistant-text-appended.v1''); delete from events where position > (select max(position) from events where type = ''assistant-text-appended.v1'')'
+server start
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,turn-ended --since 8
+stdout -count=2 '^\{'
+stdout '"type":"assistant-text-appended.v1".*"text":"PELI"'
+stdout '"type":"turn-ended.v1".*"reason":"error","errors":\["the server stopped during the turn"\]'
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout '"text":"PELI","stopReason":"none".*"text":"PELI","stopReason":"none".*\{"role":"error","text":"the server stopped during the turn",'
+
+# When claude itself dies halfway through a reply, the turn ends with its
+# error and the reply keeps what streamed.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 third
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"errors":\["claude exited with status 3: fake claude: exiting with status 3 as the script says"\]'
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout '"text":"PELICAN","stopReason":"none".*\{"role":"error","text":"claude exited with status 3: [^}]*\}\]$'

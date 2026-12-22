@@ -1,0 +1,84 @@
+# A title is plain data: hark never requires or invents one. A session created
+# without --title has "title": null and no session-titled event, whoever
+# creates it. Who set a title is in its event's metadata.
+server start
+exec hark session new --runtime scripted --script agent.txt
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"title":null'
+exec hark session new --runtime scripted --script idle.txt --title 'Review PR 123'
+exec hark session new --runtime scripted --script idle.txt
+exec hark session show 00000000-0000-7000-8000-000000000003
+stdout '"title":null'
+exec hark events 00000000-0000-7000-8000-000000000003 --type session-titled
+! stdout .
+exec hark session list
+stdout '\{"sessionId":"00000000-0000-7000-8000-000000000003","title":null,'
+
+# A given title is what list shows, and its event says who set it.
+stdout '\{"sessionId":"00000000-0000-7000-8000-000000000002","title":"Review PR 123",'
+exec hark events 00000000-0000-7000-8000-000000000002 --type session-titled
+stdout '"data":\{"sessionId":"00000000-0000-7000-8000-000000000002","title":"Review PR 123"\},"metadata":\{"actor":"user","client":"none"\}'
+
+# An agent may run hark session new without --title, with or without
+# --no-parent: the session is created with a null title. With one, its child
+# has it, set by the agent.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec cat untitled.err noparent.err
+! stdout .
+exec sh -c 'hark session show $(grep -o "[0-9a-f-]\{36\}" untitled.json)'
+stdout '"title":null'
+exec sh -c 'hark session show $(grep -o "[0-9a-f-]\{36\}" noparent.json)'
+stdout '"title":null'
+exec sh -c 'hark session show $(grep -o "[0-9a-f-]\{36\}" titled.json)'
+stdout '"title":"Fix the login bug"'
+exec sh -c 'hark events $(grep -o "[0-9a-f-]\{36\}" titled.json) --type session-titled'
+stdout '"title":"Fix the login bug"\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
+
+# Nothing anywhere is called "Untitled session N", and a session's turns
+# don't title it.
+exec hark events --all
+! stdout 'Untitled'
+exec hark session list --all --children
+! stdout 'Untitled'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"title":null'
+stdout '"status":"idle"'
+
+# hark session title names a session: list and show print the new title, and
+# each call records who set it, the client included. The latest event wins.
+exec hark session title 00000000-0000-7000-8000-000000000001 'New name'
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","title":"New name"\}$'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"title":"New name"'
+exec hark session list
+stdout '\{"sessionId":"00000000-0000-7000-8000-000000000001","title":"New name",'
+exec hark session title 00000000-0000-7000-8000-000000000002 'Renamed by the user'
+env HARK_CLIENT=hark-titler
+exec hark session title 00000000-0000-7000-8000-000000000002 'Named by a titler'
+env HARK_CLIENT=
+exec hark events 00000000-0000-7000-8000-000000000002 --type session-titled
+stdout -count=3 '"type":"session-titled.v1"'
+stdout '"title":"Named by a titler"\},"metadata":\{"actor":"user","client":"hark-titler"\}'
+exec hark session show 00000000-0000-7000-8000-000000000002
+stdout '"title":"Named by a titler"'
+
+# Refused: a blank title, one of several lines, a session that doesn't exist.
+! exec hark session title 00000000-0000-7000-8000-000000000001 ''
+stderr '^error: a title is blank$'
+! exec sh -c 'hark session title 00000000-0000-7000-8000-000000000001 "$(printf "one\ntwo")"'
+stderr '^error: a title is one line, with no control characters$'
+! exec hark session new --title ' '
+stderr '^error: a title is blank$'
+! exec hark session title 00000000-0000-7000-8000-000000000099 x
+stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
+! exec hark session title 00000000-0000-7000-8000-000000000001
+stderr '^error: want 2 arguments, got 1$'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"title":"New name"'
+
+-- agent.txt --
+bash {"command":"hark session new --runtime scripted --script \"$WORK/idle.txt\" > \"$WORK/untitled.json\" 2> \"$WORK/untitled.err\"; hark session new --no-parent --runtime scripted --script \"$WORK/idle.txt\" > \"$WORK/noparent.json\" 2> \"$WORK/noparent.err\"; hark session new --title 'Fix the login bug' --runtime scripted --script \"$WORK/idle.txt\" > \"$WORK/titled.json\"","description":"Create sessions with and without a title"}
+reply done
+-- idle.txt --
+reply ok

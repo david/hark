@@ -1,0 +1,26 @@
+# A new claude for a session, by resume after a server restart or from a
+# checkpoint when its transcript is gone, gets the session's effort again.
+claude-script reply reply_resumed reply
+server start
+exec hark session new --effort high
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec cat $FAKE_CLAUDE_DIR/log/1/argv
+stdout '--effort\nhigh\n--session-id\n'
+
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '--effort\nhigh\n--resume\n'
+
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'again again'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec cat $FAKE_CLAUDE_DIR/log/3/argv
+stdout '--effort\nhigh\n--session-id\n'
+! stdout '--resume'
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout '"start":"checkpoint"'

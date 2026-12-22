@@ -1,0 +1,21 @@
+#!/bin/sh
+# A systemctl whose units' states are files in $WORK/systemd: NAME.active or
+# NAME.state, which holds another state than active, and NAME.enabled. With "down" there, the user manager
+# can't be reached. NAME.reload and .pid hold what show prints; "environment" is its environment.
+# "version" is systemd's version, by default 258.
+state=${HOME%/home}/systemd
+echo "$*" >>"$state/calls"
+if [ "$*" = --version ]; then echo "systemd $(cat "$state/version" 2>/dev/null || echo 258) (test)"; echo "+PAM"; exit; fi
+[ ! -e "$state/down" ] || { echo "Failed to connect to bus" >&2; exit 1; }
+for last; do :; done
+unit=${last%.service}
+case "$*" in
+  "--user show-environment") [ ! -e "$state/environment" ] || cat "$state/environment" ;;
+  "--user show -P ActiveState "*)
+    if [ -e "$state/$unit.state" ]; then cat "$state/$unit.state"
+    elif [ -e "$state/$unit.active" ]; then echo active; else echo inactive; fi ;;
+  "--user show -P NeedDaemonReload "*) shift 4; for u; do cat "$state/${u%.service}.reload" 2>/dev/null || echo no; echo; done ;;
+  "--user show -P MainPID "*) cat "$state/$unit.pid" 2>/dev/null || echo 0 ;;
+  "--user is-enabled "*) if [ -e "$state/$unit.enabled" ]; then echo enabled; else echo disabled; exit 1; fi ;;
+  *) echo "the installer must not run systemctl $*" >&2; echo "FORBIDDEN $*" >>"$state/calls"; exit 1 ;;
+esac

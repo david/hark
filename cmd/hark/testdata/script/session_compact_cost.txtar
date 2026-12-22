@@ -1,0 +1,23 @@
+# A fork made after its original's claude exited starts from the original's
+# total cost. The session still counts each turn and the compaction once.
+claude-script reply compact_manual reply_resumed
+exec touch compact-go
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server restart
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark events 00000000-0000-7000-8000-000000000001 --type session-compacted
+stdout '"costUsd":0.00094945,"runtimeCostUsd":0.0219360'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"totals":\{"turns":1,"usage":\{"inputTokens":2387,"outputTokens":937,"cacheReadTokens":31973,"cacheCreationTokens":6\},"cacheHitRate":[0-9.]+,"costUsd":0.02193605\}\}$'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What did I ask before?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"costUsd":0.0017012,'
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type turn-ended | tail -1 | jq -e ".data.apiDurationMs <= .data.durationMs"'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"totals":\{"turns":2,.*"costUsd":0.02363725\}\}$'

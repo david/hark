@@ -1,0 +1,49 @@
+# A database from before sessions had an effort migrates in place: each stored
+# session-created event gains "effort":"default", what those sessions ran at,
+# and nothing else changes. The old database is made by taking the effort out
+# of a current one and forgetting its migration and the ones after it.
+claude-script reply
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark session new --model sonnet
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server stop
+sqlq 'select count(*) from events where type = ''session-created.v1'''
+stdout '^2$'
+sql 'update events set data = cast(json_remove(cast(data as text), ''$.effort'') as blob) where type = ''session-created.v1''; delete from goose_db_version where version_id >= 3'
+sqlq 'select data from events where type = ''session-created.v1'''
+! stdout '"effort"'
+sqlq 'select position, type, data, metadata, recorded_at from events where type <> ''session-created.v1'' order by position'
+cp stdout others.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.effort'') from events where type = ''session-created.v1'' order by position'
+cp stdout created.before
+
+server start
+server stop
+sqlq 'select data from events where type = ''session-created.v1'' order by position'
+stdout -count=2 '"effort":"default"'
+sqlq 'select position, type, data, metadata, recorded_at from events where type <> ''session-created.v1'' order by position'
+cmp stdout others.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.effort'') from events where type = ''session-created.v1'' order by position'
+cmp stdout created.before
+sqlq 'select typeof(data) from events where type = ''session-created.v1'''
+! stdout 'text'
+
+server start
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"runtime":"scripted","model":"scripted","effort":"default"'
+exec hark session list
+stdout -count=2 '"effort":"default"'
+exec hark message send --session 00000000-0000-7000-8000-000000000002 hi
+await 00000000-0000-7000-8000-000000000002 turn-ended
+exec cat $FAKE_CLAUDE_DIR/log/1/argv
+! stdout '--effort'
+stdout '^sonnet$'
+
+-- turns.txt --
+reply done

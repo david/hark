@@ -1,0 +1,45 @@
+# A database from before messages had images migrates in place: each stored
+# message-received event gains "images":[], since none had any, the images
+# table is made, and nothing else changes. The old database is made by taking
+# the images out of a current one and forgetting its migration.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server stop
+sql 'update events set data = cast(json_remove(cast(data as text), ''$.images'') as blob) where type = ''message-received.v1''; drop table images; delete from goose_db_version where version_id >= 10'
+sqlq 'select data from events where type = ''message-received.v1'''
+! stdout '"images"'
+sqlq 'select position, type, data, metadata, recorded_at from events where type <> ''message-received.v1'' order by position'
+cp stdout others.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+sqlq 'select position, type, metadata, recorded_at, cast(data as text) from events where type = ''message-received.v1'' order by position'
+cp stdout received.before
+
+server start
+server stop
+sqlq 'select data from events where type = ''message-received.v1'' order by position'
+stdout -count=2 '"text":"[a-z]+","images":\[\]\}$'
+sqlq 'select position, type, data, metadata, recorded_at from events where type <> ''message-received.v1'' order by position'
+cmp stdout others.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.images'') from events where type = ''message-received.v1'' order by position'
+cmp stdout received.before
+sqlq 'select typeof(data) from events where type = ''message-received.v1'''
+! stdout 'text'
+sqlq 'select count(*) from images'
+stdout '^0$'
+
+server start
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout -count=2 '"role":"user"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout -count=2 '"images":\[\]'
+
+-- turns.txt --
+reply one
+reply two

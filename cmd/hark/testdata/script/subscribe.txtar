@@ -1,0 +1,258 @@
+# A session's spawner receives the events of it it subscribed to, each as a
+# message from the session whose text is a short JSON notice. A spawner gets
+# every turn's end by default, and picks other events with session subscribe,
+# or none with session unsubscribe, before the child's first message.
+# P is 01. Its first turn spawns the children below and saves its token; each
+# later turn waits for the file open, then echoes what it got.
+server start
+exec touch open
+exec hark session new --runtime scripted --script p.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec cat ids
+cmp stdout ids.want
+env P=00000000-0000-7000-8000-000000000001
+env E=00000000-0000-7000-8000-000000000005
+env K=00000000-0000-7000-8000-000000000006
+env S=00000000-0000-7000-8000-000000000007
+env N=00000000-0000-7000-8000-000000000008
+env A=00000000-0000-7000-8000-000000000009
+env G=00000000-0000-7000-8000-000000000010
+env R=00000000-0000-7000-8000-000000000011
+env X=00000000-0000-7000-8000-000000000012
+env L=00000000-0000-7000-8000-000000000013
+env Y=00000000-0000-7000-8000-000000000014
+# --notify is gone. Only a session can subscribe, and only to these events.
+! exec hark session new --runtime scripted --script idle.txt --notify turn-ended
+stderr 'flag provided but not defined: -notify'
+env T=00000000-0000-7000-8000-000000000016
+exec hark session new --runtime scripted --script idle.txt
+stdout '^\{"sessionId":"'$T'"\}$'
+! exec hark session subscribe $T
+stderr '^error: subscribing needs a session to deliver to: run it from a session.s bash, with its HARK_SESSION_TOKEN$'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session subscribe '$T' assistant-text-appended'
+stderr '^error: invalid event "assistant-text-appended": want a comma-separated list of turn-ended, turn-ended:completed, turn-ended:interrupted, turn-ended:error, session-killed, session-archived$'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session subscribe '$T' none'
+stderr '^error: invalid event "none"'
+
+# With turn-ended:error, a turn that completes isn't sent; one that fails is,
+# with its errors.
+exec hark message send --session $E work
+await $E turn-ended
+exec hark message send --session $E again
+await $P message-received 2
+exec hark events $P --type message-received
+stdout -count=1 '"from":"session:'$E'"'
+stdout '"from":"session:'$E'","text":"\{\\"type\\":\\"turn-ended.v1\\",\\"reason\\":\\"error\\",\\"errors\\":\[\\"boom\\"\],\\"durationMs\\":[0-9]+,\\"tokens\\":\\"none\\"\}"'
+
+# A kill by someone else, with who killed it.
+env HARK_CLIENT=terminal
+exec hark session kill $K
+env HARK_CLIENT=
+await $P message-received 3
+exec hark events $P --type message-received
+stdout '"from":"session:'$K'","text":"\{\\"type\\":\\"session-killed.v1\\",\\"by\\":\\"user\\"\}"'
+
+# A kill by P itself is sent too.
+exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session kill $S'
+await $P message-received 4
+exec hark events $P --type message-received
+stdout '"from":"session:'$S'","text":"\{\\"type\\":\\"session-killed.v1\\",\\"by\\":\\"session:'$P'\\"\}"'
+
+# After unsubscribe nothing is sent. An archive is sent.
+exec hark message send --session $N work
+await $N turn-ended
+exec hark session archive $A
+await $P message-received 5
+exec hark events $P --type message-received
+stdout '"from":"session:'$A'","text":"\{\\"type\\":\\"session-archived.v1\\",\\"by\\":\\"user\\"\}"'
+! stdout 'session:'$N
+
+# Killing G kills its child too; only P is told, of G.
+exec hark message send --session $G go
+await $G turn-ended
+exec hark session kill $G
+stdout '"killed":\["'$G'","[0-9a-f-]{36}"\]'
+await $P message-received 6
+exec hark events $P --type message-received
+stdout -count=1 '"from":"session:'$G'"'
+exec hark events $G --type message-received
+stdout -count=1 '"type":"message-received.v1"'
+
+# Progress sent during a turn arrives, then the turn's end.
+exec hark message send --session $X work
+await $P message-received 8
+exec hark events $P --type message-received
+stdout '(?s)"from":"session:'$X'","text":"progress".*"from":"session:'$X'","text":"\{\\"type\\":\\"turn-ended.v1\\",\\"reason\\":\\"completed\\",\\"errors\\":\[\],\\"durationMs\\":[0-9]+,\\"tokens\\":\{\\"in\\":110,\\"out\\":20\}\}"'
+# What a session sends itself carries no client label, unlike a notice.
+stdout '"text":"progress","images":\[\]\},"metadata":\{"actor":"session:'$X'","client":"none"\}'
+
+# A notice due when the server stopped is sent once when it's back. P is busy,
+# so R's notice waits in its queue; deleting it after the stop stands in for a
+# crash before it was sent.
+exec timeout 10 sh -c 'until hark session show $P | grep -q "\"status\":\"idle\""; do sleep 0.01; done'
+rm open
+exec hark message send --session $P hold
+exec timeout 10 sh -c 'until hark session show $P | grep -q "\"status\":\"running\""; do sleep 0.01; done'
+exec hark message send --session $R work
+exec timeout 10 sh -c 'until hark session show $P | grep -q "session:$R"; do sleep 0.01; done'
+server stop
+sql 'delete from event_tags where position in (select position from events where type = ''message-received.v1'' and data like ''%"from":"session:'$R'"%''); delete from events where type = ''message-received.v1'' and data like ''%"from":"session:'$R'"%'''
+sqlq 'select count(*) from events where type = ''message-received.v1'' and data like ''%"from":"session:'$R'"%'''
+stdout '^0$'
+exec touch open
+server start
+exec timeout 10 sh -c 'until hark events $P --type message-received | grep -q "session:$R"; do sleep 0.01; done'
+server restart
+exec hark message send --session $T work
+await $T turn-ended
+exec hark events $P --type message-received
+stdout -count=1 '"from":"session:'$R'"'
+
+# Nothing is ever due to a parent archived before the event, not even once
+# it's unarchived and the server restarts. Archiving P archives Y too.
+exec timeout 10 sh -c 'until hark session show $P | grep -q "\"status\":\"idle\""; do sleep 0.01; done'
+exec hark session archive $P
+stdout '"'$Y'"'
+exec hark session unarchive $P
+server restart
+exec hark message send --session $T again
+await $T turn-ended 2
+exec hark events $P --type message-received
+! stdout 'session:'$Y
+
+# Killing P kills L too, and nothing is sent to P.
+exec hark events $P --type message-received
+cp stdout before
+exec hark session kill $P
+stdout '"killed":\[.*"'$L'"'
+exec hark message send --session $T more
+await $T turn-ended 3
+exec hark events $P --type message-received
+cmp stdout before
+
+-- ids.want --
+E=00000000-0000-7000-8000-000000000005
+K=00000000-0000-7000-8000-000000000006
+S=00000000-0000-7000-8000-000000000007
+N=00000000-0000-7000-8000-000000000008
+A=00000000-0000-7000-8000-000000000009
+G=00000000-0000-7000-8000-000000000010
+R=00000000-0000-7000-8000-000000000011
+X=00000000-0000-7000-8000-000000000012
+L=00000000-0000-7000-8000-000000000013
+Y=00000000-0000-7000-8000-000000000014
+-- p.txt --
+bash {"command":"sh \"$WORK/spawn.sh\"","description":"Run the spawn script"}
+reply spawned
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/open\" ]; do sleep 0.01; done","description":"Wait for the file open"}
+reply-input
+-- spawn.sh --
+printf %s "$HARK_SESSION_TOKEN" > "$WORK/token"
+new() {
+	id=$(hark session new --title Child --runtime scripted --script "$WORK/$3" | sed 's/.*"\([0-9a-f-]\{36\}\)".*/\1/')
+	printf '%s=%s\n' "$1" "$id" >> "$WORK/ids"
+	case $2 in
+	default) ;;
+	none) hark session unsubscribe "$id" ;;
+	*) hark session subscribe "$id" "$2" ;;
+	esac
+}
+new E turn-ended:error e.txt
+new K session-killed idle.txt
+new S session-killed idle.txt
+new N none idle.txt
+new A session-archived idle.txt
+new G session-killed g.txt
+new R default idle.txt
+new X default x.txt
+new L session-killed idle.txt
+new Y session-archived idle.txt
+-- e.txt --
+reply ok
+---
+fail boom
+-- g.txt --
+bash {"command":"hark session new --title Child --runtime scripted --script \"$WORK/idle.txt\"","description":"Start a child session"}
+reply ok
+-- x.txt --
+bash {"command":"hark message send --session \"$HARK_PARENT_ID\" progress","description":"Tell the parent about progress"}
+reply ok
+-- idle.txt --
+reply ok
+---
+reply ok
+---
+reply ok
+---
+reply ok

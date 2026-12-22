@@ -1,0 +1,104 @@
+# The skill-catalog notice at turn start reports a skill added or removed by
+# name, and a skill changed only when its description did. A body edit is no
+# news to a session that only saw the catalog; a session that loaded the
+# skill with hark skill add gets a notice naming its file.
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark message send --session $S one
+await $S turn-ended
+exec hark events $S --type skill-added
+stdout -count=1 '"skill":"review"'
+
+# Both bodies change, neither description: review gets a file notice, and
+# there is no catalog notice.
+cp review-2.md proj/.agents/skills/review/SKILL.md
+cp notes-2.md proj/.agents/skills/notes/SKILL.md
+exec hark message send --session $S two
+await $S turn-ended 2
+exec hark message read --session $S --last
+stdout '"text":"user: two\\nsystem: File '$WORK'/proj/.agents/skills/review/SKILL.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add '$WORK'/proj/.agents/skills/review/SKILL.md`."'
+! stdout 'skill catalog changed'
+
+# A description changes: the notice says so, with the new description.
+cp notes-3.md proj/.agents/skills/notes/SKILL.md
+exec hark message send --session $S three
+await $S turn-ended 3
+exec hark message read --session $S --last
+stdout '"text":"user: three\\nsystem: Your skill catalog changed \(load a skill with `hark skill add NAME`\):\\n- changed notes: Take short notes."'
+
+# A past session whose recorded descriptions are unknown hears only of skills
+# added or removed, never of a change it can't compare.
+env P=00000000-0000-7000-8000-000000000014
+exec hark session new --runtime scripted --script past.txt --cwd proj
+server stop
+sql 'update events set data = cast(json_set(cast(data as text), ''$.skills[0].description'', ''unknown'', ''$.skills[1].description'', ''unknown'') as blob) where type = ''context-loaded.v1'' and json_extract(cast(data as text), ''$.sessionId'') = ''00000000-0000-7000-8000-000000000014'''
+server start
+cp notes-4.md proj/.agents/skills/notes/SKILL.md
+mkdir proj/.agents/skills/deploy
+cp deploy.md proj/.agents/skills/deploy/SKILL.md
+rm proj/.agents/skills/review/SKILL.md
+exec hark message send --session $P go
+await $P turn-ended
+exec hark message read --session $P --last
+stdout '"text":"user: go\\nsystem: Your skill catalog changed \(load a skill with `hark skill add NAME`\):\\n- added deploy: Ship it.\\n- removed review"'
+! stdout 'changed notes'
+
+-- agent.txt --
+bash {"command":"hark skill add review","description":"Load the review skill"}
+reply-input
+---
+reply-input
+---
+reply-input
+-- past.txt --
+reply-input
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Review code.
+---
+
+Review once.
+-- proj/.agents/skills/notes/SKILL.md --
+---
+name: notes
+description: Take notes.
+---
+
+Notes once.
+-- review-2.md --
+---
+name: review
+description: Review code.
+---
+
+Review twice.
+-- notes-2.md --
+---
+name: notes
+description: Take notes.
+---
+
+Notes twice.
+-- notes-3.md --
+---
+name: notes
+description: Take short notes.
+---
+
+Notes twice.
+-- notes-4.md --
+---
+name: notes
+description: Take long notes.
+---
+
+Notes thrice.
+-- deploy.md --
+---
+name: deploy
+description: Ship it.
+---
+
+Deploy.

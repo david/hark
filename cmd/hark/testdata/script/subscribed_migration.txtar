@@ -1,0 +1,75 @@
+# A database from before subscribed.v1 migrates in place: each stored
+# notify-subscribed.v1 event becomes subscribed.v1, "notifies" becoming
+# "subscriber", tagged subscriber:<id>, and "notify" becoming "events"; nothing
+# else changes. The old database is made by turning the subscriptions of a
+# current one back into the old shape and forgetting their migration and any
+# after it. P is 01, its children C 05 (every turn's end) and D 06 (only kills, by a second
+# subscription).
+server start
+exec hark session new --runtime scripted --script p.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 spawn
+await 00000000-0000-7000-8000-000000000001 turn-ended
+env P=00000000-0000-7000-8000-000000000001
+env C=00000000-0000-7000-8000-000000000005
+env D=00000000-0000-7000-8000-000000000006
+exec hark message send --session $C work
+await $P turn-ended 2
+exec hark events $P --type message-received
+stdout -count=1 '"from":"session:'$C'"'
+server stop
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+sqlq 'select data from events where type = ''subscribed.v1'' order by position'
+cmp stdout subscribed.want
+
+sql 'delete from event_tags where tag like ''subscriber:%''; update events set type = ''notify-subscribed.v1'', data = cast(json_object(''sessionId'', json_extract(cast(data as text), ''$.sessionId''), ''notifies'', json_extract(cast(data as text), ''$.subscriber''), ''notify'', json(json_extract(cast(data as text), ''$.events''))) as blob) where type = ''subscribed.v1''; delete from goose_db_version where version_id >= 4'
+sqlq 'select data from events where type = ''notify-subscribed.v1'' order by position'
+cmp stdout old.want
+sqlq 'select count(*) from event_tags where tag like ''subscriber:%'''
+stdout '^0$'
+
+server start
+server stop
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cmp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+sqlq 'select typeof(data) from events where type = ''subscribed.v1'''
+! stdout 'text'
+
+# The old children still reach P, and the notice sent before is not sent again.
+server start
+exec hark events $C --type subscribed
+stdout '"tags":\["session:'$C'","subscriber:'$P'"\]'
+exec hark message send --session $C again
+await $P turn-ended 3
+exec hark events $P --type message-received
+stdout -count=2 '"from":"session:'$C'"'
+exec hark session kill $D
+await $P turn-ended 4
+exec hark events $P --type message-received
+stdout -count=1 '"from":"session:'$D'","text":"\{\\"type\\":\\"session-killed.v1\\"'
+
+-- subscribed.want --
+{"sessionId":"00000000-0000-7000-8000-000000000005","subscriber":"00000000-0000-7000-8000-000000000001","events":["turn-ended"]}
+{"sessionId":"00000000-0000-7000-8000-000000000006","subscriber":"00000000-0000-7000-8000-000000000001","events":["turn-ended"]}
+{"sessionId":"00000000-0000-7000-8000-000000000006","subscriber":"00000000-0000-7000-8000-000000000001","events":["session-killed"]}
+-- old.want --
+{"sessionId":"00000000-0000-7000-8000-000000000005","notifies":"00000000-0000-7000-8000-000000000001","notify":["turn-ended"]}
+{"sessionId":"00000000-0000-7000-8000-000000000006","notifies":"00000000-0000-7000-8000-000000000001","notify":["turn-ended"]}
+{"sessionId":"00000000-0000-7000-8000-000000000006","notifies":"00000000-0000-7000-8000-000000000001","notify":["session-killed"]}
+-- p.txt --
+bash {"command":"hark session new --title Child --runtime scripted --script \"$WORK/c.txt\" && hark session subscribe \"$(hark session new --title Child --runtime scripted --script \"$WORK/c.txt\" | grep -o '[0-9a-f-]\\{36\\}')\" session-killed","description":"Start two child sessions"}
+reply spawned
+---
+reply-input
+---
+reply-input
+---
+reply-input
+-- c.txt --
+reply ok
+---
+reply ok

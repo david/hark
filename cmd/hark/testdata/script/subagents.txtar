@@ -1,0 +1,128 @@
+# A session that runs hark session new is the spawner of the new session: the
+# token decides, never HARK_SESSION_ID. P is 01, Q 02; P spawns C1 06,
+# C2 07 and C3 08, then F 09 with a forged HARK_SESSION_ID and O 10
+# without its token.
+server start
+exec hark session new --runtime scripted --script parent.txt
+exec hark session new --runtime scripted --script child.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 spawn
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec cat c1.json c2.json c3.json forged.json orphan.json
+cmp stdout spawned.txt
+
+exec hark session show 00000000-0000-7000-8000-000000000006
+stdout '"spawnedBy":"00000000-0000-7000-8000-000000000001"'
+exec hark events 00000000-0000-7000-8000-000000000006 --type session-created
+stdout '"tags":\["session:00000000-0000-7000-8000-000000000006","spawnedBy:00000000-0000-7000-8000-000000000001"\]'
+stdout '"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
+exec hark events 00000000-0000-7000-8000-000000000006 --type subscribed
+stdout '"data":\{"sessionId":"00000000-0000-7000-8000-000000000006","subscriber":"00000000-0000-7000-8000-000000000001","events":\["turn-ended"\]\}'
+exec hark session show 00000000-0000-7000-8000-000000000009
+stdout '"spawnedBy":"00000000-0000-7000-8000-000000000001"'
+
+# Without its token, the agent is the user: the token is not a boundary.
+exec hark session show 00000000-0000-7000-8000-000000000010
+stdout '"spawnedBy":"none"'
+exec hark events 00000000-0000-7000-8000-000000000010 --type session-created
+stdout '"tags":\["session:00000000-0000-7000-8000-000000000010"\]'
+exec hark events 00000000-0000-7000-8000-000000000010 --type subscribed
+! stdout .
+
+# From a terminal, with or without HARK_CLIENT or HARK_SESSION_ID, a session has
+# no spawner.
+env HARK_CLIENT=terminal
+env HARK_SESSION_ID=00000000-0000-7000-8000-000000000001
+exec hark session new --runtime scripted --script child.txt
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000012"\}$'
+env HARK_CLIENT=
+env HARK_SESSION_ID=
+exec hark session show 00000000-0000-7000-8000-000000000012
+stdout '"spawnedBy":"none"'
+exec hark session show 00000000-0000-7000-8000-000000000002
+stdout '"spawnedBy":"none"'
+
+# --spawned-by lists only P's direct children; anyone may ask.
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000001
+stdout -count=4 '"sessionId"'
+stdout '^\[\{"sessionId":"00000000-0000-7000-8000-000000000006".*"sessionId":"00000000-0000-7000-8000-000000000007".*"sessionId":"00000000-0000-7000-8000-000000000008".*"sessionId":"00000000-0000-7000-8000-000000000009".*\]$'
+! stdout '"sessionId":"00000000-0000-7000-8000-00000000001[02]"'
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000006
+stdout '^\[\]$'
+! exec hark session list --spawned-by nope
+stderr '^error: invalid session ID "nope"$'
+
+# A child's bash knows its spawner. A child doesn't reply: when its turn ends,
+# its turn-ended event, the JSON line hark events prints, reaches the idle
+# spawner as a message from the child and starts a turn there. The spawner
+# reads the child's reply with message read.
+exec hark message send --session 00000000-0000-7000-8000-000000000006 work
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec cat parent-00000000-0000-7000-8000-000000000006
+stdout '^00000000-0000-7000-8000-000000000001$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"from":"session:00000000-0000-7000-8000-000000000006","text":"\{\\"type\\":\\"turn-ended.v1\\",\\"reason\\":\\"completed\\",\\"errors\\":\[\],\\"durationMs\\":[0-9]+,\\"tokens\\":\{\\"in\\":110,\\"out\\":20\}\}","images":\[\]\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000006","client":"notify"\}'
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended
+stdout '"text":"session:00000000-0000-7000-8000-000000000006: \{\\"type\\"'
+exec hark message read --session 00000000-0000-7000-8000-000000000006 --last
+stdout '"text":"ok"'
+
+# Notices to a busy spawner wait in its queue, and start one turn together, in
+# arrival order.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hold
+await 00000000-0000-7000-8000-000000000001 tool-call-requested 2
+exec hark message send --session 00000000-0000-7000-8000-000000000007 work
+await 00000000-0000-7000-8000-000000000007 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000006 again
+await 00000000-0000-7000-8000-000000000006 turn-ended 2
+exec timeout 10 sh -c 'until hark session show 00000000-0000-7000-8000-000000000001 | grep -q "session:00000000-0000-7000-8000-000000000006"; do sleep 0.01; done'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running"'
+stdout '"pending":\[\{"messageId":"[0-9a-f-]{36}","from":"session:00000000-0000-7000-8000-000000000007","text":"\{.*\},\{"messageId":"[0-9a-f-]{36}","from":"session:00000000-0000-7000-8000-000000000006","text":"\{.*\}\]'
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-started
+stdout -count=4 '"type":"turn-started.v1"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended
+stdout '"text":"session:00000000-0000-7000-8000-000000000007: \{.*\\nsession:00000000-0000-7000-8000-000000000006: \{'
+
+# A failed child's notice carries its errors.
+exec hark message send --session 00000000-0000-7000-8000-000000000008 work
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout -count=6 '"type":"message-received.v1"'
+stdout '"from":"session:00000000-0000-7000-8000-000000000008","text":"\{.*\\"reason\\":\\"error\\",\\"errors\\":\[\\"boom\\"\]'
+exec hark message read --session 00000000-0000-7000-8000-000000000008 --last
+stdout '^\{"role":"error","text":"boom","recordedAt":"[^"]+"\}$'
+
+-- spawned.txt --
+{"sessionId":"00000000-0000-7000-8000-000000000006"}
+{"sessionId":"00000000-0000-7000-8000-000000000007"}
+{"sessionId":"00000000-0000-7000-8000-000000000008"}
+{"sessionId":"00000000-0000-7000-8000-000000000009"}
+{"sessionId":"00000000-0000-7000-8000-000000000010"}
+-- parent.txt --
+bash {"command":"sh \"$WORK/spawn.sh\"","description":"Run the spawn script"}
+reply spawned
+---
+reply-input
+---
+bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply held
+---
+reply-input
+---
+reply-input
+-- spawn.sh --
+new() { hark session new --title Child --runtime scripted --script "$WORK/$1"; }
+new child.txt > "$WORK/c1.json"
+new child.txt > "$WORK/c2.json"
+new fail.txt > "$WORK/c3.json"
+HARK_SESSION_ID=00000000-0000-7000-8000-000000000002 new child.txt > "$WORK/forged.json"
+env -u HARK_SESSION_TOKEN hark session new --runtime scripted --script "$WORK/child.txt" > "$WORK/orphan.json"
+-- child.txt --
+bash {"command":"printf %s \"${HARK_PARENT_ID-unset}\" > \"$WORK/parent-$HARK_SESSION_ID\"","description":"Save the parent's ID"}
+reply ok
+---
+reply ok
+-- fail.txt --
+fail boom

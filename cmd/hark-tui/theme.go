@@ -1,0 +1,172 @@
+package main
+
+import (
+	"image/color"
+
+	"charm.land/bubbles/v2/textarea"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+)
+
+// A look is how one role is drawn. Its colours are image/color values, so a role can hold an ANSI index or a hex
+// colour; the terminal's colour profile downsamples a hex one.
+type look struct {
+	fg, bg                                          color.Color
+	bold, faint, italic, underline, strike, reverse bool
+}
+
+// Every colour and attribute hark tui draws comes from a role here. The default maps each to the terminal's own 16
+// colours, so a light or a dark theme maps them. The bands, the input's box and the status bar are the exception: their
+// roles hold fixed colours chosen for a dark terminal, until light and dark themes land.
+type theme struct {
+	bash, dim, failure, warning, success, selected  look
+	cursor                                          look
+	strong, emphasis, strike, heading, title, quote look
+	linkText, linkURL, bullet, number, code         look
+
+	you, youQueued, unsent bandLook
+	other, otherQueued     bandLook
+	box                    boxLook
+	status                 fixedLook
+}
+
+// The fixed colours are mostly Gruvbox dark. The input's box: its fill, its text, the dimmed placeholder and the selected text's background.
+// Your own messages and the input box are the same dark grey and text colour; the bands' icons are dimmer. Other
+// sessions' messages are a dark purple with light text, so they aren't taken for yours.
+const (
+	greyFill = "#3c3836"
+	greyText = "#bdae93"
+	greyIcon = "#7c6f64"
+
+	dimGreyFill = "#32302f"
+	dimGreyText = "#928374"
+	dimGreyIcon = "#665c54"
+
+	errorRed = "#fb4934"
+)
+
+type boxLook struct{ fill, text, placeholder, selected color.Color }
+
+// A fixed look is a foreground chosen for a dark terminal, like the bands' colours.
+type fixedLook look
+
+var defaultTheme = theme{
+	bash:     look{fg: ansi.Cyan},
+	dim:      look{faint: true},
+	failure:  look{fg: ansi.Red},
+	warning:  look{fg: ansi.Yellow},
+	success:  look{fg: ansi.Green},
+	selected: look{reverse: true},
+	cursor:   look{fg: ansi.White},
+	strong:   look{bold: true},
+	emphasis: look{italic: true, fg: ansi.Yellow},
+	strike:   look{strike: true},
+	heading:  look{bold: true},
+	title:    look{bold: true, underline: true},
+	quote:    look{fg: ansi.Yellow},
+	linkText: look{underline: true, fg: ansi.Cyan},
+	linkURL:  look{underline: true, fg: ansi.Blue},
+	bullet:   look{fg: ansi.Blue},
+	number:   look{fg: ansi.Cyan},
+	code:     look{fg: ansi.Green},
+
+	you:       bandLook{fill: hex(greyFill), text: hex(greyText), icon: hex(greyIcon)},
+	youQueued: bandLook{fill: hex(dimGreyFill), text: hex(dimGreyText), icon: hex(dimGreyIcon)},
+	// errorRed is under 4.5:1 on the purple, so it is a little lighter there.
+	other:       bandLook{hex("#43303f"), hex("#d5c4a1"), hex("#b08a9b"), hex("#fc7565")},
+	otherQueued: bandLook{hex("#342a32"), hex("#a89984"), hex("#7d6170"), hex(errorRed)},
+	// Gruvbox's fg4, between the text and faint, which some terminals draw too dark for text read at a glance.
+	status: fixedLook{fg: hex("#a89984")},
+	box:    boxLook{hex(greyFill), hex(greyText), hex("#928374"), hex("#504945")},
+	unsent: bandLook{hex("#5d2725"), hex("#ebdbb2"), hex(errorRed), hex(errorRed)},
+}
+
+// with draws o over l: o's attributes are added, and its colours replace l's.
+func (l look) with(o look) look {
+	l.bold, l.faint, l.italic = l.bold || o.bold, l.faint || o.faint, l.italic || o.italic
+	l.underline, l.strike, l.reverse = l.underline || o.underline, l.strike || o.strike, l.reverse || o.reverse
+	if o.fg != nil {
+		l.fg = o.fg
+	}
+	if o.bg != nil {
+		l.bg = o.bg
+	}
+	return l
+}
+
+func (l look) sgr() string {
+	var s ansi.Style
+	for _, a := range []struct {
+		on    bool
+		apply func(ansi.Style) ansi.Style
+	}{
+		{l.bold, ansi.Style.Bold},
+		{l.faint, ansi.Style.Faint},
+		{l.italic, func(s ansi.Style) ansi.Style { return s.Italic(true) }},
+		{l.underline, func(s ansi.Style) ansi.Style { return s.Underline(true) }},
+		{l.strike, func(s ansi.Style) ansi.Style { return s.Strikethrough(true) }},
+		{l.reverse, func(s ansi.Style) ansi.Style { return s.Reverse(true) }},
+	} {
+		if a.on {
+			s = a.apply(s)
+		}
+	}
+	if l.fg != nil {
+		s = s.ForegroundColor(l.fg)
+	}
+	if l.bg != nil {
+		s = s.BackgroundColor(l.bg)
+	}
+	return s.String()
+}
+
+func (l look) style() lipgloss.Style {
+	s := lipgloss.NewStyle()
+	if l.bold {
+		s = s.Bold(true)
+	}
+	if l.faint {
+		s = s.Faint(true)
+	}
+	if l.italic {
+		s = s.Italic(true)
+	}
+	if l.underline {
+		s = s.Underline(true)
+	}
+	if l.strike {
+		s = s.Strikethrough(true)
+	}
+	if l.reverse {
+		s = s.Reverse(true)
+	}
+	if l.fg != nil {
+		s = s.Foreground(l.fg)
+	}
+	if l.bg != nil {
+		s = s.Background(l.bg)
+	}
+	return s
+}
+
+func (t *theme) input(s textarea.Styles) textarea.Styles {
+	box := lipgloss.NewStyle().Background(t.box.fill)
+	text := box.Foreground(t.box.text)
+	state := textarea.StyleState{
+		Base:        box,
+		Text:        text,
+		CursorLine:  text,
+		EndOfBuffer: text,
+		Placeholder: box.Foreground(t.box.placeholder),
+		Prompt:      text,
+		Selection:   lipgloss.NewStyle().Background(t.box.selected).Foreground(t.box.text),
+	}
+	s.Focused, s.Blurred = state, state
+	s.Cursor.Color = t.cursor.fg
+	return s
+}
+
+// A band's fill is drawn as a foreground by the █, ▅ and ▀ cells and as the background of its text and icon.
+type bandLook struct{ fill, text, icon, problem color.Color }
+
+func hex(c string) color.Color { return lipgloss.Color(c) }

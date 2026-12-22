@@ -1,0 +1,43 @@
+# The system prompt and the bash tool definition claude receives are
+# byte-identical in every process of a session: over three turns, after an
+# idle stop, after a server restart and in a fresh start from a checkpoint.
+# Neither holds a session id, turn id or time.
+claude-script reply reply reply reply reply reply
+server start
+exec hark session new --system extra.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec sh -c 'n=$(ls $FAKE_CLAUDE_DIR/log | wc -l); pid=$(cat $FAKE_CLAUDE_DIR/log/$n/pid); for i in $(seq 300); do kill -0 $pid 2>/dev/null || exit 0; sleep 0.1; done; exit 1'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'after idle'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'after restart'
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'after a lost transcript'
+await 00000000-0000-7000-8000-000000000001 turn-ended 6
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound,turn-ended
+stdout -count=6 '"reason":"completed"'
+stdout '"start":"checkpoint"'
+
+exec sh -c 'ls $FAKE_CLAUDE_DIR/log | wc -l'
+stdout '^[4-9]$'
+exec sh -c 'cd $FAKE_CLAUDE_DIR/log && for d in *; do cmp 1/system-prompt $d/system-prompt && cmp 1/tools.json $d/tools.json || exit 1; done'
+exec cat $FAKE_CLAUDE_DIR/log/1/system-prompt $FAKE_CLAUDE_DIR/log/1/tools.json
+stdout 'test base prompt'
+stdout 'Be brief.'
+stdout '"name":"bash"'
+stdout '"required":\["command","description"\]'
+! stdout '00000000-0000-7000|2026-|[0-9]{2}:[0-9]{2}:[0-9]{2}'
+
+-- hark.toml --
+[claude]
+idle-timeout = "300ms"
+-- extra.txt --
+Be brief.

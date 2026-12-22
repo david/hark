@@ -1,0 +1,50 @@
+# A second compaction is done while the next turn still starts on the first
+# one's fork. That turn counts only its own cost, and the turn after it runs on
+# the second fork, told what it missed.
+claude-script reply compact_manual reply_resumed compact_manual reply_resumed reply_resumed
+exec touch started
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server restart
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec rm compact-go
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 4; do sleep 0.01; done'
+
+exec rm started
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-started 3
+exec sh -c 'until test -e $FAKE_CLAUDE_DIR/log/5/pid; do sleep 0.01; done'
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted 2
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark message send --session 00000000-0000-7000-8000-000000000001 four
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type session-compacted | jq -r .data.fork.runtimeSessionId'
+cp stdout forks
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound | jq -r "select(.data.start == \"compaction\") | .data.runtimeSessionId"'
+cmp stdout forks
+exec cat $FAKE_CLAUDE_DIR/log/6/stdin.jsonl
+stdout '<conversation-catch-up>.*\[message from user\] three\\n.*</conversation-catch-up>'
+! stdout 'from user\] two'
+
+# Each turn and each compaction once: four turns and twice 0.00094945.
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type turn-ended | jq -c .data.costUsd'
+cp stdout costs
+exec sh -c 'tail -2 costs'
+stdout -count=2 '^0\.0017012$'
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type turn-ended,session-compacted | jq -s "map(.data.costUsd // .data.fork.costUsd) | add * 1e8 | round" > added; hark session show 00000000-0000-7000-8000-000000000001 | jq ".totals.costUsd * 1e8 | round"'
+cmp stdout added
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }

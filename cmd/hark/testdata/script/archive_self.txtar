@@ -1,0 +1,97 @@
+# A session can archive itself from its own turn: the archive lands at once and
+# the turn runs on to its end. Then its token is refused and what its turns left
+# running in the background is gone.
+server start
+env S=00000000-0000-7000-8000-000000000001
+env Q=00000000-0000-7000-8000-000000000011
+env R=00000000-0000-7000-8000-000000000019
+env C=00000000-0000-7000-8000-000000000023
+
+exec hark session new --runtime scripted --script s.txt
+exec hark message send --session $S 'start a sleep'
+await $S turn-ended
+exec sh -c 'kill -0 $(cat s.pid)'
+
+# Told to archive itself, it runs hark session archive on its own ID, and its
+# reply is the archive's output.
+exec hark message send --session $S 'archive this session'
+await $S turn-ended 2
+exec hark message read --session $S --last
+stdout '"text":"\{\\"sessionId\\":\\"'$S'\\",\\"status\\":\\"archived\\",\\"archived\\":\[\\"'$S'\\"\]\}\\n"'
+exec hark events $S --type session-archived,turn-ended
+stdout -count=2 '"reason":"completed"'
+stdout '"type":"session-archived.v1".*"metadata":\{"actor":"session:'$S'"'
+
+# It's archived, gone from the list, and refuses messages.
+exec hark session show $S
+stdout '"status":"archived","archived":true'
+exec hark session list
+! stdout $S
+! exec hark message send --session $S hello
+stderr '^error: session '$S' is archived$'
+
+# Once its turn has ended, its old token is refused and its background sleep is gone.
+exec timeout 10 sh -c 'until ! HARK_SESSION_TOKEN=$(cat token) hark session list >/dev/null 2>&1; do sleep 0.01; done'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session list'
+stderr '^error: invalid HARK_SESSION_TOKEN$'
+exec sh gone.sh s.pid
+
+# With messages waiting for its next turn, it's refused, says why, and nothing
+# is archived; its next turn answers them.
+exec hark session new --runtime scripted --script q.txt
+exec hark message send --session $Q 'archive this session'
+await $Q tool-call-requested
+exec hark message send --session $Q 'one more thing'
+exec touch qgo
+await $Q turn-ended 2
+exec hark message read --session $Q
+stdout '"text":"error: session '$Q' has messages waiting for its next turn; let it answer them, or kill it\\n"'
+stdout '"text":"user: one more thing"'
+exec hark session show $Q
+stdout '"status":"idle","archived":false'
+exec hark events --all --type session-archived
+stdout -count=1 '"type":"session-archived.v1"'
+
+# With a running child, it's refused, naming the child, and nothing is
+# archived. From outside, archiving it while it runs is refused as running.
+exec hark session new --runtime scripted --script r.txt
+exec hark message send --session $R 'archive this session'
+await $R tool-call-requested
+exec timeout 10 sh -c 'until [ -e crun ]; do sleep 0.01; done'
+! exec hark session archive $R
+stderr '^error: session '$R' is running; interrupt it first, or kill it$'
+exec touch rgo
+await $R turn-ended
+exec hark message read --session $R --last
+stdout '"text":"error: session '$C' is running; interrupt it first, or kill it\\n"'
+exec hark session show $R
+stdout '"status":"idle","archived":false'
+exec touch cgo
+await $C turn-ended
+exec hark events --all --type session-archived
+stdout -count=1 '"type":"session-archived.v1"'
+
+-- s.txt --
+bash {"command":"printf %s \"$HARK_SESSION_TOKEN\" > token; sleep 600 > /dev/null 2>&1 & echo $! > s.pid","description":"Save the token and start a sleep in the background"}
+reply started
+---
+bash {"command":"hark session archive \"$HARK_SESSION_ID\"","description":"Archive this session"}
+reply-stdout
+-- q.txt --
+bash {"command":"while [ ! -e qgo ]; do sleep 0.01; done; hark session archive \"$HARK_SESSION_ID\" 2>&1","description":"Wait for the file qgo, then archive this session"}
+reply-stdout
+---
+reply-input
+-- r.txt --
+bash {"command":"c=$(hark session new --title Child --runtime scripted --script c.txt | sed 's/.*\"sessionId\":\"\\([^\"]*\\)\".*/\\1/'); hark message send --session \"$c\" go >/dev/null; while [ ! -e rgo ]; do sleep 0.01; done; hark session archive \"$HARK_SESSION_ID\" 2>&1","description":"Start a child, wait for the file rgo, then archive this session"}
+reply-stdout
+-- c.txt --
+bash {"command":"touch crun; while [ ! -e cgo ]; do sleep 0.01; done","description":"Wait for the file cgo"}
+reply done
+-- gone.sh --
+for i in $(seq 300); do
+  kill -0 "$(cat "$1")" 2>/dev/null || exit 0
+  sleep 0.1
+done
+echo "$(cat "$1") is still running" >&2
+exit 1

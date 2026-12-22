@@ -1,0 +1,238 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"time"
+
+	"github.com/charmbracelet/x/term"
+
+	"hark/client"
+)
+
+const usage = `hark tui: a terminal UI for one hark session, for the user; agents don't run it.
+
+Usage: hark tui [--title TEXT] [--runtime R] [--model M] [--effort LEVEL] [--cwd DIR] [--system FILE] [--script FILE]
+       hark tui ID
+
+A terminal UI for one hark session. Without ID it creates a session, with the
+flags of hark session new; with ID it attaches to that session and replays its
+history first.
+
+Keys:
+  Enter                         send the message, and go back to the end
+  Shift-Enter, Alt-Enter, Ctrl-J
+                                start a new line
+  Ctrl-V                        paste: an image in the clipboard (wl-paste, or
+                                xclip under X) goes in as [image n], with its
+                                thumbnail below the text, else the text does;
+                                Backspace or Delete on a tag drops the image
+  Ctrl-R                        send the latest message that wasn't sent again,
+                                once the stream is live and caught up
+  Esc                           interrupt the running turn
+  PgUp, PgDn, the mouse wheel   scroll; scrolled up, the view stays put
+  End (empty input), Ctrl-End   go back to the end, and follow it again
+  drag with the mouse           select text and copy it to the clipboard
+                                (OSC 52, and wl-copy or xclip when there is
+                                one); at the top or bottom edge it scrolls;
+                                most terminals still select natively with
+                                Shift held down
+  Ctrl-C, Ctrl-D                quit; the session keeps running
+
+Settings are in $XDG_CONFIG_HOME/hark/tui.toml, else ~/.config/hark/tui.toml,
+next to hark.toml, read at start. Without the file they are the defaults; an
+unknown key or a bad value is an error. doc/examples/tui.toml in hark's
+repository has the one key:
+
+  time_format = "%m/%d/%Y · %-I:%M %p"
+      The time under each message, when the server received it, and
+      at the start of each turn's end line, when the turn ended, both in this
+      machine's time zone. Codes: %Y %y year, %m month, %d %e day (%e padded
+      with a space), %b %B month's name, %a %A weekday, %H %I hour (24 or 12),
+      %M minute, %S second, %p AM or PM, %Z time zone, %% a %. A - drops the
+      leading zero of %y %m %d %H %I %M %S, as in %-I. Any other code, an
+      empty format or a line break is refused.
+
+It talks to HARK_SERVER as the user, with HARK_SERVER_TOKEN over TCP, and
+labels its events with HARK_CLIENT, else hark-tui. It ignores
+HARK_SESSION_TOKEN, so a session it creates has no spawner.
+`
+
+type environment struct {
+	getenv   func(string) string
+	stdout   io.Writer
+	stderr   io.Writer
+	terminal bool
+	timeout  time.Duration
+	run      func(*model) error
+}
+
+type options struct {
+	id      string
+	session client.NewSession
+	system  string
+	script  string
+}
+
+type usageError struct{ error }
+
+var errHelp = errors.New("help requested")
+
+func main() {
+	os.Exit(run(os.Args[1:], processEnvironment(quitGrace)))
+}
+
+func processEnvironment(grace time.Duration) environment {
+	return environment{
+		getenv:   os.Getenv,
+		stdout:   os.Stdout,
+		stderr:   os.Stderr,
+		terminal: term.IsTerminal(os.Stdin.Fd()) && term.IsTerminal(os.Stdout.Fd()),
+		timeout:  requestTimeout,
+		run:      func(m *model) error { return runInTerminal(m, grace) },
+	}
+}
+
+func run(args []string, env environment) int {
+	opts, err := parse(args)
+	var usageErr usageError
+	switch {
+	case errors.Is(err, errHelp):
+		io.WriteString(env.stdout, usage)
+		return 0
+	case errors.As(err, &usageErr):
+		fmt.Fprintf(env.stderr, "error: %v\n\n%s", usageErr.error, usage)
+		return 2
+	}
+	if !env.terminal {
+		fmt.Fprintln(env.stderr, "error: hark tui needs a terminal")
+		return 1
+	}
+	m, err := open(context.Background(), env, opts)
+	if err != nil {
+		fmt.Fprintf(env.stderr, "error: %v\n", err)
+		return 1
+	}
+	err = env.run(m)
+	m.cancel()
+	switch {
+	case m.archived():
+		fmt.Fprintf(env.stderr, "session %s is archived; bring it back with: hark session unarchive %s\n", m.session.SessionID, m.session.SessionID)
+	case !m.killed():
+		fmt.Fprintf(env.stderr, "session %s keeps running; reattach with: hark tui %s\n", m.session.SessionID, m.session.SessionID)
+	}
+	if err != nil {
+		fmt.Fprintf(env.stderr, "error: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func parse(args []string) (options, error) {
+	var opts options
+	fs := flag.NewFlagSet("hark tui", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.StringVar(&opts.session.Title, "title", "", "")
+	fs.StringVar(&opts.session.Runtime, "runtime", "", "")
+	fs.StringVar(&opts.session.Model, "model", "", "")
+	fs.StringVar(&opts.session.Effort, "effort", "", "")
+	fs.StringVar(&opts.session.Cwd, "cwd", "", "")
+	fs.StringVar(&opts.system, "system", "", "")
+	fs.StringVar(&opts.script, "script", "", "")
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return opts, errHelp
+			}
+			return opts, usageError{err}
+		}
+		rest := fs.Args()
+		if consumed := len(args) - len(rest); consumed > 0 && args[consumed-1] == "--" {
+			positional = append(positional, rest...)
+			break
+		}
+		if len(rest) == 0 {
+			break
+		}
+		positional = append(positional, rest[0])
+		args = rest[1:]
+	}
+	if len(positional) > 1 {
+		return opts, usageError{fmt.Errorf("want at most one session ID, got %d arguments", len(positional))}
+	}
+	if len(positional) == 1 {
+		opts.id = positional[0]
+		set := false
+		fs.Visit(func(*flag.Flag) { set = true })
+		if set {
+			return opts, usageError{errors.New("the flags are for a new session; give either flags or an ID")}
+		}
+	}
+	return opts, nil
+}
+
+func open(ctx context.Context, env environment, opts options) (*model, error) {
+	// Before a session is created, so that a mistake in the file leaves none behind.
+	cfg, err := loadConfig(env.getenv)
+	if err != nil {
+		return nil, err
+	}
+	server, err := client.ServerAddress(env.getenv)
+	if err != nil {
+		return nil, err
+	}
+	label := env.getenv("HARK_CLIENT")
+	if label == "" {
+		label = "hark-tui"
+	}
+	c, err := client.New(server, label, "", env.getenv("HARK_SERVER_TOKEN"))
+	if err != nil {
+		return nil, err
+	}
+	starting, cancel := context.WithTimeout(ctx, env.timeout)
+	defer cancel()
+	id := opts.id
+	if id == "" {
+		if id, err = create(starting, c, server, opts); err != nil {
+			return nil, requestError(starting, err)
+		}
+	}
+	session, err := c.Session(starting, id)
+	if err != nil {
+		return nil, requestError(starting, err)
+	}
+	m := newModel(ctx, c, label, session)
+	m.styles.clock.format = cfg.TimeFormat
+	m.copier = copier(clipboardCommand(env.getenv, exec.LookPath))
+	m.paster = imagePaster(env.getenv, exec.LookPath)
+	return m, nil
+}
+
+func create(ctx context.Context, c *client.Client, server string, opts options) (string, error) {
+	s := opts.session
+	var err error
+	if s.Cwd, err = client.RequestCwd(server, s.Cwd); err != nil {
+		return "", err
+	}
+	if opts.system != "" {
+		prompt, err := os.ReadFile(opts.system)
+		if err != nil {
+			return "", err
+		}
+		s.SystemPrompt = string(prompt)
+	}
+	if opts.script != "" {
+		script, err := os.ReadFile(opts.script)
+		if err != nil {
+			return "", err
+		}
+		s.Script = string(script)
+	}
+	return c.NewSession(ctx, s)
+}

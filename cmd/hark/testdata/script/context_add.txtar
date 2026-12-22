@@ -1,0 +1,59 @@
+# A session adds a file: its text is printed, not JSON, and a context-loaded
+# event records it by its absolute path with the sha256 of what was printed.
+# A relative path is resolved where the session's bash is, not its starting
+# cwd.
+mkdir proj/empty
+exec sh -c 'printf ''caf\351\n'' > proj/latin1.md && mkfifo proj/fifo'
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"exitCode":0,"stdout":"File '$WORK'/proj/plan.md:\\n\\nShip on Fridays.\\n","stderr":""'
+stdout '"exitCode":0,"stdout":"File '$WORK'/proj/sub/notes.md:\\n\\nSub notes.\\n","stderr":""'
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-loaded
+stdout -count=3 '"type":"context-loaded.v1"'
+stdout '"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","files":\[\{"path":"'$WORK'/proj/plan.md","sha256":"98fb887f3bea5f938b6fe14f71e6ac3e1c5454671581a033fc65366fe4d6c591"\}\],"skills":"none"\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
+stdout '"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","files":\[\{"path":"'$WORK'/proj/sub/notes.md","sha256":"93734607e070b8365a8cde17ef8f7aa841531cb4e47f0d379230506e997e6a85"\}\],"skills":"none"\}'
+
+# A file that is missing, not a regular file (a directory, a device, a FIFO),
+# blank or not UTF-8 text fails and records nothing.
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"exitCode":1,"stdout":"","stderr":"error: '$WORK'/proj/missing.md does not exist\\n"'
+stdout '"exitCode":1,"stdout":"","stderr":"error: '$WORK'/proj/empty is not a regular file\\n"'
+stdout '"exitCode":1,"stdout":"","stderr":"error: /dev/zero is not a regular file\\n"'
+stdout '"exitCode":1,"stdout":"","stderr":"error: '$WORK'/proj/fifo is not a regular file\\n"'
+stdout '"exitCode":1,"stdout":"","stderr":"error: '$WORK'/proj/latin1.md is not UTF-8 text\\n"'
+stdout '"exitCode":1,"stdout":"","stderr":"error: '$WORK'/proj/blank.md is blank\\n"'
+
+# Outside a session the file is printed and nothing is recorded; the session
+# can still see the file it added, unchanged.
+cd proj
+exec hark context add plan.md
+cmpenv stdout ../plan.txt
+cd ..
+exec hark events --all --type context-loaded
+stdout -count=3 '"type":"context-loaded.v1"'
+! exec hark context add
+stderr 'want 1 arguments, got 0'
+
+-- agent.txt --
+bash {"command":"hark context add plan.md","description":"Load the plan"}
+bash {"command":"cd sub && hark context add notes.md","description":"Load the notes here"}
+bash {"command":"hark context add missing.md","description":"Load a missing file"}
+bash {"command":"hark context add empty","description":"Load a directory"}
+bash {"command":"hark context add blank.md","description":"Load a blank file"}
+bash {"command":"hark context add /dev/zero","description":"Load a device"}
+bash {"command":"hark context add fifo","description":"Load a FIFO"}
+bash {"command":"hark context add latin1.md","description":"Load a Latin-1 file"}
+reply done
+-- proj/plan.md --
+Ship on Fridays.
+-- proj/sub/notes.md --
+Sub notes.
+-- proj/blank.md --
+
+-- plan.txt --
+File $WORK/proj/plan.md:
+
+Ship on Fridays.

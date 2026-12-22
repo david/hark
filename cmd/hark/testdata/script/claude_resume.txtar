@@ -1,0 +1,31 @@
+# A session's first turn binds it to a new Claude session; later turns run in
+# the same claude and bind nothing. After a server restart, a new claude
+# resumes the same Claude session.
+claude-script reply reply reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=1 '"type":"runtime-session-bound.v1".*"turnId":"00000000-0000-7000-8000-000000000003","runtimeSessionId":"[0-9a-f-]{36}","start":"new"'
+cp stdout bound.jsonl
+exec sh -c 'grep -q "\"runtimeSessionId\":\"$(tail -1 $FAKE_CLAUDE_DIR/log/1/argv)\"" bound.jsonl'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+! exists $FAKE_CLAUDE_DIR/log/2
+
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What did I ask before?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"Run `sleep 30` with the bash tool."'
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '^--resume$'
+exec sh -c 'test "$(tail -1 $FAKE_CLAUDE_DIR/log/1/argv)" = "$(tail -1 $FAKE_CLAUDE_DIR/log/2/argv)"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=1 '"type"'
+
+# Each message's Claude user uuid is its turn's id.
+exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout '"type":"user","uuid":"00000000-0000-7000-8000-[0-9]{12}"'

@@ -1,0 +1,18 @@
+# Killing a session mid-turn stops its claude: the turn ends as interrupted
+# by the killer, the text that streamed is kept, the process is gone, and
+# further messages are refused.
+claude-script hang
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 assistant-text-appended
+exec hark session kill 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"interrupted","errors":\[\].*"metadata":\{"actor":"user","client":"none"\}'
+exec sh -c 'pid=$(cat $FAKE_CLAUDE_DIR/log/1/pid); ! kill -0 $pid 2>/dev/null'
+exec hark events 00000000-0000-7000-8000-000000000001
+! stdout 'assistant-message-completed'
+stdout -count=1 '"type":"assistant-text-appended.v1".*"text":"PELI"'
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+stderr 'is killed'

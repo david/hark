@@ -1,0 +1,36 @@
+# hark server run's built-in prompt: a top-level session gets the commands
+# marked for it, generated from the help, and the subagents guidance; a child
+# gets its spawner's rules instead.
+exec hark server run --db $WORK/state/hark.db &serve&
+ready $WORK/hark.sock
+
+exec hark context
+stdout '## Commands\\n\\n- `hark session new \[--title TEXT\] \[--model M\] \[--effort LEVEL\] \[--cwd DIR\] \[--system FILE\] \[--no-parent\]`\\n  → \{\\"sessionId\\"\}\. Create a session, optionally titled TEXT, a few words on its task\.'
+stdout '- `hark message send --session ID \[--image FILE\]\.\.\. \[TEXT \| --stdin\]`'
+stdout '`hark --help` lists the rest\.'
+stdout '## Subagents'
+! stdout '## Your spawner'
+! stdout 'session archive ID'
+! stdout '--script FILE'
+
+exec hark context --no-parent
+stdout '## Commands'
+
+exec hark session new --runtime scripted --script spawn.txt
+stdout '"sessionId":"(\S+)"'
+exec sh -c 'hark session list | jq -r ".[0].sessionId"'
+cp stdout id.txt
+exec sh -c 'hark message send --session $(cat id.txt) go'
+exec sh -c 'for i in $(seq 50); do test -s $WORK/ctx-child.json && break; sleep 0.1; done'
+exec cat ctx-child.json
+stdout '## Your spawner'
+stdout 'You can''t create\\n  sessions'
+! stdout '## Commands'
+! stdout '## Subagents'
+
+kill -INT serve
+wait serve
+
+-- spawn.txt --
+bash {"command":"hark context > \"$WORK/ctx-child.json\"","description":"Print a child's context"}
+reply done

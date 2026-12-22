@@ -1,0 +1,17 @@
+# A turn beside a compaction that ends before it is done counts until the
+# compaction is, and then no longer.
+claude-script reply compact_manual reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Meanwhile.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":459\}'
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'

@@ -1,0 +1,19 @@
+# Claude's rate-limit status is recorded when it reports one, with "none" for
+# what it leaves out. A rejected limit ends the turn with an error that names
+# the window and when it resets.
+claude-script rate_limit
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type rate-limit-observed
+stdout '"tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","status":"allowed","limitType":"seven_day","resetsAt":"2026-12-06T06:00:00Z","utilization":0.5\}'
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"completed"'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type rate-limit-observed
+stdout '"status":"rejected","limitType":"five_hour","resetsAt":"2026-12-05T14:13:20Z","utilization":"none"'
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["Claude Code subscription limit reached \(five hour\). Resets at 2026-12-05T14:13:20Z. Claude Code said: You.ve hit your limit · resets 2pm \(UTC\)"\]'

@@ -1,0 +1,30 @@
+exec git init -q -b main repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+cp ../readme README
+exec git add .
+exec git commit -q -m init
+mkdir ../worktrees
+env HARK_SESSION_ID=S
+exec hark-worktree new b
+cd ../worktrees/b
+exec git config user.email t@t
+exec git config user.name t
+exec git commit -q --allow-empty -m one
+exec git checkout -q --detach
+! exec hark-worktree check
+stderr 'detached'
+
+exec git checkout -q b
+exec git commit -q --allow-empty -m two
+! exec git -c core.editor=true rebase -q -i --exec 'false' main
+exec git status --porcelain=v1 --branch
+stdout 'HEAD'
+exec hark-worktree check
+env HARK_SESSION_ID=other
+! exec hark-worktree check
+stderr 'owned by session S'
+
+-- readme --
+readme

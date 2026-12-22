@@ -1,0 +1,136 @@
+package start_turn
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"testing"
+
+	"hark/core"
+	"hark/events"
+	"hark/harktest/storetest"
+	"hark/sessions"
+)
+
+const sessionID = "00000000-0000-7000-8000-000000000001"
+
+var id = storetest.Must(events.ParseSessionID(sessionID))
+
+func received(n int) events.MessageReceived {
+	return events.MessageReceived{
+		SessionID: id,
+		MessageID: storetest.Must(events.ParseMessageID(fmt.Sprintf("00000000-0000-7000-8000-%012d", 100+n))),
+		From:      storetest.Must(events.ParseSender("user")),
+		Text:      storetest.Must(events.ParseMessageText("hi")),
+		Images:    events.NoImages(),
+	}
+}
+
+func turnID(n int) string {
+	return fmt.Sprintf("00000000-0000-7000-8000-%012d", 200+n)
+}
+
+func TestATurnConsumesEveryPendingMessageInArrivalOrder(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), received(1), received(2))
+
+	started, err := start(t, store, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	saved := storetest.Saved(t, store)
+	want := `{"sessionId":"` + sessionID + `","turnId":"` + turnID(1) + `","messageIds":["00000000-0000-7000-8000-000000000101","00000000-0000-7000-8000-000000000102"]}`
+	if got := string(saved[len(saved)-1].Data); got != want {
+		t.Errorf("got %s, want %s", got, want)
+	}
+	if started.Number != 1 || len(started.Messages) != 2 || !reflect.DeepEqual(started.Messages[1], received(2)) {
+		t.Errorf("got %+v", started)
+	}
+}
+
+func TestTheNextTurnTakesOnlyWhatArrivedSinceAndCountsTurns(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), received(1))
+	if _, err := start(t, store, 1); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Given(t, store, ended(1), received(2))
+
+	started, err := start(t, store, 2)
+
+	if err != nil || started.Number != 2 || len(started.Messages) != 1 || !reflect.DeepEqual(started.Messages[0], received(2)) {
+		t.Errorf("got %+v, %v", started, err)
+	}
+}
+
+func TestAStartIsRefusedWhileATurnIsOpenOrNothingIsPending(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID))
+	if _, err := start(t, store, 1); !errors.Is(err, ErrNothingPending) {
+		t.Errorf("got %v, want ErrNothingPending", err)
+	}
+	storetest.Given(t, store, received(1))
+	if _, err := start(t, store, 1); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Given(t, store, received(2))
+	if _, err := start(t, store, 2); !errors.Is(err, ErrTurnOpen) {
+		t.Errorf("got %v, want ErrTurnOpen", err)
+	}
+}
+
+func TestAStartForAMissingSessionIsRefused(t *testing.T) {
+	store := storetest.NewStore(t)
+	if _, err := start(t, store, 1); !errors.As(err, &sessions.ErrNotFound{}) {
+		t.Errorf("got %v, want ErrNotFound", err)
+	}
+}
+
+func TestAMessageArrivingBetweenTheReadAndTheAppendMakesTheStartConflict(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), received(1))
+	command := storetest.Must(Parse(id, turnID(1)))
+	var state session
+	err := core.Execute(t.Context(), store, core.SystemActor(), core.NoClient(),
+		func() ([]core.Event, error) {
+			storetest.Given(t, store, received(2))
+			return Decide(core.SystemActor(), command, state)
+		},
+		sessionState(id, &state),
+	)
+
+	if !errors.Is(err, core.ErrConflict) {
+		t.Fatalf("got %v, want ErrConflict", err)
+	}
+	started, err := start(t, store, 1)
+	if err != nil || len(started.Messages) != 2 {
+		t.Errorf("the retry got %+v, %v; want both messages", started, err)
+	}
+}
+
+func start(t *testing.T, store *core.EventStore, n int) (Started, error) {
+	t.Helper()
+	command := storetest.Must(Parse(id, turnID(n)))
+	return Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command)
+}
+
+func ended(n int) events.TurnEnded {
+	return storetest.TurnEnded(id, storetest.Must(events.ParseTurnID(turnID(n))))
+}
+
+func TestAKilledSessionNeverStartsATurn(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), received(1), events.SessionKilled{SessionID: id})
+	if _, err := start(t, store, 1); !errors.As(err, &sessions.ErrKilled{}) {
+		t.Errorf("got %v, want ErrKilled", err)
+	}
+}
+
+func TestAnArchivedSessionStartsNoTurn(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), received(1), events.SessionArchived{SessionID: id})
+	if _, err := start(t, store, 1); !errors.As(err, &sessions.ErrArchived{}) {
+		t.Errorf("got %v, want ErrArchived", err)
+	}
+}

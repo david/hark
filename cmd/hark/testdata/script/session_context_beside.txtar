@@ -1,0 +1,29 @@
+# A turn that runs beside a compaction stays in the old runtime session, so its
+# size is the old context's. Here it ends after the compaction is done: its
+# size doesn't count.
+claude-script reply compact_manual wait_go reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for it.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running".*"context":\{"used":"compacted",'
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"contextTokens":1195,'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+exec hark session list
+stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":"none"\}'

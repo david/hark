@@ -1,0 +1,17 @@
+# When Claude answers with an API error, the turn ends with its message; the
+# advice to run /login becomes advice for a terminal, and a 5xx says Claude
+# Code exhausted its retries.
+claude-script api_error
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["Not logged in · Run `claude auth login` in a terminal"\],"stopReason":"stop_sequence"'
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+! stdout '"role":"assistant"'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"errors":\["Anthropic is overloaded \(529\). Claude Code exhausted its retries. Try again shortly."\]'

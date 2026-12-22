@@ -1,0 +1,81 @@
+# Killing a session kills every session it spawned, directly or not, in one
+# append by the killer.
+server start
+
+# Killing a child kills it and its own children, not its spawner or siblings.
+# P2 is 01, its children C2 05 and S2 06, and C2's child G2 11.
+exec hark session new --runtime scripted --script p2.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000005 go
+await 00000000-0000-7000-8000-000000000005 turn-ended
+exec hark session kill 00000000-0000-7000-8000-000000000005
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000005","status":"killed","killed":\["00000000-0000-7000-8000-000000000005","00000000-0000-7000-8000-000000000011"\]\}$'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"idle"'
+exec hark session show 00000000-0000-7000-8000-000000000006
+stdout '"status":"idle"'
+exec hark session show 00000000-0000-7000-8000-000000000011
+stdout '"status":"killed"'
+
+# P is 13, its child C 17, and C's child G 22.
+exec hark session new --runtime scripted --script p.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000013 go
+await 00000000-0000-7000-8000-000000000013 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000017 go
+await 00000000-0000-7000-8000-000000000017 tool-call-requested 2
+
+# --spawned-by lists direct children only.
+exec hark session list --spawned-by 00000000-0000-7000-8000-000000000013
+stdout '^\[\{"sessionId":"00000000-0000-7000-8000-000000000017".*\}\]$'
+! stdout 00000000-0000-7000-8000-000000000022
+
+# C is mid-command when the user kills P.
+env HARK_CLIENT=terminal
+exec hark session kill 00000000-0000-7000-8000-000000000013
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000013","status":"killed","killed":\["00000000-0000-7000-8000-000000000013","00000000-0000-7000-8000-000000000017","00000000-0000-7000-8000-000000000022"\]\}$'
+env HARK_CLIENT=
+await 00000000-0000-7000-8000-000000000017 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000017 --type tool-call-completed,turn-ended
+stdout '"exitCode":130,"stdout":"","stderr":"hark: interrupted"'
+stdout '"type":"turn-ended.v1".*"reason":"interrupted","errors":\[\].*"metadata":\{"actor":"user","client":"terminal"\}'
+exec hark events --all --type session-killed
+stdout -count=5 '"type":"session-killed.v1"'
+stdout -count=3 '"metadata":\{"actor":"user","client":"terminal"\}'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000013"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000017"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000022"'
+exec hark session list --children
+stdout -count=5 '"status":"killed"'
+
+# Killing it again kills nothing.
+exec hark session kill 00000000-0000-7000-8000-000000000013
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000013","status":"killed","killed":\[\]\}$'
+exec hark events --all --type session-killed
+stdout -count=5 '"type":"session-killed.v1"'
+
+# C's late reply to its killed spawner is refused.
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark message send --session "$0" late' 00000000-0000-7000-8000-000000000013
+stderr '^error: (session 00000000-0000-7000-8000-000000000013 is killed|invalid HARK_SESSION_TOKEN)$'
+! exec hark message send --session 00000000-0000-7000-8000-000000000013 late
+stderr '^error: session 00000000-0000-7000-8000-000000000013 is killed$'
+
+-- p.txt --
+bash {"command":"sh \"$WORK/quiet.sh\" \"$WORK/c.txt\"","description":"Start a child session"}
+reply spawned
+-- c.txt --
+bash {"command":"printf %s \"$HARK_SESSION_TOKEN\" > \"$WORK/token\"; sh \"$WORK/quiet.sh\" \"$WORK/idle.txt\"","description":"Save the token and start an idle child session"}
+bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply never
+-- idle.txt --
+reply ok
+-- p2.txt --
+bash {"command":"sh \"$WORK/quiet.sh\" \"$WORK/c2.txt\"; sh \"$WORK/quiet.sh\" \"$WORK/idle.txt\"","description":"Start two child sessions"}
+reply spawned
+-- c2.txt --
+bash {"command":"sh \"$WORK/quiet.sh\" \"$WORK/idle.txt\"","description":"Start an idle child session"}
+reply spawned
+-- quiet.sh --
+# Starts a child that its spawner doesn't hear from.
+id=$(hark session new --title Child --runtime scripted --script "$1" | grep -o '[0-9a-f-]\{36\}')
+hark session unsubscribe "$id"

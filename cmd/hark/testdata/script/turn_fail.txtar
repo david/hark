@@ -1,0 +1,35 @@
+# A failing turn ends with reason error and the runtime's error; the next
+# message runs the next scripted turn normally.
+mkdir w
+server start
+exec hark session new --cwd w --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["boom"\],"stopReason":"none"'
+
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+cmp stdout failed.json
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+cmp stdout failed-last.json
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended,assistant-text-appended,assistant-message-completed --since 5
+stdout -count=1 '"type":"assistant-text-appended.v1".*"text":"fine"'
+stdout '"type":"turn-ended.v1".*"reason":"completed","errors":\[\],"stopReason":"end_turn"'
+
+# The failure stays in its place, and --last is the new reply.
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout '"text":"one".*"role":"error","text":"boom".*"text":"two".*"text":"fine"'
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"role":"assistant","text":"fine"'
+
+-- turns.txt --
+fail boom
+---
+reply fine
+-- failed.json --
+[{"messageId":"00000000-0000-7000-8000-000000000002","role":"user","from":"user","text":"one","recordedAt":"2026-01-01T00:00:01.000Z"},{"role":"error","text":"boom","recordedAt":"2026-01-01T00:00:04.000Z"}]
+-- failed-last.json --
+{"role":"error","text":"boom","recordedAt":"2026-01-01T00:00:04.000Z"}

@@ -1,0 +1,50 @@
+mkdir sub
+server start
+
+# A session gets a server-generated ID, the default runtime and model, the
+# client's directory and the base prompt.
+exec hark session new
+cmp stdout first.json
+exec hark session show 00000000-0000-7000-8000-000000000001
+cmpenv stdout first-show.json
+
+# Flags may follow in any order; --system and --cwd are read on the client.
+exec hark session new --cwd sub --system extra.md --model other
+cmp stdout second.json
+exec hark session show 00000000-0000-7000-8000-000000000002
+cmpenv stdout second-show.json
+
+# Malformed or unknown values are refused.
+! exec hark session new --runtime nope
+stderr '^error: unknown runtime "nope" \(available: claude-code, scripted\)$'
+! exec hark session new --model 'two words'
+stderr '^error: invalid model name "two words"'
+! exec hark session new --system missing.md
+stderr '^error: open missing.md: no such file or directory$'
+! exec hark session new extra
+stderr '^error: want 0 arguments, got 1$'
+env HARK_CLIENT='Bad Label'
+! exec hark session new
+stderr '^error: invalid client label "Bad Label"'
+
+# A cwd must be an existing directory; a refused session is not created.
+env HARK_CLIENT=
+! exec hark session new --cwd missing
+stderr '^error: cwd '${WORK@R}'/missing does not exist$'
+! exec hark session new --cwd extra.md
+stderr '^error: cwd '${WORK@R}'/extra.md is not a directory$'
+! exec hark session new --cwd extra.md/sub
+stderr '^error: cwd '${WORK@R}'/extra.md/sub: not a directory$'
+exec hark events --all --type session-created
+! stdout 'missing|"cwd":"[^"]*extra.md'
+
+-- first.json --
+{"sessionId":"00000000-0000-7000-8000-000000000001"}
+-- first-show.json --
+{"sessionId":"00000000-0000-7000-8000-000000000001","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:00.000Z","pending":[],"context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0}}
+-- second.json --
+{"sessionId":"00000000-0000-7000-8000-000000000002"}
+-- second-show.json --
+{"sessionId":"00000000-0000-7000-8000-000000000002","title":null,"runtime":"claude-code","model":"other","effort":"default","cwd":"$WORK/sub","systemPrompt":"test base prompt\n\nReview the diff.\n","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:01.000Z","pending":[],"context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0}}
+-- extra.md --
+Review the diff.

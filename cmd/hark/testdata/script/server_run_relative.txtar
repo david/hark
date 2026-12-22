@@ -1,0 +1,27 @@
+# Relative --socket and --db are made absolute, so an agent's bash in another
+# directory still reaches the server and spills next to the database.
+mkdir sub
+exec hark server run --socket rel.sock --db state/hark.db &rel&
+ready $WORK/rel.sock
+env HARK_SERVER=$WORK/rel.sock
+exec sh run-turn.sh
+exec hark events --all --type assistant-text-appended,assistant-message-completed
+stdout '"text":"reached\\n"'
+exec sh -c 'ls state/sessions/*/spill/'
+stdout '^stdout-[0-9]+\.txt$'
+kill -INT rel
+wait rel
+
+-- run-turn.sh --
+id=$(hark session new --cwd sub --runtime scripted --script relative.txt | sed 's/.*"sessionId":"\([^"]*\)".*/\1/')
+hark message send --session "$id" go > /dev/null
+for i in $(seq 300); do
+  hark events "$id" --type turn-ended | grep -q turn-ended && exit 0
+  sleep 0.1
+done
+exit 1
+-- relative.txt --
+bash {"command":"hark session list > /dev/null && echo reached","description":"Check that the server is reachable"}
+reply-stdout
+bash {"command":"head -c 1048577 /dev/zero | tr '\\0' a","description":"Print just over 1 MiB of a"}
+reply done

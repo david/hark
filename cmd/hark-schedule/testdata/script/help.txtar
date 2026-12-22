@@ -1,0 +1,15 @@
+exec hark-schedule --help
+stdout 'Usage: hark schedule'
+stdout 'fresh session'
+exec hark-schedule add --help
+stdout '--at'
+stdout '--stdin'
+exec hark-schedule list --help
+exec hark-schedule cancel --help
+exec hark-schedule run --help
+! exec hark-schedule
+stderr 'Usage: hark schedule'
+! exec hark-schedule frob
+stderr 'unknown command'
+! exec hark-schedule cancel
+stderr 'wrong arguments'

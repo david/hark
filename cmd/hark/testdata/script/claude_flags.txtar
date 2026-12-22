@@ -1,0 +1,55 @@
+# claude starts with no built-in tools and only hark's bash allowed, no
+# setting sources, hooks, CLAUDE.md, auto memory or auto-compaction, permission mode dontAsk,
+# partial messages on, the session's model and cwd, and hark's own label.
+# Its system prompt is exactly the session's, and bash comes over the control
+# protocol from an SDK-hosted MCP server, with nothing in --mcp-config.
+claude-script reply
+env HARK_SERVER_TOKEN=server-secret
+server start
+exec hark session new --model sonnet
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec sh -c 'head -n -1 $FAKE_CLAUDE_DIR/log/1/argv'
+cmp stdout argv
+exec tail -1 $FAKE_CLAUDE_DIR/log/1/argv
+stdout '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
+exec cat $FAKE_CLAUDE_DIR/log/1/env
+stdout '^CLAUDE_CODE_DISABLE_CLAUDE_MDS=1$'
+stdout '^CLAUDE_CODE_DISABLE_AUTO_MEMORY=1$'
+stdout '^ENABLE_TOOL_SEARCH=false$'
+stdout '^CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1$'
+stdout '^CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0$'
+stdout '^DISABLE_AUTO_COMPACT=1$'
+! stdout 'HARK_|CLAUDE_CODE_ENTRYPOINT|CLAUDE_CODE_SIMPLE|CLAUDE_CODE_EFFORT_LEVEL|MCP_TOOL_TIMEOUT|DISABLE_COMPACT'
+
+exec sh -c 'printf %s "test base prompt" | cmp - $FAKE_CLAUDE_DIR/log/1/system-prompt'
+exec cat $FAKE_CLAUDE_DIR/log/1/initialize.json
+stdout '"skills":\[\]'
+stdout '"sdkMcpServers":\["hark"\]'
+stdout '"sdkMcpServerConfigs":\{"hark":\{"timeout":2147483647\}\}'
+! stdout 'appendSystemPrompt'
+
+-- argv --
+-p
+--input-format
+stream-json
+--output-format
+stream-json
+--verbose
+--include-partial-messages
+--model
+sonnet
+--tools=
+--allowedTools
+mcp__hark__bash
+--strict-mcp-config
+--setting-sources=
+--settings
+{"disableAllHooks":true}
+--permission-mode
+dontAsk
+--thinking=adaptive
+--thinking-display
+summarized
+--session-id

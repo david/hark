@@ -1,0 +1,79 @@
+# What a new session in proj/sub loads: $HOME's file first, then from the
+# outermost directory in; AGENTS.md wins over CLAUDE.md in one directory;
+# skills come from the first skills directory in each, the nearest of a name
+# wins, and a skill without a description is skipped with the reason.
+server start
+exec hark context --cwd proj/sub
+cmpenv stdout context.json
+
+# A session there gets exactly that prompt, with its --system text last.
+exec hark session new --cwd proj/sub --system extra.md
+exec hark session show 00000000-0000-7000-8000-000000000001
+cmpenv stdout show.json
+
+# A cwd inside $HOME visits $HOME once.
+exec hark context --cwd home/inside
+stdout '"files":\["'$WORK'/home/AGENTS.md"\]'
+
+# Editing a file changes new sessions only.
+cp edited.md proj/AGENTS.md
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout 'Project rules.'
+! stdout 'Edited rules.'
+exec hark session new --cwd proj/sub
+exec hark session show 00000000-0000-7000-8000-000000000002
+stdout 'Edited rules.'
+
+# [context] in hark.toml replaces the lists.
+cp context.toml hark.toml
+server restart
+exec hark context --cwd proj/sub
+stdout '"files":\["'$WORK'/proj/RULES.md"\],"skills":\[\{"name":"other","description":"Other skill.","path":"'$WORK'/proj/.claude/skills/other/SKILL.md"\},\{"name":"review","description":"Inner review."'
+! stdout 'notes'
+
+-- home/AGENTS.md --
+Home rules.
+-- home/.agents/skills/notes/SKILL.md --
+---
+name: notes
+description: Take notes.
+---
+-- proj/AGENTS.md --
+Project rules.
+-- proj/CLAUDE.md --
+Ignored, AGENTS.md is here.
+-- proj/RULES.md --
+Only with hark.toml.
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Outer review.
+---
+-- proj/.claude/skills/other/SKILL.md --
+---
+name: other
+description: Other skill.
+---
+-- proj/sub/CLAUDE.md --
+Sub rules.
+-- proj/sub/.claude/skills/review/SKILL.md --
+---
+name: review
+description: Inner review.
+---
+-- proj/sub/.claude/skills/broken/SKILL.md --
+---
+name: broken
+---
+-- extra.md --
+Review the diff.
+-- edited.md --
+Edited rules.
+-- context.toml --
+[context]
+files = ["RULES.md"]
+skills = [".claude/skills"]
+-- context.json --
+{"cwd":"$WORK/proj/sub","files":["$WORK/home/AGENTS.md","$WORK/proj/AGENTS.md","$WORK/proj/sub/CLAUDE.md"],"skills":[{"name":"notes","description":"Take notes.","path":"$WORK/home/.agents/skills/notes/SKILL.md"},{"name":"review","description":"Inner review.","path":"$WORK/proj/sub/.claude/skills/review/SKILL.md"}],"skipped":[{"path":"$WORK/proj/sub/.claude/skills/broken/SKILL.md","reason":"no description in the frontmatter"}],"template":"none","systemPrompt":"test base prompt\n\nInstructions from $WORK/home/AGENTS.md:\n\nHome rules.\n\nInstructions from $WORK/proj/AGENTS.md:\n\nProject rules.\n\nInstructions from $WORK/proj/sub/CLAUDE.md:\n\nSub rules.\n\nSkills (when a skill's description matches the task, load it with `hark skill add NAME`):\n- notes: Take notes.\n- review: Inner review."}
+-- show.json --
+{"sessionId":"00000000-0000-7000-8000-000000000001","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK/proj/sub","systemPrompt":"test base prompt\n\nInstructions from $WORK/home/AGENTS.md:\n\nHome rules.\n\nInstructions from $WORK/proj/AGENTS.md:\n\nProject rules.\n\nInstructions from $WORK/proj/sub/CLAUDE.md:\n\nSub rules.\n\nSkills (when a skill's description matches the task, load it with `hark skill add NAME`):\n- notes: Take notes.\n- review: Inner review.\n\nReview the diff.\n","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:00.000Z","pending":[],"context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0}}

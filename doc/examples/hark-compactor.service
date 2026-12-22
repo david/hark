@@ -1,0 +1,41 @@
+# A systemd user unit for hark-compactor, which compacts sessions before their
+# prompt cache expires or their context fills up. It is the same on every
+# machine, so never edit it: an update replaces it. Settings go in the
+# [compactor] table of ~/.config/hark/hark.toml; doc/examples/hark.toml has
+# each one with its default. After a change:
+#   systemctl --user restart hark-compactor
+#
+# Install it, replacing a link rather than the file it points to, then:
+#   cp --remove-destination hark-compactor.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now hark-compactor
+# Logs, with a line for each compaction: journalctl --user -u hark-compactor
+#
+# Run it wherever hark runs: hark turns off Claude Code's own auto-compaction,
+# so without it only hark session compact compacts a session.
+#
+# It follows hark.service: it starts, stops and restarts with it. If the
+# server is down when it starts, or its settings have a mistake, it logs an
+# error, exits and is restarted every 10 seconds, with no limit.
+#
+# For a server on another machine, set server in its table, encrypt that
+# server's token as hark.service's comments show, which needs systemd 258 or
+# later, and, as there is no hark.service here to follow:
+#   systemctl --user add-wants default.target hark-compactor.service
+
+[Unit]
+Description=hark compactor
+After=hark.service
+PartOf=hark.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+LoadCredentialEncrypted=hark-server-token:%h/.config/hark/server-token.cred
+SetCredential=hark-server-token:\n
+ExecStart=%h/.local/bin/hark-compactor
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=hark.service

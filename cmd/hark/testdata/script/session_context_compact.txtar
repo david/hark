@@ -1,0 +1,33 @@
+# After a compaction the old size is gone and the new one isn't known until a
+# turn has run on the fork, which has no earlier size to have added to.
+claude-script reply compact_manual api_error reply_resumed
+exec touch compact-go
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+exec hark session list
+stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+
+# A turn on the fork that the model answers nothing in leaves it unknown.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout '"start":"compaction"'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 more
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":"compacted",'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'once more'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":"none"\}'
+exec hark session list
+stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":"none"\}'

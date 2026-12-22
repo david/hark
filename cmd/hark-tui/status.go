@@ -1,0 +1,193 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"hark/client/conversation"
+)
+
+const noticeFor = 4 * time.Second
+
+type noticeExpired int
+
+// A segment's paint, if any, colours it once it fits.
+type segment struct {
+	text  string
+	rank  int
+	paint paint
+	right bool
+}
+
+// Segments are placed in rank order, so a narrow bar drops the session count first, then the worker count, the model
+// and the context gauge, and only then cuts a notice, which answers what the user just did.
+const (
+	noticeRank   = 3
+	contextRank  = 4
+	modelRank    = 5
+	workersRank  = 6
+	sessionsRank = 7
+	minCut       = 8
+	groupGap     = 3
+)
+
+// Material Design's robot and forum in Nerd Fonts.
+const (
+	workersIcon  = "\U000F06A9"
+	sessionsIcon = "\U000F028C"
+)
+
+func (m *model) say(text string) tea.Cmd {
+	m.noticeID++
+	m.notice = text
+	id := m.noticeID
+	return tea.Tick(m.noticeFor, func(time.Time) tea.Msg { return noticeExpired(id) })
+}
+
+func (m *model) holdNotice(text string) {
+	m.noticeID++
+	m.notice = text
+}
+
+func (m *model) expire(msg noticeExpired) {
+	if int(msg) == m.noticeID {
+		m.notice = ""
+	}
+}
+
+func (m *model) segments(drawn bool) []segment {
+	segments := []segment{
+		tallySegment(m.workers, "workers", workersIcon, workersRank, drawn),
+		tallySegment(m.sessions, "sessions", sessionsIcon, sessionsRank, drawn),
+	}
+	// Idle and running show nothing: idle is the usual state, and the Working… row shows a turn is live.
+	if status := m.conv.Status(); status != conversation.Idle && status != conversation.Running {
+		segments = append(segments, segment{text: string(status)})
+	}
+	if m.conn != "" {
+		segments = append(segments, segment{text: m.conn, rank: 2})
+	}
+	if !m.atEnd && m.seen != m.conv.Revision() {
+		segments = append(segments, segment{text: "↓ new messages (End)"})
+	}
+	if m.notice != "" {
+		segments = append(segments, segment{text: m.notice, rank: noticeRank})
+	}
+	return append(segments, segment{text: m.session.Model, rank: modelRank, right: true}, m.context(drawn))
+}
+
+// tallySegment shows how many of a count are active, out of its total, or only the total when none are, and nothing
+// when there are none. The plain status names it instead of drawing its icon. The counts lead the left group, so a
+// notice comes and goes after them.
+func tallySegment(c count, name, icon string, rank int, drawn bool) segment {
+	if c.total == 0 {
+		return segment{rank: rank}
+	}
+	number := fmt.Sprint(c.total)
+	if c.active > 0 {
+		number = fmt.Sprintf("%d/%d", c.active, c.total)
+	}
+	if !drawn {
+		return segment{text: name + " " + number, rank: rank}
+	}
+	return segment{text: icon + " " + number, rank: rank}
+}
+
+// context is how much of the context window is left: amber below 30%, red below 10%. The plain status, for tests and
+// transcripts, names it instead of drawing its icon.
+func (m *model) context(drawn bool) segment {
+	left := m.conv.ContextLeft()
+	if !drawn {
+		return segment{text: fmt.Sprintf("context %d%%", left), rank: contextRank, right: true}
+	}
+	s := segment{text: fmt.Sprintf("%s %d%%", battery(left), left), rank: contextRank, right: true}
+	switch {
+	case left < 10:
+		s.paint = colored.failed
+	case left < 30:
+		s.paint = colored.warning
+	}
+	return s
+}
+
+// statusText is the status as the plain view prints it: the left group, a gap, then the right group.
+func (m *model) statusText() string {
+	segments := m.segments(false)
+	texts := make([]string, len(segments))
+	for i, s := range segments {
+		texts[i] = s.text
+	}
+	left, right := sides(segments, texts)
+	if len(left) == 0 {
+		return strings.Join(right, dotSep)
+	}
+	return strings.Join([]string{strings.Join(left, dotSep), strings.Join(right, dotSep)}, strings.Repeat(" ", groupGap))
+}
+
+// sides splits the shown texts into the left and the right group, leaving out the empty ones.
+func sides(segments []segment, shown []string) (left, right []string) {
+	for i, text := range shown {
+		switch {
+		case text == "":
+		case segments[i].right:
+			right = append(right, text)
+		default:
+			left = append(left, text)
+		}
+	}
+	return left, right
+}
+
+// statusLine fills width: the left group at its start and the right group at its end, at least groupGap blank columns
+// apart. Segments are placed by rank and dropped, or the left group's cut, where they don't fit.
+func (m *model) statusLine(width int) string {
+	segments := m.segments(true)
+	shown := make([]string, len(segments))
+	used := func() int {
+		left, right := sides(segments, shown)
+		n := ansi.StringWidth(strings.Join(left, dotSep)) + ansi.StringWidth(strings.Join(right, dotSep))
+		if len(left) > 0 && len(right) > 0 {
+			n += groupGap
+		}
+		return n
+	}
+	for rank := 0; rank <= sessionsRank; rank++ {
+		for i, s := range segments {
+			if s.rank != rank {
+				continue
+			}
+			shown[i] = s.text
+			if over := used() - width; over > 0 {
+				shown[i] = ""
+				if room := ansi.StringWidth(s.text) - over; rank <= noticeRank && room >= minCut {
+					shown[i] = ansi.Truncate(s.text, room, "…")
+				}
+			}
+		}
+	}
+	// The bar's own text is grey, so it stays out of the way of the conversation; a segment with a paint keeps it.
+	for i, text := range shown {
+		switch {
+		case text == "":
+		case segments[i].paint != nil:
+			shown[i] = segments[i].paint(text)
+		default:
+			shown[i] = colored.status(text)
+		}
+	}
+	left, right := sides(segments, shown)
+	separator := colored.status(dotSep)
+	l, r := strings.Join(left, separator), strings.Join(right, separator)
+	if r == "" {
+		return ansi.Truncate(l, width, "…")
+	}
+	return l + strings.Repeat(" ", max(0, width-ansi.StringWidth(l)-ansi.StringWidth(r))) + r
+}
+
+func (m *model) alert() string {
+	return m.alertText
+}

@@ -1,0 +1,41 @@
+# Killing a session mid-turn kills its command; the turn ends as interrupted,
+# by the killer.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+env HARK_CLIENT=terminal
+exec hark session kill 00000000-0000-7000-8000-000000000001
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","status":"killed","killed":\["00000000-0000-7000-8000-000000000001"\]\}$'
+env HARK_CLIENT=
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed,turn-ended
+stdout '"exitCode":130,"stdout":"","stderr":"hark: interrupted"'
+stdout '"type":"turn-ended.v1".*"reason":"interrupted","errors":\[\].*"metadata":\{"actor":"user","client":"terminal"\}'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"killed"'
+
+# A killed session refuses messages, and never starts another turn.
+! exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+stderr '^error: session 00000000-0000-7000-8000-000000000001 is killed$'
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received,turn-started
+stdout -count=1 '"type":"message-received.v1"'
+stdout -count=1 '"type":"turn-started.v1"'
+
+# Killing an idle session marks it killed; killing it again records nothing.
+exec hark session kill 00000000-0000-7000-8000-000000000002
+exec hark session kill 00000000-0000-7000-8000-000000000002
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000002","status":"killed","killed":\[\]\}$'
+exec hark events 00000000-0000-7000-8000-000000000002 --type session-killed
+stdout -count=1 '"type":"session-killed.v1"'
+exec hark session list
+stdout '"sessionId":"00000000-0000-7000-8000-000000000002".*"status":"killed"'
+
+# A session that doesn't exist.
+! exec hark session kill 00000000-0000-7000-8000-000000000009
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+
+-- turns.txt --
+bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply never

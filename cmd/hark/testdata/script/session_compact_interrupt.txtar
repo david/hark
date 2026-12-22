@@ -1,0 +1,35 @@
+# A turn interrupted while the fork is still starting loses nothing: the next
+# one still tells the fork what it missed, and only then is the fork bound.
+claude-script reply compact_manual reply reply_resumed
+server start
+exec touch started
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec rm started
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Never mind.'
+await 00000000-0000-7000-8000-000000000001 turn-started 3
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=1 '"type"'
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=2 '"type"'
+stdout '"start":"compaction"'
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep What.now'
+stdout '<conversation-catch-up>.*Said meanwhile\..*</conversation-catch-up>.*"text":"What now\?"'
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }

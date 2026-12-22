@@ -1,0 +1,31 @@
+# Messages to a busy session are recorded at once and listed as pending, in
+# the order sent; when the turn ends, one new turn takes them all.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+stdout '^\{"messageId":"[0-9a-f-]{36}"\}$'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running"'
+stdout '"pending":\[\{"messageId":"[0-9a-f-]{36}","from":"user","text":"two","receivedAt":"[^"]+"\},\{"messageId":"[0-9a-f-]{36}","from":"user","text":"three","receivedAt":"[^"]+"\}\]'
+exec hark session list
+stdout '"status":"running"'
+
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-started
+stdout -count=2 '"type":"turn-started.v1"'
+stdout '"messageIds":\["[0-9a-f-]{36}","[0-9a-f-]{36}"\]'
+exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
+stdout '"text":"user: two\\nuser: three"'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"context":\{[^}]*\},"totals":'
+
+-- turns.txt --
+bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply first
+---
+reply-input

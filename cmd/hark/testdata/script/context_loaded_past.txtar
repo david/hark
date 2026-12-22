@@ -1,0 +1,61 @@
+# Sessions created before context-loaded get one from the system prompt
+# stored in their session-created: the paths of their instruction files and,
+# from before skills-cataloged, of their skills; hashes are unknown. A prompt
+# that can't be read back for certain gives unknown, and nothing fails.
+# The old database is made by taking the context-loaded events out of a
+# current one, turning session 1's prompt into the old skill list, turning
+# session 3's into skills-cataloged, and forgetting their migrations.
+mkdir empty
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark session new --runtime scripted --script agent.txt --cwd proj --system fool.md
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark session new --runtime scripted --script agent.txt --cwd empty
+server stop
+sql 'update events set data = cast(json_set(cast(data as text), ''$.systemPrompt'', substr(json_extract(cast(data as text), ''$.systemPrompt''), 1, instr(json_extract(cast(data as text), ''$.systemPrompt''), ''Skills (when'') - 1) || ''Skills (read a skill''''s SKILL.md with cat when its description matches the task):'' || char(10) || ''- review: Review code. ('$WORK'/proj/.agents/skills/review/SKILL.md)'') as blob) where type = ''session-created.v1'' and json_extract(cast(data as text), ''$.sessionId'') = ''00000000-0000-7000-8000-000000000001'''
+sql 'update events set type = ''skills-cataloged.v1'', data = cast(json_object(''sessionId'', json_extract(cast(data as text), ''$.sessionId''), ''skills'', json(''[{"name":"review","path":"'$WORK'/proj/.agents/skills/review/SKILL.md"}]'')) as blob) where type = ''context-loaded.v1'' and json_extract(cast(data as text), ''$.sessionId'') = ''00000000-0000-7000-8000-000000000003'''
+sql 'delete from event_tags where position in (select position from events where type = ''context-loaded.v1''); delete from events where type = ''context-loaded.v1''; delete from goose_db_version where version_id >= 5'
+sqlq 'select json_extract(cast(data as text), ''$.systemPrompt'') from events where type = ''session-created.v1'' and json_extract(cast(data as text), ''$.sessionId'') = ''00000000-0000-7000-8000-000000000001'''
+cmpenv stdout old-prompt.txt
+
+server start
+exec hark events --all --type context-loaded
+cmpenv stdout migrated.jsonl
+! stderr .
+
+# The migrated catalog is what hark skill add finds.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"exitCode":0,"stdout":"File '$WORK'/proj/.agents/skills/review/SKILL.md:'
+
+-- agent.txt --
+bash {"command":"hark skill add review","description":"Load the review skill"}
+reply done
+-- fool.md --
+Instructions from /etc/AGENTS.md:
+
+Not a file hark loaded.
+-- proj/AGENTS.md --
+Project rules.
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Review code.
+---
+
+# Review
+-- old-prompt.txt --
+test base prompt
+
+Instructions from $WORK/proj/AGENTS.md:
+
+Project rules.
+
+Skills (read a skill's SKILL.md with cat when its description matches the task):
+- review: Review code. ($WORK/proj/.agents/skills/review/SKILL.md)
+-- migrated.jsonl --
+{"position":8,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000003"],"data":{"sessionId":"00000000-0000-7000-8000-000000000003","files":[{"path":"$WORK/proj/AGENTS.md","sha256":"unknown"}],"skills":[{"name":"review","description":"Review code.","path":"$WORK/proj/.agents/skills/review/SKILL.md","sha256":"unknown"}]},"metadata":{"actor":"user","client":"none"},"recordedAt":"2026-01-01T00:00:02.000Z"}
+{"position":13,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","files":[{"path":"$WORK/proj/AGENTS.md","sha256":"unknown"}],"skills":[{"name":"review","description":"Review code.","path":"$WORK/proj/.agents/skills/review/SKILL.md","sha256":"unknown"}]},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:05.000Z"}
+{"position":14,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","files":"unknown","skills":"unknown"},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:05.000Z"}
+{"position":15,"type":"context-loaded.v1","tags":["session:00000000-0000-7000-8000-000000000004"],"data":{"sessionId":"00000000-0000-7000-8000-000000000004","files":[],"skills":[]},"metadata":{"actor":"system","client":"none"},"recordedAt":"2026-01-01T00:00:05.000Z"}

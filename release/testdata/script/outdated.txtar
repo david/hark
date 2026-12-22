@@ -1,0 +1,30 @@
+# hark needs a restart while its unit isn't loaded yet, or its process runs a
+# program that was replaced.
+release v1.0.0
+exec v1.0.0/install.sh --server
+cp v1.0.0/RELEASE systemd/hark.active
+cp v1.0.0/RELEASE systemd/hark.enabled
+cp v1.0.0/RELEASE systemd/hark-compactor.active
+cp v1.0.0/RELEASE systemd/hark-compactor.enabled
+exec v1.0.0/bin/hark --version
+cp stdout running
+
+cp yes systemd/hark.reload
+exec v1.0.0/install.sh --server
+stdout '^1\. systemctl --user daemon-reload$'
+stdout '^2\. systemctl --user restart hark$'
+rm systemd/hark.reload
+
+# A copy of sleep stands for hark.
+exec sh -c 'cp $(readlink -f tools/sleep) sleeper'
+exec sh -c 'echo $$ >systemd/hark.pid; exec ./sleeper 60' &service&
+exec sh -c 'until [ "$(readlink /proc/$(cat systemd/hark.pid)/exe)" = $WORK/sleeper ]; do sleep 0.01; done'
+exec v1.0.0/install.sh --server
+stdout '^nothing: '
+rm sleeper
+exec v1.0.0/install.sh --server
+stdout '^1\. systemctl --user restart hark$'
+kill service
+
+-- yes --
+yes

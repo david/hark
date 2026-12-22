@@ -1,0 +1,120 @@
+# Archiving puts a finished session and its tree away; unarchiving brings back
+# the named session only. Nothing is deleted.
+server start
+env P=00000000-0000-7000-8000-000000000001
+env C=00000000-0000-7000-8000-000000000005
+
+# P spawns C.
+exec hark session new --runtime scripted --script p.txt
+exec hark message send --session $P go
+await $P turn-ended
+
+# C is running, so archiving P is refused, naming C, and archives nothing.
+exec hark message send --session $C go
+await $C tool-call-requested
+! exec hark session archive $P
+stderr '^error: session '$C' is running; interrupt it first, or kill it$'
+exec hark session show $C
+stdout '"status":"running","archived":false'
+exec hark session show $P
+stdout '"status":"idle","archived":false'
+
+# Once C is idle, archiving P archives C too, P first, in one append.
+exec touch cgo
+await $C turn-ended
+env HARK_CLIENT=terminal
+exec hark session archive $P
+stdout '^\{"sessionId":"'$P'","status":"archived","archived":\["'$P'","'$C'"\]\}$'
+env HARK_CLIENT=
+exec hark events --all --type session-archived
+stdout -count=2 '"type":"session-archived.v1".*"metadata":\{"actor":"user","client":"terminal"\}'
+
+# Archived sessions are gone from the list; --all and --archived show them.
+exec hark session list
+! stdout $P
+! stdout $C
+exec hark session list --all
+stdout '"sessionId":"'$P'".*"status":"archived","archived":true'
+exec hark session list --archived --children
+stdout -count=2 '"archived":true'
+! stdout '"archived":false'
+exec hark session list --archived
+stdout -count=1 '"archived":true'
+! stdout $C
+! stdout '"archived":false'
+! exec hark session list --archived --all
+stderr '^error: --archived and --all can''t be used together$'
+
+# Show, read and events still work.
+exec hark session show $P
+stdout '"status":"archived","archived":true'
+exec hark message read --session $P --last
+stdout '"text":"spawned"'
+
+# Archiving again archives nothing.
+exec hark session archive $P
+stdout '"archived":\[\]'
+
+# An archived session refuses messages, and its old token can't act.
+! exec hark message send --session $P hello
+stderr '^error: session '$P' is archived$'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session new --runtime scripted --script idle.txt'
+stderr '^error: (session '$C' is archived|invalid HARK_SESSION_TOKEN)$'
+exec timeout 10 sh -c 'until ! HARK_SESSION_TOKEN=$(cat token) hark session list >/dev/null 2>&1; do sleep 0.01; done'
+! exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session list'
+stderr '^error: invalid HARK_SESSION_TOKEN$'
+
+# Unarchiving P brings back P only; it answers as before, with its history.
+exec hark session unarchive $P
+stdout '^\{"sessionId":"'$P'","status":"idle"\}$'
+exec hark session list
+stdout $P
+! stdout $C
+exec hark message send --session $P again
+await $P turn-ended 2
+exec hark message read --session $P --last
+stdout '"text":"user: again"'
+exec hark message read --session $P
+stdout '"text":"go".*"text":"spawned".*"text":"again"'
+exec hark events $P --type session-unarchived
+stdout -count=1 '"type":"session-unarchived.v1"'
+
+# Unarchiving a session that isn't archived changes nothing.
+exec hark session unarchive $P
+stdout '"status":"idle"'
+exec hark events $P --type session-unarchived
+stdout -count=1 '"type":"session-unarchived.v1"'
+
+# A killed session can be archived, which only hides it; it comes back killed.
+exec hark session kill $C
+exec hark session archive $C
+stdout '^\{"sessionId":"'$C'","status":"killed","archived":\[\]\}$'
+exec hark session unarchive $C
+stdout '^\{"sessionId":"'$C'","status":"killed"\}$'
+exec hark session list --children
+stdout '"sessionId":"'$C'".*"status":"killed","archived":false'
+exec hark session archive $C
+stdout '"archived":\["'$C'"\]'
+exec hark session list --children
+! stdout $C
+exec hark session list --all --children
+stdout '"sessionId":"'$C'".*"status":"killed","archived":true'
+
+# A session that doesn't exist.
+! exec hark session archive 00000000-0000-7000-8000-000000000099
+stderr 'session 00000000-0000-7000-8000-000000000099 not found$'
+
+-- p.txt --
+bash {"command":"sh \"$WORK/quiet.sh\" \"$WORK/c.txt\"","description":"Start a child session"}
+reply spawned
+---
+reply-input
+-- c.txt --
+bash {"command":"printf %s \"$HARK_SESSION_TOKEN\" > \"$WORK/token\"; while [ ! -e \"$WORK/cgo\" ]; do sleep 0.01; done","description":"Save the token and wait for the file cgo"}
+reply done
+-- idle.txt --
+reply ok
+-- quiet.sh --
+# Starts a child that its spawner doesn't hear from.
+id=$(hark session new --title Child --runtime scripted --script "$1" | grep -o '[0-9a-f-]\{36\}')
+hark session unsubscribe "$id"

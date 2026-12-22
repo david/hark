@@ -1,0 +1,90 @@
+# A client records a fact of its own about a session as a client:NAME event:
+# hark stores it as given, tagged to the session, with the caller as actor,
+# and hark events reads it back by its exact name.
+server start
+env S=00000000-0000-7000-8000-000000000001
+env T=00000000-0000-7000-8000-000000000002
+exec hark session new --runtime scripted --script s.txt
+exec hark session new --runtime scripted --script idle.txt
+env HARK_CLIENT=hark-recap
+exec hark events append --session $S --type client:note --payload '{ "a": 1 }'
+stdout '^\{"position":7\}$'
+env HARK_CLIENT=
+exec hark events $S --type client:note
+cmpenv stdout note.jsonl
+exec hark events --all --type client:note,session-created --since 3
+stdout -count=2 '^\{"position":'
+stdout '"type":"session-created.v1","tags":\["session:'$T'"\]'
+stdout '"type":"client:note"'
+
+# A name nobody recorded is no typo, since the server never knows them all;
+# a name that can't be a client type is refused.
+exec hark events $S --type client:other
+! stdout .
+! exec hark events $S --type client:Note
+stderr '^error: invalid client event type "client:Note"'
+
+# Refusals record nothing.
+! exec hark events append --session $S --type note --payload '{}'
+stderr '^error: invalid client event type "note": want client:NAME, NAME 1-63 characters of kebab-case'
+! exec hark events append --session $S --type session-created.v1 --payload '{}'
+stderr '^error: invalid client event type "session-created.v1"'
+! exec hark events append --session $S --type client:note.v1 --payload '{}'
+stderr '^error: invalid client event type "client:note.v1"'
+! exec hark events append --session $S --type client:note --payload '[1]'
+stderr '^error: a payload must be a JSON object$'
+! exec hark events append --session $S --type client:note --payload 'nope'
+stderr '^error: a payload must be JSON: UTF-8, with no duplicate names$'
+! exec hark events append --session $S --type client:note --payload '{"a":1,"a":2}'
+stderr '^error: a payload must be JSON'
+! exec sh big.sh $S 65529
+stderr '^error: a payload is at most 65536 bytes without whitespace, got 65537$'
+! exec hark events append --session 00000000-0000-7000-8000-000000000009 --type client:note --payload '{}'
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+! exec hark events append --session $S --type client:note
+stderr '^error: --session, --type and --payload are required$'
+exec hark events --all --type client:note
+stdout -count=1 '^\{"position":'
+
+# 64 KiB fits.
+exec sh big.sh $S 65528
+stdout '^\{"position":8\}$'
+
+# A session appends with its own token, so it is the actor. It can't
+# subscribe to a client event, and client events never reach its agent.
+exec hark message send --session $S go
+await $S turn-ended
+exec cat mine.json
+stdout '^\{"position":[0-9]+\}$'
+exec hark events $S --type client:mine
+stdout '"payload":\{"by":"agent"\}\},"metadata":\{"actor":"session:'$S'","client":"none"\}'
+exec cat subscribe.err
+stdout '^error: invalid event "client:note": want a comma-separated list of turn-ended, '
+exec hark events $S --type subscribed
+! stdout .
+exec hark events append --session $S --type client:note --payload '{"hidden":true}'
+exec hark message send --session $S again
+await $S turn-ended 2
+exec hark message read --session $S --last
+stdout '"text":"user: again"'
+! stdout hidden
+
+# A killed or archived session still takes them.
+exec hark session kill $T
+exec hark events append --session $T --type client:note --payload '{}'
+exec hark session archive $T
+exec hark events append --session $T --type client:note --payload '{}'
+exec hark events $T --type client:note
+stdout -count=2 '^\{"position":'
+
+-- note.jsonl --
+{"position":7,"type":"client:note","tags":["session:$S"],"data":{"sessionId":"$S","payload":{"a":1}},"metadata":{"actor":"user","client":"hark-recap"},"recordedAt":"2026-01-01T00:00:02.000Z"}
+-- big.sh --
+hark events append --session "$1" --type client:note --payload "{\"a\":\"$(head -c "$2" /dev/zero | tr '\0' x)\"}"
+-- s.txt --
+bash {"command":"hark events append --session $HARK_SESSION_ID --type client:mine --payload '{\"by\":\"agent\"}' > mine.json; hark session subscribe 00000000-0000-7000-8000-000000000002 client:note 2> subscribe.err","description":"Append an event and subscribe to one"}
+reply done
+---
+reply-input
+-- idle.txt --
+reply idle

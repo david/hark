@@ -1,0 +1,32 @@
+# The commands in the note a compacted session gets work as written, with WORD
+# replaced, and print only the matching lines.
+claude-script reply echo compact_manual reply_resumed
+exec touch compact-go
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Name a bird.'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+stdin two-lines
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --stdin
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+
+env HARK_SESSION_ID=00000000-0000-7000-8000-000000000001
+exec sh -c 'jq -r "select(.type == \"user\") | .message.content[0].text" $FAKE_CLAUDE_DIR/log/3/stdin.jsonl | grep "^hark " > note'
+exec grep -c WORD note
+stdout '^2$'
+exec sh -c 'sed -n 1p note | sed s/WORD/pelican/ > messages && sed -n 2p note | sed "s/WORD/^hi|echo/" > commands'
+exec bash messages
+stdout '^assistant: PELICAN\n$'
+exec sh -c 'sed s/pelican/second/ messages > messages2'
+exec bash messages2
+stdout '^user: the second line\n$'
+exec bash commands
+stdout '^echo hi\nhi\n$'
+
+-- two-lines --
+the first line
+the second line

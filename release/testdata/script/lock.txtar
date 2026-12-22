@@ -1,0 +1,8 @@
+# Two installs at once could each keep the other's half as the user's.
+release v1.0.0
+snapshot home before.txt
+! exec flock home v1.0.0/install.sh --server
+stderr '^error: another install\.sh is running for this user'
+snapshot home after.txt
+cmp before.txt after.txt
+exec v1.0.0/install.sh --server

@@ -1,0 +1,61 @@
+# A compaction that waits for its turn to end outlives an interrupt and a
+# restart, and starts once the turn has ended either way.
+claude-script reply wait_go compact_manual reply_resumed wait_go compact_manual reply_resumed wait_go wait_go
+exec touch compact-go
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for it.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-requested,turn-ended,compaction-started,session-compacted,compaction-failed
+cp stdout events.jsonl
+exec jq -r '.type + " " + (.data.reason // "")' events.jsonl
+cmp stdout interrupted
+exec jq -se '.[3].data.coversTo == .[2].position' events.jsonl
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait again.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested 2
+exec hark session compact 00000000-0000-7000-8000-000000000001
+server restart
+await 00000000-0000-7000-8000-000000000001 session-compacted 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-requested,turn-ended,compaction-started,session-compacted,compaction-failed
+cp stdout events.jsonl
+exec sh -c 'tail -4 events.jsonl | jq -r ".type + \" \" + (.data.reason // \"\")"'
+cmp stdout restarted
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'And now?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=2 '"start":"compaction"'
+
+# A killed session can't be compacted any more: the log says so, and nothing is
+# forked.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait once more.'
+await 00000000-0000-7000-8000-000000000001 tool-call-requested 3
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec sh -c 'ls $FAKE_CLAUDE_DIR/log | wc -l > forks'
+exec hark session kill 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 compaction-failed
+await 00000000-0000-7000-8000-000000000001 turn-ended 6
+exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-failed
+stdout '"error":"the session was killed before the compaction started"'
+exec sh -c 'ls $FAKE_CLAUDE_DIR/log | wc -l'
+cmp stdout forks
+
+-- interrupted --
+turn-ended.v1 completed
+compaction-requested.v1 
+turn-ended.v1 interrupted
+compaction-started.v1 
+session-compacted.v1 
+-- restarted --
+compaction-requested.v1 
+turn-ended.v1 error
+compaction-started.v1 
+session-compacted.v1 

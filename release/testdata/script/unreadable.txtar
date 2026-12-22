@@ -1,0 +1,14 @@
+# A unit that can't be read may have changes of the user's.
+[root] skip 'root can read every file'
+release v1.0.0
+mkdir home/.config/systemd/user
+cp edited home/.config/systemd/user/hark.service
+exec chmod 000 home/.config/systemd/user/hark.service
+snapshot home before.txt
+! exec v1.0.0/install.sh --server
+stderr '^error: can''t read ~/\.config/systemd/user/hark\.service, .*Nothing was changed\.$'
+snapshot home after.txt
+cmp before.txt after.txt
+
+-- edited --
+mine

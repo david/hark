@@ -1,0 +1,167 @@
+# hark server run takes its settings from hark.toml's [server] table: the
+# socket, the database, the listen address, the default model and effort, and
+# directories added at the end of PATH. The token comes from the systemd
+# credential. HARK_SERVER would override the socket, so it is unset at first.
+env CREDENTIALS_DIRECTORY=$WORK/creds
+env HARK_SERVER=
+env FULL_PATH=$PATH
+env PATH=/usr/bin:/bin
+exec sh make-config.sh sonnet 127.0.0.1:0
+exec sh -c 'exec "$HARK_BIN/hark" server run 2> log' &serve&
+ready $WORK/file.sock
+exists $WORK/file.db
+exec sh tcp-url.sh log
+env PATH=$FULL_PATH
+env HARK_SERVER=$WORK/file.sock
+exec hark session new
+exec hark session list
+stdout '"model":"sonnet","effort":"high"'
+
+# The listen address requires the credential's token.
+exec sh over-tcp.sh
+stderr '^error: this server needs HARK_SERVER_TOKEN$'
+env HARK_SERVER_TOKEN=wrong
+exec sh over-tcp.sh
+stderr '^error: invalid HARK_SERVER_TOKEN$'
+env HARK_SERVER_TOKEN=cred-secret
+exec sh over-tcp.sh
+stdout '"model":"sonnet"'
+env HARK_SERVER_TOKEN=
+
+# The sessions' bash gets the extra PATH directory last, and neither the token
+# nor the credentials directory.
+exec sh run-turn.sh --runtime scripted --script agent.txt
+exec hark events --all --type assistant-text-appended,assistant-message-completed
+stdout '"text":"path=[^"]*:/usr/bin:/bin:'$HARK_BIN' token=unset creds=unset\\n"'
+
+# So does claude, which is found only in the extra directory.
+claude-script reply
+exec sh run-turn.sh
+exec cat $FAKE_CLAUDE_DIR/log/1/env
+stdout '^PATH=/usr/bin:/bin:'$HARK_BIN'$'
+! stdout 'CREDENTIALS_DIRECTORY|HARK_SERVER_TOKEN|cred-secret'
+kill -INT serve
+wait serve
+! grep cred-secret log
+
+# A changed file applies after a restart.
+env HARK_SERVER=
+exec sh make-config.sh haiku ''
+exec hark server run &again&
+ready $WORK/file.sock
+env HARK_SERVER=$WORK/file.sock
+exec hark session new
+exec hark session list
+stdout '"model":"haiku","effort":"high"'
+kill -INT again
+wait again
+! stderr 'listen='
+
+# A flag wins over the file, an empty --listen included, and so does
+# HARK_SERVER for the socket.
+exec sh make-config.sh sonnet 127.0.0.1:0
+env HARK_SERVER=$WORK/env.sock
+exec hark server run --db $WORK/flag.db --model opus --effort low --listen= &flags&
+ready $WORK/env.sock
+exists $WORK/flag.db
+! exists $WORK/file.sock
+exec hark session new
+exec hark session list
+stdout '"model":"opus","effort":"low"'
+kill -INT flags
+wait flags
+! stderr 'listen='
+exec hark server run --socket $WORK/flag.sock --db $WORK/flag.db --listen= &socket&
+ready $WORK/flag.sock
+! exists $WORK/env.sock
+kill -INT socket
+wait socket
+
+# The example unit's credential is a lone newline on a machine with no token. With no
+# listen, the server starts on its socket only.
+cp blank creds/hark-server-token
+exec sh make-config.sh sonnet ''
+exec hark server run &quiet&
+ready $WORK/env.sock
+kill -INT quiet
+wait quiet
+! stderr 'listen='
+
+# With listen, it refuses to start, says what to do, and leaves no socket. An
+# absent credential is the same.
+exec sh make-config.sh sonnet 127.0.0.1:0
+! exec hark server run
+stderr '^error: listening on 127.0.0.1:0 needs a server token, and there is none'
+stderr 'with systemd 258 or later'
+stderr 'systemd-creds encrypt --user --name=hark-server-token - ~/.config/hark/server-token.cred$'
+stderr 'set HARK_SERVER_TOKEN$'
+stderr 'remove listen from hark.toml'
+! exists $WORK/env.sock
+rm creds/hark-server-token
+! exec hark server run
+stderr '^error: listening on 127.0.0.1:0 needs a server token'
+env CREDENTIALS_DIRECTORY=
+! exec hark server run
+stderr '^error: listening on 127.0.0.1:0 needs a server token'
+
+# HARK_SERVER_TOKEN and --listen, as an older unit has them, still work.
+env HARK_SERVER_TOKEN=old-secret
+rm .config/hark/hark.toml
+exec hark server run --listen 127.0.0.1:0 --db $WORK/flag.db &old&
+ready $WORK/env.sock
+kill -INT old
+wait old
+stderr 'listen=127\.0\.0\.1:[0-9]+ '
+
+# An unknown key stops the server; another program's table doesn't.
+mkdir bad
+cp unknown.toml bad/hark.toml
+! exec hark server run --config bad/hark.toml
+stderr '^error: bad/hark.toml: unknown keys server.modle$'
+
+-- creds/hark-server-token --
+cred-secret
+-- blank --
+
+-- unknown.toml --
+[compactor]
+idle = "40m"
+[server]
+modle = "opus"
+-- make-config.sh --
+mkdir -p "$XDG_CONFIG_HOME/hark"
+cat > "$XDG_CONFIG_HOME/hark/hark.toml" <<END
+[server]
+model = "$1"
+effort = "high"
+listen = "$2"
+socket = "$WORK/file.sock"
+db = "$WORK/file.db"
+extra-path = ["$HARK_BIN"]
+
+[titler]
+later = true
+END
+-- over-tcp.sh --
+HARK_SERVER=$(cat tcp-url) hark session list || true
+-- tcp-url.sh --
+for i in $(seq 300); do
+  url=$(sed -n 's/.*msg=serving .*listen=\([0-9.:]*\) .*/http:\/\/\1/p' "$1")
+  if [ -n "$url" ]; then
+    echo "$url" > tcp-url
+    exit 0
+  fi
+  sleep 0.1
+done
+exit 1
+-- run-turn.sh --
+id=$(hark session new "$@" | sed 's/.*"sessionId":"\([^"]*\)".*/\1/')
+hark message send --session "$id" go > /dev/null
+for i in $(seq 300); do
+  hark events "$id" --type turn-ended | grep -q turn-ended && exit 0
+  sleep 0.1
+done
+exit 1
+-- agent.txt --
+bash {"command":"echo \"path=$PATH token=${HARK_SERVER_TOKEN-unset} creds=${CREDENTIALS_DIRECTORY-unset}\"","description":"Print the environment"}
+reply-stdout

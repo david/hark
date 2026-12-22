@@ -1,0 +1,20 @@
+# Without claude, a turn on the default runtime ends with an error that says
+# where hark looked and how to set the path. Scripted sessions still work.
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["claude not found at /nonexistent/claude \(set \[claude\] path in hark.toml\)"\]'
+
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000005 hi
+await 00000000-0000-7000-8000-000000000005 turn-ended
+exec hark message read --session 00000000-0000-7000-8000-000000000005 --last
+stdout '"text":"fine"'
+
+-- hark.toml --
+[claude]
+path = "/nonexistent/claude"
+-- turns.txt --
+reply fine

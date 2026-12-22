@@ -1,0 +1,67 @@
+# A new session records the instruction files and skills it loaded, with
+# their sha256, in a context-loaded event written with session-created.
+mkdir empty
+server start
+exec hark session new --runtime scripted --script agent.txt --cwd proj
+exec hark events 00000000-0000-7000-8000-000000000001
+stdout -count=1 '"type":"context-loaded.v1"'
+stdout '^\{"position":2,"type":"context-loaded.v1","tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","files":\[\{"path":"'$WORK'/proj/AGENTS.md","sha256":"ac0c0edb28ff9bc50bb6c6c16cee38e90563afdea37cf364bb3875134ecd9020"\}\],"skills":\[\{"name":"review","description":"Review code.","path":"'$WORK'/proj/.agents/skills/review/SKILL.md","sha256":"b608954f6d59c900f6e198d3e7a97fe76d48644e6c527ef9347504ff63025cee"\}\]\},"metadata":\{"actor":"user","client":"none"\},"recordedAt":"2026-01-01T00:00:00.000Z"\}$'
+stdout '^\{"position":1,"type":"session-created.v1",.*"recordedAt":"2026-01-01T00:00:00.000Z"\}$'
+
+# A session that found nothing to load still records it, with empty lists.
+exec hark session new --runtime scripted --script agent.txt --cwd empty
+exec hark events 00000000-0000-7000-8000-000000000002 --type context-loaded
+stdout '"data":\{"sessionId":"00000000-0000-7000-8000-000000000002","files":\[\],"skills":\[\]\}'
+
+# A database from before context-loaded migrates in place: each stored
+# skills-cataloged.v1 becomes context-loaded.v1 with the same skills, whose
+# hashes and instruction files were never recorded. The old database is made
+# by turning the context-loaded events of a current one back into the old
+# shape, written only when there were skills, and forgetting their migration
+# and any after it. The instruction files are read back from the prompt, and
+# the session that had no skills gets a new event (context_loaded_past).
+server stop
+sql 'delete from event_tags where position in (select position from events where type = ''context-loaded.v1'' and json_array_length(cast(data as text), ''$.skills'') = 0); delete from events where type = ''context-loaded.v1'' and json_array_length(cast(data as text), ''$.skills'') = 0'
+sql 'update events set type = ''skills-cataloged.v1'', data = cast(json_object(''sessionId'', json_extract(cast(data as text), ''$.sessionId''), ''skills'', json((select json_group_array(json_object(''name'', json_extract(s.value, ''$.name''), ''path'', json_extract(s.value, ''$.path''))) from json_each(cast(events.data as text), ''$.skills'') as s))) as blob) where type = ''context-loaded.v1''; delete from goose_db_version where version_id >= 5'
+sqlq 'select position, type, data from events where type = ''skills-cataloged.v1'''
+cmpenv stdout old.want
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+sqlq 'select max(position) from events'
+stdout '^6$'
+
+server start
+server stop
+sqlq 'select count(*) from events where type = ''skills-cataloged.v1'''
+stdout '^0$'
+sqlq 'select position, type, data from events where type = ''context-loaded.v1'''
+cmpenv stdout migrated.want
+sqlq 'select typeof(data) from events where type = ''context-loaded.v1'''
+stdout '^blob$'
+sqlq 'select position, tag from event_tags where position <= 6 order by position, tag'
+cmp stdout tags.before
+
+# The migrated session still finds its skill with hark skill add.
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 go
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
+stdout '"exitCode":0,"stdout":"File '$WORK'/proj/.agents/skills/review/SKILL.md:'
+
+-- agent.txt --
+bash {"command":"hark skill add review","description":"Load the review skill"}
+reply done
+-- proj/AGENTS.md --
+Project rules.
+-- proj/.agents/skills/review/SKILL.md --
+---
+name: review
+description: Review code.
+---
+
+# Review
+-- old.want --
+2 skills-cataloged.v1 {"sessionId":"00000000-0000-7000-8000-000000000001","skills":[{"name":"review","path":"$WORK/proj/.agents/skills/review/SKILL.md"}]}
+-- migrated.want --
+2 context-loaded.v1 {"sessionId":"00000000-0000-7000-8000-000000000001","files":[{"path":"$WORK/proj/AGENTS.md","sha256":"unknown"}],"skills":[{"name":"review","description":"Review code.","path":"$WORK/proj/.agents/skills/review/SKILL.md","sha256":"unknown"}]}
+7 context-loaded.v1 {"sessionId":"00000000-0000-7000-8000-000000000002","files":[],"skills":[]}

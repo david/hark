@@ -1,0 +1,29 @@
+# When Claude's transcript for a session is gone, hark starts a new Claude
+# session whose first message is hark's history as one checkpoint, including
+# a reply that was cut off, and records the new binding. Its cost counts from
+# the new Claude session's total.
+claude-script echo hang reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi` with the bash tool, then reply done.'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Say a bird.'
+await 00000000-0000-7000-8000-000000000001 assistant-text-appended 2
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'What is the marker word?'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound,turn-ended
+stdout -count=2 '"type":"runtime-session-bound.v1"'
+stdout '"runtimeSessionId":"[0-9a-f-]+","start":"checkpoint"'
+stdout '"reason":"completed".*"runtimeCostUsd":0.0209866,"costUsd":0.0209866,'
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '^--session-id$'
+! stdout '^--resume$'
+exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout '"type":"user","uuid":"[^"]+","session_id":"","message":\{"role":"user","content":\[\{"type":"text","text":"<conversation-checkpoint>\\nThis is your earlier conversation in this hark session.'
+stdout '\\n\[message from user\] Run `echo hi` with the bash tool, then reply done.\\n\[bash\] \$ echo hi\\n\[exit 0\] stdout: hi\\n / stderr: \\n\[assistant\] done\\n\[message from user\] Say a bird.\\n\[assistant, cut off\] PELI\\n</conversation-checkpoint>"\},\{"type":"text","text":"What is the marker word\?"\}\]'

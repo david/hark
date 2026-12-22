@@ -1,0 +1,50 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+exec hark-schedule list
+stdout '^\[\]$'
+exec hark-schedule add a --at '2099-01-01 09:00' --model haiku --effort low --cwd /tmp one
+exec hark-schedule add b --at '2099-02-01 09:00' two
+exec hark-schedule list
+stdout '"name":"a","state":"pending","at":"2099-01-01 09:00","cwd":"/tmp","model":"haiku","effort":"low"'
+stdout '"name":"b"'
+! stdout 'one'
+
+# other units are never touched
+mkdir config/systemd/user
+cp other.timer config/systemd/user/other.timer
+cp other.timer config/systemd/user/hark-cost-check.timer
+exec hark-schedule cancel a
+exists config/systemd/user/other.timer
+exists config/systemd/user/hark-cost-check.timer
+! exists config/systemd/user/hark-schedule-a.service
+exists config/systemd/user/hark-schedule-b.service
+exec hark-schedule list
+! stdout '"name":"a"'
+stdout '"name":"b"'
+! exec hark-schedule cancel other
+stderr 'error: no schedule "other"'
+! exec hark-schedule cancel ../other
+stderr 'invalid name'
+! exec hark-schedule cancel hark-cost-check
+stderr 'no schedule'
+exists config/systemd/user/hark-cost-check.timer
+-- other.timer --
+[Timer]
+OnCalendar=daily
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+-- bin/systemd-analyze --
+#!/bin/sh
+for a; do spec=$a; done
+case "$spec" in
+  2099-*) echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC" ;;
+  2020-*) echo "    Next elapse: never" ;;
+  *) echo "Failed to parse calendar specification" >&2; exit 1 ;;
+esac
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+if [ "$1 $2" = "session new" ]; then echo "{\"sessionId\":\"S1\"}"; else cat > "$WORK/sent.txt"; fi
+

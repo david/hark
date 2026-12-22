@@ -1,0 +1,39 @@
+exec git init -q -b main repo
+cd repo
+exec git config user.email t@t
+exec git config user.name t
+exec git commit -q --allow-empty -m init
+mkdir ../worktrees
+env HARK_SESSION_ID=S
+exec hark-worktree new b
+cd ../worktrees/b
+exec hark-worktree check
+exec hark-worktree check b
+
+env HARK_SESSION_ID=child
+! exec hark-worktree check
+stderr '^error: branch b is owned by session S, not by child$'
+env HARK_SESSION_ID=parent
+! exec hark-worktree check
+stderr 'owned by session S'
+env HARK_SESSION_ID=grandchild
+! exec hark-worktree check
+stderr 'owned by session S'
+env HARK_SESSION_ID=sibling
+! exec hark-worktree check
+stderr 'owned by session S'
+env HARK_SESSION_ID=stranger
+! exec hark-worktree check
+stderr 'owned by session S'
+
+exec git config user.email t@t
+exec git config user.name t
+env HARK_SESSION_ID=S
+exec git commit -q --allow-empty -m tip
+env HARK_SESSION_ID=child
+exec hark-worktree new k-part --from b
+exec git config branch.k-part.harkSession
+stdout '^child$'
+exec git merge-base --is-ancestor b k-part
+exec git merge-base --is-ancestor k-part b
+exec hark-worktree check k-part

@@ -1,0 +1,23 @@
+# When claude refuses to resume a session at startup, hark starts a new
+# Claude session from its history once, and the turn completes.
+claude-script reply reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 again
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound,turn-ended
+stdout -count=2 '"reason":"completed"'
+stdout '"start":"checkpoint"'
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '^--resume$'
+exec cat $FAKE_CLAUDE_DIR/log/3/argv
+stdout '^--session-id$'
+exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
+stdout '"text":"<conversation-checkpoint>'
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_REFUSE_RESUME = "1" }

@@ -1,0 +1,28 @@
+# Before any reply there is nothing to show with --last.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+stdout '^\[\]$'
+! exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stderr '^error: session 00000000-0000-7000-8000-000000000001 has no reply yet$'
+
+# A session's messages, oldest first: those it received, and its replies.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message read --session 00000000-0000-7000-8000-000000000001
+cmp stdout all.json
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+cmp stdout last.json
+
+! exec hark message read --session 00000000-0000-7000-8000-000000000009
+stderr '^error: session 00000000-0000-7000-8000-000000000009 not found$'
+! exec hark message read
+stderr '^error: --session is required$'
+
+-- turns.txt --
+reply first
+reply second
+-- all.json --
+[{"messageId":"00000000-0000-7000-8000-000000000002","role":"user","from":"user","text":"hi","recordedAt":"2026-01-01T00:00:01.000Z"},{"messageId":"00000000-0000-7000-8000-000000000004","role":"assistant","text":"first","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:03.000Z"},{"messageId":"00000000-0000-7000-8000-000000000005","role":"assistant","text":"second","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:05.000Z"}]
+-- last.json --
+{"messageId":"00000000-0000-7000-8000-000000000005","role":"assistant","text":"second","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:05.000Z"}

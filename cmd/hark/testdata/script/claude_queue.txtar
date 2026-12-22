@@ -1,0 +1,18 @@
+# Messages to a session whose claude is running a long bash call wait, then
+# start one turn together, sent to claude as one message.
+claude-script wait_go reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 tool-call-requested
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running"'
+stdout '"text":"two".*"text":"three"'
+exec touch go
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-started
+stdout -count=2 '"type":"turn-started.v1"'
+exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
+stdout '"type":"user","uuid":"[^"]+","session_id":"","message":\{"role":"user","content":\[\{"type":"text","text":"two"\},\{"type":"text","text":"three"\}\]\}'

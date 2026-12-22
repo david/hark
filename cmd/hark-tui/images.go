@@ -1,0 +1,436 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"image"
+	"image/color"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
+	"os/exec"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/textarea"
+	tea "charm.land/bubbletea/v2"
+
+	"hark/client"
+)
+
+const (
+	thumbRows = 4
+	thumbCols = 10
+	// One empty row parts the text from its pictures.
+	thumbGap = 1
+	// The empty row, then the pictures.
+	thumbBand   = thumbGap + thumbRows
+	thumbPixels = 240
+)
+
+var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+var tagPattern = regexp.MustCompile(`\[image (\d+)\]`)
+
+func tag(n int) string { return fmt.Sprintf("[image %d]", n) }
+
+// The server names an image by the sha256 of its bytes, so a picture pasted here is already cached under the name
+// its message will give it.
+func imageID(data []byte) string {
+	sum := sha256.Sum256(data)
+	return fmt.Sprintf("%x", sum)
+}
+
+// imagePaster reads the clipboard's image with wl-paste, or xclip under X. It returns nil bytes when the clipboard
+// holds no image, and is nil itself when neither tool is there.
+func imagePaster(getenv func(string) string, lookPath func(string) (string, error)) func() ([]byte, error) {
+	var list []string
+	var get func(string) []string
+	switch {
+	case getenv("WAYLAND_DISPLAY") != "":
+		path, err := lookPath("wl-paste")
+		if err != nil {
+			return nil
+		}
+		list = []string{path, "--list-types"}
+		get = func(t string) []string { return []string{path, "--no-newline", "--type", t} }
+	case getenv("DISPLAY") != "":
+		path, err := lookPath("xclip")
+		if err != nil {
+			return nil
+		}
+		list = []string{path, "-selection", "clipboard", "-t", "TARGETS", "-o"}
+		get = func(t string) []string { return []string{path, "-selection", "clipboard", "-t", t, "-o"} }
+	default:
+		return nil
+	}
+	return func() ([]byte, error) {
+		offered, err := output(list)
+		if err != nil {
+			return nil, err
+		}
+		types := strings.Fields(string(offered))
+		for _, t := range imageTypes {
+			if slices.Contains(types, t) {
+				return output(get(t))
+			}
+		}
+		return nil, nil
+	}
+}
+
+func output(argv []string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, argv[0], argv[1:]...).Output()
+}
+
+// A draft's images are numbered in the order they're pasted, and a number is never given twice in one draft, so a
+// tag never names a different picture than it did.
+type draftImage struct {
+	number int
+	id     string
+	data   []byte
+}
+
+type clipboardMsg struct {
+	key   tea.KeyPressMsg
+	data  []byte
+	thumb image.Image
+	err   error
+}
+
+// A clipboard with no image, or none that can be read, pastes its text as the textarea always did.
+func (m *model) paste(key tea.KeyPressMsg) tea.Cmd {
+	paster := m.paster
+	return func() tea.Msg {
+		data, err := paster()
+		if err != nil || len(data) == 0 {
+			return clipboardMsg{key: key}
+		}
+		if data, err = client.PrepareImage(data); err != nil {
+			return clipboardMsg{key: key, err: err}
+		}
+		return clipboardMsg{key: key, data: data, thumb: thumbnail(data)}
+	}
+}
+
+func (m *model) pasted(msg clipboardMsg) tea.Cmd {
+	if msg.err != nil {
+		return m.say("the image wasn't pasted: " + msg.err.Error())
+	}
+	if len(msg.data) == 0 {
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg.key)
+		return cmd
+	}
+	d := draftImage{number: m.allocate(), id: imageID(msg.data), data: msg.data}
+	m.draft = append(m.draft, d)
+	m.thumbs[d.id] = &thumb{img: msg.thumb, done: true}
+	m.input.InsertString(tag(d.number))
+	return nil
+}
+
+// allocate gives the next image number. Tags are numbered per session, as the server requires, so a draft continues
+// from the highest number the session's messages took, and one never takes a number twice, even once deleted.
+func (m *model) allocate() int {
+	n := max(m.nextImage, m.recordedImages()+1)
+	for _, p := range m.pending {
+		for _, image := range p.images {
+			n = max(n, image.Number+1)
+		}
+	}
+	m.nextImage = n + 1
+	return n
+}
+
+// recordedImages is the highest image number of the session's recorded messages.
+func (m *model) recordedImages() int {
+	highest := 0
+	for _, it := range slices.Concat(m.conv.Items(), m.conv.Queued()) {
+		for _, image := range it.Images {
+			highest = max(highest, image.Number)
+		}
+	}
+	return highest
+}
+
+// numbersTaken tells the server's refusal of image numbers the session already used.
+func numbersTaken(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "already used in this session")
+}
+
+// renumber gives a message about to be sent again new image numbers if the session took any of its own meanwhile, and
+// rewrites its tags to match. It says what changed, or nothing.
+func (m *model) renumber(p *pendingSend) string {
+	taken := false
+	for _, image := range p.images {
+		taken = taken || image.Number <= m.recordedImages()
+	}
+	if !taken {
+		return ""
+	}
+	numbers := map[int]int{}
+	var changes []string
+	for i, image := range p.images {
+		n := m.allocate()
+		numbers[image.Number] = n
+		changes = append(changes, tag(image.Number)+" is now "+tag(n))
+		p.images[i].Number = n
+	}
+	p.text = tagPattern.ReplaceAllStringFunc(p.text, func(t string) string {
+		old, _ := strconv.Atoi(tagPattern.FindStringSubmatch(t)[1])
+		if n, ok := numbers[old]; ok {
+			return tag(n)
+		}
+		return t
+	})
+	return "the session had used its image numbers: " + strings.Join(changes, ", ")
+}
+
+// deleteTag keeps a draft image's tag whole when a key deletes text, and reports whether it did the deleting. Deleting
+// a character or a word next to a tag, or from inside it, deletes the tag and nothing else: Backspace and the
+// backward word deletes take the tag the cursor is after or in, Delete and the forward ones the one it's before or in.
+// A word deletion that reaches into a tag from further away takes the whole tag with it. With text selected it leaves
+// the key alone; the textarea deletes the selection, and prune drops the images whose tags went with it.
+func (m *model) deleteTag(k tea.KeyPressMsg) bool {
+	keys := m.input.KeyMap
+	var backward, word bool
+	switch {
+	case key.Matches(k, keys.DeleteCharacterBackward):
+		backward = true
+	case key.Matches(k, keys.DeleteWordBackward):
+		backward, word = true, true
+	case key.Matches(k, keys.DeleteCharacterForward):
+	case key.Matches(k, keys.DeleteWordForward):
+		word = true
+	default:
+		return false
+	}
+	if m.input.HasSelection() {
+		return false
+	}
+	lines := strings.Split(m.input.Value(), "\n")
+	row, col := m.input.Line(), m.input.Column()
+	if row >= len(lines) {
+		return false
+	}
+	tags := m.tagSpans(lines[row])
+	for _, t := range tags {
+		if backward && t.start < col && col <= t.end || !backward && t.start <= col && col < t.end {
+			m.deleteRunes(t.start, t.end)
+			return true
+		}
+	}
+	if !word {
+		return false
+	}
+	// What the textarea would delete, widened to every tag it would cut into. A copy of the input would share its
+	// text, so the deletion is tried on a textarea of its own holding the line.
+	trial := textarea.New()
+	trial.CharLimit, trial.MaxHeight, trial.KeyMap = 0, 0, m.input.KeyMap
+	trial.SetValue(lines[row])
+	trial.SetCursorColumn(col)
+	trial.Focus()
+	trial, _ = trial.Update(k)
+	gone := utf8.RuneCountInString(lines[row]) - utf8.RuneCountInString(trial.Value())
+	from, to := col, col+gone
+	if backward {
+		from, to = col-gone, col
+	}
+	widened := false
+	for _, t := range tags {
+		if t.start < to && from < t.end && (t.start < from || to < t.end) {
+			from, to, widened = min(from, t.start), max(to, t.end), true
+		}
+	}
+	if !widened {
+		return false
+	}
+	m.deleteRunes(from, to)
+	return true
+}
+
+type span struct{ start, end int }
+
+// tagSpans are where the draft's tags are in line, in runes.
+func (m *model) tagSpans(line string) []span {
+	var spans []span
+	for _, loc := range tagPattern.FindAllStringSubmatchIndex(line, -1) {
+		n, _ := strconv.Atoi(line[loc[2]:loc[3]])
+		if !slices.ContainsFunc(m.draft, func(d draftImage) bool { return d.number == n }) {
+			continue
+		}
+		start := utf8.RuneCountInString(line[:loc[0]])
+		spans = append(spans, span{start, start + utf8.RuneCountInString(line[loc[0]:loc[1]])})
+	}
+	return spans
+}
+
+// deleteRunes deletes the cursor's line's runes from to to, through the textarea, which leaves the cursor at from.
+func (m *model) deleteRunes(from, to int) {
+	m.input.SetCursorColumn(to)
+	for range to - from {
+		m.input, _ = m.input.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+}
+
+// An image whose tag is gone from the text, however it went, is dropped and never sent.
+func (m *model) prune() {
+	if len(m.draft) == 0 {
+		return
+	}
+	value := m.input.Value()
+	m.draft = slices.DeleteFunc(m.draft, func(d draftImage) bool { return !strings.Contains(value, tag(d.number)) })
+}
+
+// uploads are the draft's images, or why the server would refuse them.
+func (m *model) uploads() ([]client.Image, string) {
+	var images []client.Image
+	total := 0
+	for _, d := range m.draft {
+		if len(d.data) > client.MaxImageBytes {
+			return nil, fmt.Sprintf("not sent: %s is %.1f MB; an image may be at most 3.75 MB", tag(d.number), megabytes(len(d.data)))
+		}
+		images = append(images, client.Image{Number: d.number, Data: d.data})
+		total += len(d.data)
+	}
+	if total > client.MaxMessageImageBytes {
+		return nil, fmt.Sprintf("not sent: the images are %.1f MB; a message may carry at most 5 MB", megabytes(total))
+	}
+	return images, ""
+}
+
+func megabytes(n int) float64 { return float64(n) / (1 << 20) }
+
+// The rows the draft's thumbnails take in the input's box; a short terminal keeps them for the conversation.
+func (m *model) draftBand() int {
+	if len(m.draft) == 0 || m.height < 16 {
+		return 0
+	}
+	return thumbBand
+}
+
+// thumb is a picture's thumbnail, once fetched; img stays nil for a picture that can't be decoded, which shows only
+// its tag.
+type thumb struct {
+	img          image.Image
+	done, failed bool
+}
+
+type thumbMsg struct {
+	id  string
+	img image.Image
+	err error
+}
+
+// placement is where a thumbnail of the conversation goes: its row in the content and its column.
+type placement struct {
+	line, x, number int
+	id              string
+}
+
+// fetch asks for the thumbnails of the conversation that show, or nearly, and aren't cached.
+func (m *model) fetch() tea.Cmd {
+	var cmds []tea.Cmd
+	top, bottom := m.view.YOffset()-thumbBand, m.view.YOffset()+m.view.Height()+thumbBand
+	for _, p := range m.placed {
+		if p.line < top || p.line > bottom || m.thumbs[p.id] != nil {
+			continue
+		}
+		m.thumbs[p.id] = &thumb{}
+		id := p.id
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
+			defer cancel()
+			data, err := m.api.Image(ctx, id)
+			if err != nil {
+				return thumbMsg{id: id, err: err}
+			}
+			return thumbMsg{id: id, img: thumbnail(data)}
+		})
+	}
+	return tea.Batch(cmds...)
+}
+
+func (m *model) fetched(msg thumbMsg) {
+	t := m.thumbs[msg.id]
+	if t == nil {
+		return
+	}
+	if msg.err != nil {
+		// Asked again when it next shows.
+		delete(m.thumbs, msg.id)
+		return
+	}
+	t.img, t.done = msg.img, true
+}
+
+// images are the thumbnails on screen: the conversation's, cut off at the viewport's edges, and the draft's in the
+// input's box.
+func (m *model) images() []tea.Image {
+	var images []tea.Image
+	height := m.view.Height()
+	clip := image.Rect(0, 0, m.width, height)
+	for _, p := range m.placed {
+		y := p.line - m.view.YOffset()
+		t := m.thumbs[p.id]
+		if y+thumbRows <= 0 || y >= height || t == nil || t.img == nil {
+			continue
+		}
+		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: thumbCols, Height: thumbRows, Clip: &clip})
+	}
+	if m.draftBand() > 0 {
+		y := height + min(1, len(m.alert())) + min(1, m.edges()) + m.input.Height() + thumbGap
+		box := image.Rect(0, y, m.width, y+thumbRows)
+		for i, d := range m.draft {
+			t := m.thumbs[d.id]
+			if t == nil || t.img == nil {
+				continue
+			}
+			images = append(images, tea.Image{Image: t.img, Key: d.id, X: thumbX(1, i), Y: y, Width: thumbCols, Height: thumbRows, Clip: &box})
+		}
+	}
+	return images
+}
+
+func thumbX(left, i int) int { return left + i*(thumbCols+1) }
+
+// thumbnail decodes a picture and shrinks it, so a screenshot isn't kept, or sent to the terminal, at full size. A
+// format Go can't decode, such as WebP, gives nil.
+func thumbnail(data []byte) image.Image {
+	src, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil
+	}
+	b := src.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w == 0 || h == 0 {
+		return nil
+	}
+	scale := max(1, (max(w, h)+thumbPixels-1)/thumbPixels)
+	if scale == 1 {
+		return src
+	}
+	dst := image.NewNRGBA(image.Rect(0, 0, max(1, w/scale), max(1, h/scale)))
+	for y := range dst.Rect.Dy() {
+		for x := range dst.Rect.Dx() {
+			var r, g, bl, a, n uint32
+			for sy := y * scale; sy < min(h, (y+1)*scale); sy++ {
+				for sx := x * scale; sx < min(w, (x+1)*scale); sx++ {
+					cr, cg, cb, ca := src.At(b.Min.X+sx, b.Min.Y+sy).RGBA()
+					r, g, bl, a, n = r+cr, g+cg, bl+cb, a+ca, n+1
+				}
+			}
+			dst.Set(x, y, color.RGBA64{uint16(r / n), uint16(g / n), uint16(bl / n), uint16(a / n)})
+		}
+	}
+	return dst
+}

@@ -1,0 +1,169 @@
+package scripted
+
+import (
+	"context"
+	"encoding/json/v2"
+	"fmt"
+	"strings"
+	"sync"
+
+	"hark/runtimes"
+)
+
+type Options struct {
+	Script string `json:"script"`
+}
+
+var (
+	fakeUsage   = runtimes.Usage{InputTokens: 100, OutputTokens: 20, CacheReadTokens: 80, CacheCreationTokens: 10}
+	fakeCost    = 0.01
+	fakeAPITime = int64(100)
+)
+
+type Runtime struct{}
+
+func (Runtime) Open(_ context.Context, spec runtimes.SessionSpec, tools runtimes.Tools) (runtimes.Session, error) {
+	var options Options
+	if err := json.Unmarshal(spec.Options, &options, json.RejectUnknownMembers(true)); err != nil {
+		return nil, fmt.Errorf("scripted runtime options: %w", err)
+	}
+	turns, err := parse(options.Script)
+	if err != nil {
+		return nil, err
+	}
+	return &session{spec: spec, tools: tools, turns: turns}, nil
+}
+
+type session struct {
+	spec  runtimes.SessionSpec
+	tools runtimes.Tools
+	turns []turn
+
+	mu          sync.Mutex
+	replies     int
+	interrupted bool
+}
+
+func (s *session) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runtimes.Event, error) {
+	if in.TurnNumber < 1 || in.TurnNumber > len(s.turns) {
+		return nil, fmt.Errorf("the script has no turn %d", in.TurnNumber)
+	}
+	s.mu.Lock()
+	s.interrupted = false
+	s.mu.Unlock()
+	events := make(chan runtimes.Event)
+	go func() {
+		defer close(events)
+		s.run(ctx, in, s.turns[in.TurnNumber-1], events)
+	}()
+	return events, nil
+}
+
+func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, events chan<- runtimes.Event) {
+	result := runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}
+	var stdout string
+	send := func(e runtimes.Event) bool {
+		select {
+		case events <- e:
+			return true
+		case <-ctx.Done():
+			return false
+		}
+	}
+	reply := func(text string) bool {
+		for _, event := range s.reply(text) {
+			if !send(event) {
+				return false
+			}
+		}
+		return true
+	}
+	fail := func(err string) {
+		result.StopReason, result.Errors = "none", []string{err}
+		send(s.totals(result))
+	}
+	for _, st := range steps {
+		if s.wasInterrupted() {
+			result.StopReason = "interrupted"
+			break
+		}
+		switch st.kind {
+		case "bash":
+			out, err := s.tools.Bash(ctx, st.call)
+			if err != nil {
+				fail(err.Error())
+				return
+			}
+			stdout = out.Stdout
+		case "reply":
+			if !reply(st.text) {
+				return
+			}
+		case "reply-stdout":
+			if !reply(stdout) {
+				return
+			}
+		case "reply-input":
+			var lines []string
+			for _, message := range in.Messages {
+				lines = append(lines, message.From+": "+message.Text)
+				for _, image := range message.Images {
+					lines = append(lines, fmt.Sprintf("[image %d] %s, %d bytes", image.Number, image.MediaType, len(image.Data)))
+				}
+			}
+			if !reply(strings.Join(lines, "\n")) {
+				return
+			}
+		case "fail":
+			fail(st.text)
+			return
+		}
+	}
+	send(s.totals(result))
+}
+
+// totals reports the session's running totals, as Claude Code does: $0.01 and 100 ms per reply so far.
+func (s *session) totals(result runtimes.Event) runtimes.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cost, api := float64(s.replies)*fakeCost, int64(s.replies)*fakeAPITime
+	result.RuntimeCostUSD, result.RuntimeAPIDurationMs = &cost, &api
+	return result
+}
+
+func (s *session) reply(text string) []runtimes.Event {
+	s.mu.Lock()
+	s.replies++
+	n := s.replies
+	s.mu.Unlock()
+	call := fmt.Sprintf("scripted-%d", n)
+	var events []runtimes.Event
+	if text != "" {
+		events = append(events, runtimes.Event{Type: runtimes.TextDelta, CallID: call, Kind: runtimes.KindText, Text: text})
+	}
+	return append(events, runtimes.Event{
+		Type:             runtimes.MessageCompleted,
+		CallID:           call,
+		RuntimeMessageID: call,
+		Model:            s.spec.Model,
+		Usage:            fakeUsage,
+		StopReason:       "end_turn",
+	})
+}
+
+func (s *session) Interrupt(context.Context) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.interrupted = true
+	return nil
+}
+
+func (s *session) wasInterrupted() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.interrupted
+}
+
+func (s *session) Close() error {
+	return nil
+}
