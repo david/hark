@@ -55,6 +55,26 @@ func TestAFollowerOfASessionGetsOnlyItsEventsOfTheWantedTypes(t *testing.T) {
 	}
 }
 
+func TestAFollowerOfAForksHistoryGetsWhatItInheritedThenOnlyItsOwnEvents(t *testing.T) {
+	srv := startServer(t)
+	const original, fork = "/sessions/00000000-0000-7000-8000-000000000001", "/sessions/00000000-0000-7000-8000-000000000002"
+	srv.createSession(t)
+	srv.post(t, original+"/title", `{"title":"before"}`)
+	srv.post(t, original+"/fork", `{"title":""}`)
+	srv.post(t, original+"/title", `{"title":"after"}`)
+	all := srv.follow(t, fork+"/events?history=1&follow=1", nil)
+	resumed := srv.follow(t, fork+"/events?history=1&follow=1", http.Header{"Last-Event-ID": {"1"}})
+	own := srv.follow(t, fork+"/events?follow=1", nil)
+	srv.post(t, original+"/title", `{"title":"later"}`)
+	srv.post(t, fork+"/title", `{"title":"mine"}`)
+
+	for frames, want := range map[<-chan string][]string{all: {"1", "4", "5", "8"}, resumed: {"4", "5", "8"}, own: {"4", "5", "8"}} {
+		for _, id := range want {
+			srv.expectFrame(t, frames, id)
+		}
+	}
+}
+
 func TestShutdownEndsAFollowingStream(t *testing.T) {
 	srv := startServer(t)
 	frames := srv.follow(t, "/events?follow=1", nil)
@@ -116,6 +136,18 @@ func (s *testServer) createSession(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("got %s, want 201", resp.Status)
+	}
+}
+
+func (s *testServer) post(t *testing.T, path, body string) {
+	t.Helper()
+	resp, err := s.http.Post("http://hark"+path, "application/json", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		t.Fatalf("POST %s: got %s", path, resp.Status)
 	}
 }
 

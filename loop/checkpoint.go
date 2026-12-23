@@ -27,7 +27,7 @@ const logSearch = `When you need an exact detail, search it, with
 WORD replaced by a regular expression. These print only the matching lines, of
 messages, and of commands and their output:
 hark message read --session "$HARK_SESSION_ID" | jq -r '.[] | .role as $who | .text | split("\n")[] | select(test("WORD"; "i")) | "\($who): \(.)"'
-hark events "$HARK_SESSION_ID" --type tool-call-requested,tool-call-completed | jq -r '.data | .command, .stdout, .stderr | strings | split("\n")[] | select(test("WORD"; "i"))'`
+hark events "$HARK_SESSION_ID" --history --type tool-call-requested,tool-call-completed | jq -r '.data | .command, .stdout, .stderr | strings | split("\n")[] | select(test("WORD"; "i"))'`
 
 const shortenedNote = `It was too long to repeat whole: what is left out or cut off is marked. All of it
 is in hark's log. `

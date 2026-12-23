@@ -73,7 +73,7 @@ The fork has the original's system prompt, runtime, model, effort and directory,
 
 Messages waiting for the original's next turn stay with the original alone. The fork's totals start at zero: what the original cost isn't counted again. With the claude-code runtime, both read the shared conversation from the prompt cache while it is warm (about an hour). The original's next turn after a fork restarts its Claude Code process, once.
 
-hark message read prints a fork's whole conversation, with "inheritedFrom" on the messages from before the fork; --last gives only a reply of its own. hark events prints only the fork's own events.
+hark message read prints a fork's whole conversation, with "inheritedFrom" on the messages from before the fork; --last gives only a reply of its own. hark events prints only the fork's own events, or with --history the inherited ones too.
 
 It is refused for a session whose turn is running (wait for its turn-ended, or interrupt it), so also for a session that forks itself, as the turn that runs the command isn't finished; and for a killed or archived one (hark session unarchive brings that back). A killed or archived session can't fork another.
 

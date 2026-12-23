@@ -1,0 +1,70 @@
+# hark events prints a fork's own events, and with --history first those it
+# inherited: of each session above it, up to where it was forked. Each keeps its
+# position, so --since and --type work as ever.
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec sh say.sh $S one
+exec sh -c 'hark session fork $S | jq -r .sessionId > child'
+exec sh say.sh $S 'later in the original'
+exec sh -c 'sh say.sh $(cat child) two'
+exec sh -c 'hark session fork $(cat child) | jq -r .sessionId > grandchild'
+exec sh -c 'sh say.sh $(cat child) "later in the child"'
+exec sh -c 'sh say.sh $(cat grandchild) three'
+
+exec sh -c 'hark events $(cat grandchild) --history --type session-created,message-received,tool-call-completed | sh short.sh'
+cmp stdout history
+exec sh -c 'hark events $(cat grandchild) --type session-created,message-received,tool-call-completed | sh short.sh'
+cmp stdout own
+exec sh -c 'hark events $(cat grandchild) --history > all.jsonl; jq -se "map(.position) | . == (sort | unique)" all.jsonl'
+stdout true
+exec sh -c 'n=$(jq -s ".[4].position" all.jsonl); hark events $(cat grandchild) --history --since $n > since.jsonl; tail -n +6 all.jsonl | cmp - since.jsonl'
+
+# It changes nothing for a session that isn't a fork, and is of one session.
+exec sh -c 'hark events $S > plain; hark events --history $S | cmp - plain'
+! exec hark events --all --history
+stderr '^error: --history is of one session: --all has every session''s events already$'
+exec curl -s --unix-socket $HARK_SERVER http://hark/events?history=1
+stdout '"error":"history is of one session'
+
+# A message that came during the original's last turn, and waits for its next one,
+# is left out though it is older than the fork. A trigger holds that turn back.
+exec sh -c 'hark session new --runtime scripted --script wait.txt | jq -r .sessionId > waiting'
+exec sh -c 'hark message send --session $(cat waiting) first; for i in $(seq 600); do hark events $(cat waiting) --type tool-call-requested | grep -q . && exit 0; sleep 0.05; done; exit 1'
+sql 'pragma busy_timeout=5000; create trigger fail before insert on events when new.type = ''turn-started.v1'' begin select raise(abort, ''held''); end'
+exec sh -c 'hark message send --session $(cat waiting) "for the original"; touch go; for i in $(seq 600); do hark events $(cat waiting) --type turn-ended | grep -q . && exit 0; sleep 0.05; done; exit 1'
+exec sh -c 'f=$(hark session fork $(cat waiting) | jq -r .sessionId); hark events $f --history --type message-received,turn-ended | jq -r ".type + \" \" + (.data.text // \"\")"'
+cmp stdout left-out
+
+-- left-out --
+message-received.v1 first
+turn-ended.v1 
+-- wait.txt --
+bash {"command":"while [ ! -e go ]; do sleep 0.01; done","description":"Wait for the file go"}
+-- history --
+original session-created
+original message-received one
+original tool-call-completed turn 1
+child session-created
+child message-received two
+child tool-call-completed turn 2
+grandchild session-created
+grandchild message-received three
+grandchild tool-call-completed turn 3
+-- own --
+grandchild session-created
+grandchild message-received three
+grandchild tool-call-completed turn 3
+-- turns.txt --
+bash {"command":"echo turn 1","description":"Say which turn this is"}
+---
+bash {"command":"echo turn 2","description":"Say which turn this is"}
+---
+bash {"command":"echo turn 3","description":"Say which turn this is"}
+-- say.sh --
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2"
+for i in $(seq 600); do test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0; sleep 0.05; done
+exit 1
+-- short.sh --
+jq -r '[.data.sessionId, (.type | split(".")[0]), (.data.text // .data.stdout // empty | rtrimstr("\n"))] | join(" ")' | sed "s/$S/original/; s/$(cat child)/child/; s/$(cat grandchild)/grandchild/"

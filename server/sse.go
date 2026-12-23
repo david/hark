@@ -34,7 +34,10 @@ func (a *api) allEvents(w http.ResponseWriter, r *http.Request, _ caller) error 
 	if err != nil {
 		return err
 	}
-	return a.stream(w, r, item, since)
+	if r.URL.Query().Get("history") != "" {
+		return badRequest(errors.New("history is of one session: every session's events hold all of them already"))
+	}
+	return a.stream(w, r, item, core.Query{item}, since, nil)
 }
 
 func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, _ caller) error {
@@ -50,7 +53,14 @@ func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, _ caller) er
 		return err
 	}
 	item.Tags = []string{id.Tag().String()}
-	return a.stream(w, r, item, since)
+	if r.URL.Query().Get("history") == "1" {
+		history, err := sessions.HistoryOf(r.Context(), a.store, id)
+		if err != nil {
+			return err
+		}
+		return a.stream(w, r, item, history.Query(item.Types...), since, history.Includes)
+	}
+	return a.stream(w, r, item, core.Query{item}, since, nil)
 }
 
 func streamParams(r *http.Request) (core.QueryItem, int64, error) {
@@ -76,7 +86,9 @@ func streamParams(r *http.Request) (core.QueryItem, int64, error) {
 	return item, position, nil
 }
 
-func (a *api) stream(w http.ResponseWriter, r *http.Request, item core.QueryItem, since int64) error {
+// stream sends the stored events that match the query and that include, if given, accepts, and the transient ones that
+// match live.
+func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem, query core.Query, since int64, include func(core.StoredEvent) bool) error {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return errors.New("streaming is not supported")
@@ -89,7 +101,7 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, item core.QueryItem
 	var transients <-chan core.StoredEvent
 	if follow {
 		var stop func()
-		transients, stop = a.transients.Follow(item)
+		transients, stop = a.transients.Follow(live)
 		defer stop()
 	}
 	ticker := time.NewTicker(keepalive)
@@ -97,7 +109,7 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, item core.QueryItem
 	position := since
 	for {
 		changed := a.store.Changed()
-		batch, last, err := a.store.Read(r.Context(), core.Query{item}, position, batchSize)
+		batch, last, err := a.store.Read(r.Context(), query, position, batchSize)
 		if err != nil {
 			if r.Context().Err() == nil {
 				a.streamFailed(w, err)
@@ -105,6 +117,9 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, item core.QueryItem
 			return nil
 		}
 		for _, event := range batch {
+			if include != nil && !include(event) {
+				continue
+			}
 			if err := writeFrame(w, event); err != nil {
 				a.streamFailed(w, err)
 				return nil

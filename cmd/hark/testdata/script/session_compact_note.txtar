@@ -1,6 +1,7 @@
 # The commands in the note a compacted session gets work as written, with WORD
-# replaced, and print only the matching lines.
-claude-script reply echo compact_manual reply_resumed
+# replaced, and print only the matching lines. In a fork they find what it
+# inherited too.
+claude-script reply echo compact_manual reply_resumed reply compact_manual reply_resumed
 exec touch compact-go
 server start
 exec hark session new
@@ -27,6 +28,19 @@ stdout '^user: the second line\n$'
 exec bash commands
 stdout '^echo hi\nhi\n$'
 
+env HARK_SESSION_ID=
+exec sh -c 'hark session fork 00000000-0000-7000-8000-000000000001 | jq -r .sessionId > fork'
+exec sh ended.sh 1
+exec sh -c 'hark session compact $(cat fork); for i in $(seq 600); do hark events $(cat fork) --type session-compacted | grep -q . && exit 0; sleep 0.05; done; exit 1'
+exec sh ended.sh 2
+exec sh -c 'jq -r "select(.type == \"user\") | .message.content[].text" $FAKE_CLAUDE_DIR/log/6/stdin.jsonl | grep "^hark events" | sed "s/WORD/^hi|echo/" > commands'
+exec sh -c 'HARK_SESSION_ID=$(cat fork) bash commands'
+stdout '^echo hi\nhi\n$'
+
+-- ended.sh --
+hark message send --session $(cat fork) hi
+for i in $(seq 600); do test $(hark events $(cat fork) --type turn-ended | wc -l) -ge $1 && exit 0; sleep 0.05; done
+exit 1
 -- two-lines --
 the first line
 the second line
