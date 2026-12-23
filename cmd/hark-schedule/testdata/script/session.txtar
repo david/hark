@@ -1,0 +1,140 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-run
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+chmod 0755 bin/fire
+env U=config/systemd/user/hark-schedule-
+
+# --at with --session messages that session
+exec hark-schedule add job --at '2099-01-01 09:00' --session S1 hi
+stdout '^\{"name":"job","at":"2099-01-01 09:00","unit":"hark-schedule-job.timer"\}$'
+grep '^ExecStartPost=/usr/bin/env hark-schedule cancel job$' ${U}job.service
+exec hark-schedule list
+stdout '"name":"job","state":"pending","at":"2099-01-01 09:00","cwd":"","model":"","effort":"","session":"S1","every":"","check":"","deadline":"","lastCheck":null'
+exec fire job
+exec sh -c 'echo >> sent.txt'
+cmp sent.txt at.txt
+! grep 'session new' calls.log
+
+# a killed session: nothing sent, and the run succeeds, so the service cancels the schedule
+rm sends
+cp killed status
+exec fire job
+stderr 'session S1 is killed'
+! exists sends
+
+# the server being down is a failure, so it is retried
+cp killed down
+! exec fire job
+rm down
+rm status
+
+# with a check, a killed session's schedule removes itself before the check passes
+exec hark-schedule add gone --every 5min --check 'echo ran >> ran; exit 1' --session S1 hi
+rm ran
+cp killed status
+exec fire gone
+! exists ran
+! exists sends
+! exists ${U}gone.service
+rm status
+
+# an archived one's waits to be unarchived: nothing is lost
+exec hark-schedule add put-away --every 5min --check 'test -e go' --session S1 hi
+cp archived status
+exec fire put-away
+exists ${U}put-away.service
+cp archived go
+! exec fire put-away
+stderr 'session S1 is archived'
+! exists sends
+exec hark-schedule list
+stdout '"name":"put-away","state":"undelivered"'
+rm status
+exec fire put-away
+grep '^hi$' sent.txt
+exec cat sends
+stdout -count=1 sent
+! exists ${U}put-away.service
+
+# with --at it fails too, so the service retries it, and then it is overdue
+rm sends
+exec hark-schedule add timed --at '2099-01-01 09:00' --session S1 hi
+cp archived status
+! exec fire timed
+stderr 'session S1 is archived'
+! exists sends
+exists ${U}timed.service
+cp archived past
+exec hark-schedule list
+stdout '"name":"timed","state":"overdue"'
+rm past
+exec hark-schedule cancel timed
+
+# refused when added
+! exec hark-schedule add x --every 5min --check false --session S1 hi
+stderr '^error: session S1 is archived$'
+cp killed status
+! exec hark-schedule add x --at '2099-01-01 09:00' --session S1 hi
+stderr '^error: session S1 is killed$'
+! exec hark-schedule add x --at '2099-01-01 09:00' --session S0 hi
+stderr '^error: session S0 not found$'
+! exists ${U}x.service
+! exists ${U}x.timer
+! exists ${U}x.json
+-- killed --
+killed
+-- archived --
+archived
+-- at.txt --
+Message from hark schedule job, set for 2099-01-01 09:00:
+
+hi
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+if [ "$2" = start ]; then n=${3#hark-schedule-}; fire "${n%.service}"; exit 0; fi
+-- bin/systemd-run --
+#!/bin/sh
+echo "systemd-run $*" >> "$WORK/systemd-run.log"
+unset HARK_SERVER HARK_SESSION_TOKEN HARK_SESSION_ID
+while [ "$1" != -- ]; do
+  case "$1" in --setenv=HARK_*) export "${1#--setenv=}" ;; esac
+  shift
+done
+shift
+exec "$@"
+-- bin/systemd-analyze --
+#!/bin/sh
+for a; do spec=$a; done
+if [ "$1" = timespan ]; then
+  case "$spec" in
+    30s) us=30000000 ;; 59s) us=59000000 ;; 1min) us=60000000 ;; 5min) us=300000000 ;;
+    1h) us=3600000000 ;; 2s) us=2000000 ;; 7d) us=604800000000 ;; 0) us=0 ;;
+    infinity) us=18446744073709551615 ;;
+    *) echo "Failed to parse time span '$spec': Invalid argument" >&2; exit 1 ;;
+  esac
+  printf 'Original: %s\n      μs: %s\n   Human: %s\n' "$spec" "$us" "$spec"
+  exit
+fi
+[ -e "$WORK/past" ] && { echo "    Next elapse: never"; exit; }
+echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC"
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+[ -n "$HARK_SERVER$HARK_SESSION_TOKEN" ] && echo leaked >> "$WORK/leaked"
+[ -e "$WORK/down" ] && { echo "error: no hark server at /x/hark.sock (start one with: hark server run)" >&2; exit 1; }
+case "$1 $2" in
+  "session show")
+    [ "$3" = S0 ] && { echo "error: session S0 not found" >&2; exit 1; }
+    status=idle; [ -e "$WORK/status" ] && status=$(cat "$WORK/status")
+    echo "{\"sessionId\":\"$3\",\"status\":\"$status\"}" ;;
+  "session new") echo '{"sessionId":"NEW"}' ;;
+  "message send")
+    [ "$(cat "$WORK/status" 2>/dev/null)" = archived ] && { echo "error: session $4 is archived" >&2; exit 1; }
+    cat > "$WORK/sent.txt"; echo sent >> "$WORK/sends" ;;
+esac
+-- bin/fire --
+#!/bin/sh
+payload=$(sed -n 's/^Environment=HARK_SCHEDULE=//p' "$XDG_CONFIG_HOME/systemd/user/hark-schedule-$1.service")
+HARK_SCHEDULE=$payload exec hark-schedule run "$1"

@@ -306,14 +306,30 @@ by accident.
 - `hark schedule` is a separate binary on systemd user timers, not part of
   the server: the server stays scheduler-free, and a timer fires even when no session
   is open. If the server is down at that moment, the service, ordered after
-  `hark.service`, retries for about 6 minutes, then stays and `list` shows it
-  as overdue, so a failed run is never lost silently. Each schedule is a timer and a
-  service holding the whole brief, so nothing else is stored and removing the
-  two units removes it. It always starts a fresh session and never resumes
-  one: a resumed session has a cold prompt cache after a long wait, so a
-  fresh one costs no more and carries no stale context. The brief travels
+  `hark.service`, retries: for about 6 minutes with `--at`, then it stays and
+  `list` shows it as overdue, and with a check until the message is sent, so a
+  failed run is never lost silently. Each schedule is a timer and a service
+  holding the whole brief, so removing them removes it. The brief travels
   base64-encoded in one `Environment=` line, because systemd treats `$`, `%`,
   quotes and backslashes specially and escaping arbitrary text is error-prone.
+- Whether a schedule starts a fresh session or wakes an existing one
+  (`--session`) is an explicit choice, with no default from
+  `HARK_SESSION_ID`. It once always started a fresh one: after a long wait an
+  old session's prompt cache is cold, so waking it rereads its whole context
+  at full price, and may bring stale context. That still makes fresh the
+  default. But a session waiting for something outside hark already knows what
+  to do next, and a brief that retells it costs more or loses some of it. Only
+  the caller knows which holds.
+- A schedule's check (`--check`) is any shell command, run with no model
+  involved, so waiting is cheap and hark knows nothing of what is waited for.
+  Exit code 1 means not yet and any other failure broken, so a mistake shows
+  instead of looking like a long wait. `add` runs the check, and asks about the
+  session, in a transient unit with the service's own name: it then gets the
+  service's environment, server and drop-ins, never the caller's.
+- A schedule with a check keeps its last result in a JSON file next to its
+  units: `list` needs the check's error, and a check that passed while the
+  server was down may not pass again. That run is recorded before the message
+  is sent, so a retry sends it without checking again.
 - `hark-titler` is the naming policy, outside the server: an event
   subscriber on `client`, so core has no naming code. It works with any
   model because the model is a command the user gives (`--llm`), with no

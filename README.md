@@ -50,8 +50,8 @@ hark isn't affiliated with or endorsed by Anthropic.
   has the current state.
 - Some parts use Claude while you're away: `hark-compactor` compacts sessions,
   `hark-titler` names them with the command you give it, which can be `claude`,
-  and `hark schedule` starts sessions at a set time. Each runs only if you set
-  it up.
+  and `hark schedule` starts or wakes sessions at a set time or once a check
+  passes. Each runs only if you set it up.
 
 ## Security
 

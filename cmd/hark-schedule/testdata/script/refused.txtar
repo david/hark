@@ -1,0 +1,107 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-run
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+chmod 0755 bin/fire
+env U=config/systemd/user/hark-schedule-
+
+! exec hark-schedule add x --every 5min hi
+stderr '--every and --check go together'
+! exec hark-schedule add x --check true hi
+stderr '--every and --check go together'
+! exec hark-schedule add x --at '2099-01-01 09:00' --every 5min --check true hi
+stderr 'not both'
+! exec hark-schedule add x --at '2099-01-01 09:00' --for 1h hi
+stderr '--for needs'
+! exec hark-schedule add x --every 5min --check ' ' hi
+stderr '--check is empty'
+! exec hark-schedule add x --every 5min --check true --session '' hi
+stderr '--session "" is not a session ID'
+! exec hark-schedule add x --every 5min --check true --session S1 --model haiku hi
+stderr '--model and --effort are for a fresh session'
+! exec hark-schedule add x --at '2099-01-01 09:00' --session S1 --effort low hi
+stderr '--model and --effort are for a fresh session'
+! exec hark-schedule add x --at '2099-01-01 09:00' --session S1 --cwd . hi
+stderr 'needs --check'
+! exec hark-schedule add x --every 59s --check true hi
+stderr '^error: --every "59s" is under a minute$'
+! exec hark-schedule add x --every soon --check true hi
+stderr '^error: invalid --every "soon"'
+! exec hark-schedule add x --every infinity --check true hi
+stderr 'is too long'
+! exec hark-schedule add x --every 1min --for 0 --check true hi
+stderr '--for "0" is too short'
+! exec hark-schedule add x --every 1min --check true ''
+stderr 'text is empty'
+exec sh -c 'head -c 100000 /dev/zero | tr "\\0" x > big'
+stdin big
+! exec hark-schedule add x --at '2099-01-01 09:00' --stdin
+stderr '^error: the text and the check are too long: 13.... bytes once encoded, and the limit is 120000, about 85 KB'
+stdin big
+! exec hark-schedule add x --every 5min --check true --stdin
+stderr 'the limit is 120000'
+! exists config
+! exists calls.log
+! exists systemd-run.log
+
+# an old schedule's data still runs and lists as before
+mkdir config/systemd/user
+exec sh old.sh
+exec hark-schedule list
+stdout '"name":"old","state":"pending","at":"2099-01-01 09:00","cwd":"/tmp","model":"sonnet","effort":"low"'
+exec fire old
+grep '^hark session new --cwd /tmp --model sonnet --effort low --title old$' calls.log
+exec sh -c '[ "$(cat sent.txt)" = brief ]'
+exists ${U}old.service
+exec hark-schedule cancel old
+! exists ${U}old.service
+-- old.sh --
+p=$(printf '{"at":"2099-01-01 09:00","cwd":"/tmp","model":"sonnet","effort":"low","text":"brief"}' | base64 -w0 | tr -d = | tr +/ -_)
+printf '[Service]\nEnvironment=HARK_SCHEDULE=%s\n' "$p" > "${U}old.service"
+printf '[Timer]\nOnCalendar=2099-01-01 09:00\n' > "${U}old.timer"
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+if [ "$2" = start ]; then n=${3#hark-schedule-}; fire "${n%.service}"; exit 0; fi
+-- bin/systemd-run --
+#!/bin/sh
+echo "systemd-run $*" >> "$WORK/systemd-run.log"
+unset HARK_SERVER HARK_SESSION_TOKEN HARK_SESSION_ID
+while [ "$1" != -- ]; do
+  case "$1" in --setenv=HARK_*) export "${1#--setenv=}" ;; esac
+  shift
+done
+shift
+exec "$@"
+-- bin/systemd-analyze --
+#!/bin/sh
+for a; do spec=$a; done
+if [ "$1" = timespan ]; then
+  case "$spec" in
+    30s) us=30000000 ;; 59s) us=59000000 ;; 1min) us=60000000 ;; 5min) us=300000000 ;;
+    1h) us=3600000000 ;; 2s) us=2000000 ;; 7d) us=604800000000 ;; 0) us=0 ;;
+    infinity) us=18446744073709551615 ;;
+    *) echo "Failed to parse time span '$spec': Invalid argument" >&2; exit 1 ;;
+  esac
+  printf 'Original: %s\n      μs: %s\n   Human: %s\n' "$spec" "$us" "$spec"
+  exit
+fi
+[ -e "$WORK/past" ] && { echo "    Next elapse: never"; exit; }
+echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC"
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+[ -n "$HARK_SERVER$HARK_SESSION_TOKEN" ] && echo leaked >> "$WORK/leaked"
+[ -e "$WORK/down" ] && { echo "error: no hark server at /x/hark.sock (start one with: hark server run)" >&2; exit 1; }
+case "$1 $2" in
+  "session show")
+    [ "$3" = S0 ] && { echo "error: session S0 not found" >&2; exit 1; }
+    status=idle; [ -e "$WORK/status" ] && status=$(cat "$WORK/status")
+    echo "{\"sessionId\":\"$3\",\"status\":\"$status\"}" ;;
+  "session new") echo '{"sessionId":"NEW"}' ;;
+  "message send") cat > "$WORK/sent.txt"; echo sent >> "$WORK/sends" ;;
+esac
+-- bin/fire --
+#!/bin/sh
+payload=$(sed -n 's/^Environment=HARK_SCHEDULE=//p' "$XDG_CONFIG_HOME/systemd/user/hark-schedule-$1.service")
+HARK_SCHEDULE=$payload exec hark-schedule run "$1"

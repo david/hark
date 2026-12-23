@@ -1,0 +1,82 @@
+chmod 0755 bin/systemctl
+chmod 0755 bin/systemd-run
+chmod 0755 bin/systemd-analyze
+chmod 0755 bin/hark
+chmod 0755 bin/fire
+env U=config/systemd/user/hark-schedule-
+
+# broken when added: refused with its error, and nothing written
+! exec hark-schedule add bad --every 5min --check 'echo no such tool >&2; exit 127' --session S1 hi
+stderr '^error: the check is broken: it exited with 127, not 0 \(passed\) or 1 \(not yet\): no such tool$'
+! exists config
+
+# broken later: nothing sent, failing, and it keeps trying
+cp ok mode
+exec hark-schedule add job --every 5min --check 'read -r m < mode; [ "$m" = ok ] && exit 1; [ "$m" = pass ] && exit; echo lost >&2; exit 3' --session S1 hi
+cp broken mode
+exec fire job
+exec fire job
+! exists sends
+exec hark-schedule list
+stdout '"name":"job","state":"failing".*"lastCheck":\{"exitCode":3,"error":"lost\\n"\}'
+cp ok mode
+exec fire job
+exec hark-schedule list
+stdout '"name":"job","state":"pending"'
+cp pass mode
+exec fire job
+exists sends
+exec hark-schedule list
+stdout '^\[\]$'
+-- ok --
+ok
+-- broken --
+broken
+-- pass --
+pass
+-- bin/systemctl --
+#!/bin/sh
+echo "systemctl $*" >> "$WORK/calls.log"
+if [ "$2" = start ]; then n=${3#hark-schedule-}; fire "${n%.service}"; exit 0; fi
+-- bin/systemd-run --
+#!/bin/sh
+echo "systemd-run $*" >> "$WORK/systemd-run.log"
+unset HARK_SERVER HARK_SESSION_TOKEN HARK_SESSION_ID
+while [ "$1" != -- ]; do
+  case "$1" in --setenv=HARK_*) export "${1#--setenv=}" ;; esac
+  shift
+done
+shift
+exec "$@"
+-- bin/systemd-analyze --
+#!/bin/sh
+for a; do spec=$a; done
+if [ "$1" = timespan ]; then
+  case "$spec" in
+    30s) us=30000000 ;; 59s) us=59000000 ;; 1min) us=60000000 ;; 5min) us=300000000 ;;
+    1h) us=3600000000 ;; 2s) us=2000000 ;; 7d) us=604800000000 ;; 0) us=0 ;;
+    infinity) us=18446744073709551615 ;;
+    *) echo "Failed to parse time span '$spec': Invalid argument" >&2; exit 1 ;;
+  esac
+  printf 'Original: %s\n      μs: %s\n   Human: %s\n' "$spec" "$us" "$spec"
+  exit
+fi
+[ -e "$WORK/past" ] && { echo "    Next elapse: never"; exit; }
+echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC"
+-- bin/hark --
+#!/bin/sh
+echo "hark $*" >> "$WORK/calls.log"
+[ -n "$HARK_SERVER$HARK_SESSION_TOKEN" ] && echo leaked >> "$WORK/leaked"
+[ -e "$WORK/down" ] && { echo "error: no hark server at /x/hark.sock (start one with: hark server run)" >&2; exit 1; }
+case "$1 $2" in
+  "session show")
+    [ "$3" = S0 ] && { echo "error: session S0 not found" >&2; exit 1; }
+    status=idle; [ -e "$WORK/status" ] && status=$(cat "$WORK/status")
+    echo "{\"sessionId\":\"$3\",\"status\":\"$status\"}" ;;
+  "session new") echo '{"sessionId":"NEW"}' ;;
+  "message send") cat > "$WORK/sent.txt"; echo sent >> "$WORK/sends" ;;
+esac
+-- bin/fire --
+#!/bin/sh
+payload=$(sed -n 's/^Environment=HARK_SCHEDULE=//p' "$XDG_CONFIG_HOME/systemd/user/hark-schedule-$1.service")
+HARK_SCHEDULE=$payload exec hark-schedule run "$1"

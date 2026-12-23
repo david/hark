@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type exitError int
@@ -24,9 +25,17 @@ func (e exitError) Error() string { return "exit " + strconv.Itoa(int(e)) }
 const (
 	prefix  = "hark-schedule-"
 	envName = "HARK_SCHEDULE"
+
+	systemPath = "/usr/local/bin:/usr/bin:/bin"
+
+	// Linux refuses to start a program with an environment string over 128 KiB; this leaves room for the name and the deadline.
+	maxPayload = 120_000
 )
 
-var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+var (
+	nameRe    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
+	sessionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*$`)
+)
 
 type payload struct {
 	At     string `json:"at"`
@@ -34,6 +43,11 @@ type payload struct {
 	Model  string `json:"model"`
 	Effort string `json:"effort"`
 	Text   string `json:"text"`
+
+	Session  string `json:"session,omitempty"`
+	Every    string `json:"every,omitempty"`
+	Check    string `json:"check,omitempty"`
+	Deadline string `json:"deadline,omitempty"`
 }
 
 func main() {
@@ -77,13 +91,17 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	}
 	fs := flag.NewFlagSet(cmd, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	var at, cwd, model, effort string
+	var at, cwd, model, effort, session, every, check, span string
 	var useStdin bool
 	if cmd == "add" {
 		fs.StringVar(&at, "at", "", "")
 		fs.StringVar(&cwd, "cwd", "", "")
 		fs.StringVar(&model, "model", "", "")
 		fs.StringVar(&effort, "effort", "", "")
+		fs.StringVar(&session, "session", "", "")
+		fs.StringVar(&every, "every", "", "")
+		fs.StringVar(&check, "check", "", "")
+		fs.StringVar(&span, "for", defaultFor, "")
 		fs.BoolVar(&useStdin, "stdin", false, "")
 	}
 	var pos []string
@@ -121,7 +139,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		return cmdCancel(pos[0], stdout)
 	case "run":
 		return cmdRun(pos[0])
+	case "probe":
+		return cmdProbe(stdout)
 	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 	var text string
 	if useStdin {
 		if len(pos) != 1 {
@@ -138,13 +160,28 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 		}
 		text = pos[1]
 	}
-	if at == "" {
-		return usage("--at is required")
+	switch {
+	case set["every"] != set["check"]:
+		return usage("--every and --check go together")
+	case set["check"] && set["at"]:
+		return usage("give --at, or --every with --check, not both")
+	case set["for"] && !set["check"]:
+		return usage("--for needs --every and --check")
+	case !set["check"] && at == "":
+		return usage("--at is required, or --every with --check")
+	case set["check"] && strings.TrimSpace(check) == "":
+		return usage("--check is empty")
+	case set["session"] && !sessionRe.MatchString(session):
+		return usage("--session %q is not a session ID", session)
+	case set["session"] && (set["model"] || set["effort"]):
+		return usage("--model and --effort are for a fresh session; %s already has its own", session)
+	case set["session"] && set["at"] && set["cwd"]:
+		return usage("with --session, --cwd is only the check's directory, so it needs --check")
 	}
 	if strings.TrimSpace(text) == "" {
 		return usage("the text is empty")
 	}
-	return cmdAdd(pos[0], payload{At: at, Cwd: cwd, Model: model, Effort: effort, Text: text}, stdout)
+	return cmdAdd(pos[0], payload{At: at, Cwd: cwd, Model: model, Effort: effort, Text: text, Session: session, Every: every, Check: check}, span, stdout)
 }
 
 func unitDir() (string, error) {
@@ -236,13 +273,13 @@ func serviceUnit(name string, p payload) string {
 		"StartLimitIntervalSec=20min\nStartLimitBurst=12\n\n" +
 		"[Service]\nType=oneshot\n" +
 		"TimeoutStartSec=1min\nRestart=on-failure\nRestartSec=30s\n" +
-		"Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin\n" +
+		"Environment=PATH=%h/.local/bin:" + systemPath + "\n" +
 		"Environment=" + envName + "=" + encode(p) + "\n" +
 		"ExecStart=/usr/bin/env hark-schedule run " + name + "\n" +
 		"ExecStartPost=/usr/bin/env hark-schedule cancel " + name + "\n"
 }
 
-func cmdAdd(name string, p payload, stdout io.Writer) error {
+func cmdAdd(name string, p payload, span string, stdout io.Writer) error {
 	if !nameRe.MatchString(name) {
 		return fmt.Errorf("invalid name %q: use lowercase letters, digits and hyphens, at most 40, starting with a letter or digit", name)
 	}
@@ -269,17 +306,73 @@ func cmdAdd(name string, p payload, stdout io.Writer) error {
 	if st, err := os.Stat(p.Cwd); err != nil || !st.IsDir() {
 		return fmt.Errorf("cwd %q is not a directory", p.Cwd)
 	}
-	if err := checkFuture(p.At); err != nil {
-		return err
+	if n := len(encode(p)); n > maxPayload {
+		return fmt.Errorf("the text and the check are too long: %d bytes once encoded, and the limit is %d, about 85 KB of plain text; put the details in a file and name it in the text", n, maxPayload)
+	}
+	var every, lasts time.Duration
+	if p.Check == "" {
+		if err := checkFuture(p.At); err != nil {
+			return err
+		}
+		if p.Session != "" {
+			p.Cwd = ""
+		}
+	} else {
+		if every, err = parseSpan("--every", p.Every); err != nil {
+			return err
+		}
+		if every < time.Minute {
+			return fmt.Errorf("--every %q is under a minute", p.Every)
+		}
+		if lasts, err = parseSpan("--for", span); err != nil {
+			return err
+		}
+		if lasts < time.Second {
+			return fmt.Errorf("--for %q is too short", span)
+		}
+	}
+	first := progress{Fresh: true}
+	if p.Check != "" || p.Session != "" {
+		r, err := probe(name, p)
+		if err != nil {
+			return err
+		}
+		switch {
+		case r.Session == statusMissing:
+			return fmt.Errorf("session %s not found", p.Session)
+		case unreachable(r.Session):
+			return fmt.Errorf("session %s is %s", p.Session, r.Session)
+		}
+		first.LastCheck = r.LastCheck
+		if c := r.LastCheck; c != nil {
+			if c.broken() {
+				return fmt.Errorf("the check is broken: it exited with %d, not 0 (passed) or 1 (not yet): %s", c.ExitCode, strings.TrimSpace(c.Error))
+			}
+			if c.ExitCode == 0 {
+				first.Outcome = outcomePassed
+			}
+		}
+	}
+	timer, service := timerUnit(p.At), serviceUnit(name, p)
+	if p.Check != "" {
+		deadline := time.Now().Add(lasts).Truncate(time.Second)
+		p.Deadline = deadline.Format(time.RFC3339)
+		timer, service = checkTimerUnit(every, deadline), checkServiceUnit(name, p)
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(servicePath, []byte(serviceUnit(name, p)), 0o644); err != nil {
+	if p.Check != "" {
+		if err := saveProgress(dir, name, first); err != nil {
+			return err
+		}
+	}
+	if err := os.WriteFile(servicePath, []byte(service), 0o644); err != nil {
+		removeFiles(dir, name)
 		return err
 	}
-	if err := os.WriteFile(timerPath, []byte(timerUnit(p.At)), 0o644); err != nil {
-		os.Remove(servicePath)
+	if err := os.WriteFile(timerPath, []byte(timer), 0o644); err != nil {
+		removeFiles(dir, name)
 		return err
 	}
 	unit := prefix + name + ".timer"
@@ -293,6 +386,25 @@ func cmdAdd(name string, p payload, stdout io.Writer) error {
 		remove(dir, name)
 		return err
 	}
+	if p.Check != "" {
+		// Every daemon-reload restarts the timer's OnActiveSec, so frequent ones would put off the first run forever.
+		// OnUnitInactiveSec counts from a run, so this one starts it; it only delivers a check that passed already.
+		state, start := "pending", []string{"start", prefix + name + ".service"}
+		if first.Outcome == outcomePassed {
+			state = outcomePassed
+			start = append(start, "--no-block")
+		}
+		if err := systemctl(start...); err != nil {
+			fmt.Fprintln(os.Stderr, "warning: the first run waits for the timer:", err)
+		}
+		return json.NewEncoder(stdout).Encode(struct {
+			Name     string `json:"name"`
+			State    string `json:"state"`
+			Every    string `json:"every"`
+			Deadline string `json:"deadline"`
+			Unit     string `json:"unit"`
+		}{name, state, p.Every, p.Deadline, unit})
+	}
 	return json.NewEncoder(stdout).Encode(struct {
 		Name string `json:"name"`
 		At   string `json:"at"`
@@ -305,9 +417,17 @@ func remove(dir, name string) {
 	if os.Getenv(envName) == "" {
 		systemctl("stop", prefix+name+".service")
 	}
-	os.Remove(filepath.Join(dir, prefix+name+".timer"))
-	os.Remove(filepath.Join(dir, prefix+name+".service"))
+	removeFiles(dir, name)
 	systemctl("daemon-reload")
+	if os.Getenv(envName) == "" {
+		systemctl("reset-failed", prefix+name+".service")
+	}
+}
+
+func removeFiles(dir, name string) {
+	for _, ext := range []string{".timer", ".service", ".json", ".json.tmp"} {
+		os.Remove(filepath.Join(dir, prefix+name+ext))
+	}
 }
 
 func readPayload(dir, name string) (payload, error) {
@@ -323,8 +443,21 @@ func readPayload(dir, name string) (payload, error) {
 	return payload{}, errors.New("no schedule data in the service")
 }
 
-func state(at string) string {
-	n, err := elapses(at)
+func state(p payload, pr progress) string {
+	if p.Check != "" {
+		switch {
+		case pr.Outcome == outcomeExpired:
+			return "expired"
+		case pr.Outcome != "":
+			return "undelivered"
+		case pastDeadline(p):
+			return "overdue"
+		case pr.LastCheck != nil && pr.LastCheck.broken():
+			return "failing"
+		}
+		return "pending"
+	}
+	n, err := elapses(p.At)
 	switch {
 	case err != nil:
 		return "unknown"
@@ -340,6 +473,10 @@ func cmdList(stdout io.Writer) error {
 		return err
 	}
 	timers, _ := filepath.Glob(filepath.Join(dir, prefix+"*.timer"))
+	type lastCheck struct {
+		ExitCode int    `json:"exitCode"`
+		Error    string `json:"error"`
+	}
 	type entry struct {
 		Name   string `json:"name"`
 		State  string `json:"state"`
@@ -347,6 +484,12 @@ func cmdList(stdout io.Writer) error {
 		Cwd    string `json:"cwd"`
 		Model  string `json:"model"`
 		Effort string `json:"effort"`
+
+		Session   string     `json:"session"`
+		Every     string     `json:"every"`
+		Check     string     `json:"check"`
+		Deadline  string     `json:"deadline"`
+		LastCheck *lastCheck `json:"lastCheck"`
 	}
 	out := []entry{}
 	for _, t := range timers {
@@ -355,7 +498,12 @@ func cmdList(stdout io.Writer) error {
 		if err != nil {
 			continue
 		}
-		out = append(out, entry{name, state(p.At), p.At, p.Cwd, p.Model, p.Effort})
+		pr := loadProgress(dir, name)
+		var last *lastCheck
+		if c := pr.LastCheck; c != nil {
+			last = &lastCheck{c.ExitCode, c.Error}
+		}
+		out = append(out, entry{name, state(p, pr), p.At, p.Cwd, p.Model, p.Effort, p.Session, p.Every, p.Check, p.Deadline, last})
 	}
 	return json.NewEncoder(stdout).Encode(out)
 }
@@ -385,6 +533,39 @@ func cmdRun(name string) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", envName, err)
 	}
+	if p.Check != "" {
+		return runCheckSchedule(name, p)
+	}
+	text := p.Text
+	if p.Session != "" {
+		text = "Message from hark schedule " + name + ", set for " + p.At + ":\n\n" + text
+	}
+	return deliver(name, p, text)
+}
+
+func deliver(name string, p payload, text string) error {
+	if p.Session == "" {
+		return startSession(name, p, text)
+	}
+	if s, err := sessionStatus(p.Session); err == nil && gone(s) {
+		fmt.Fprintf(os.Stderr, "session %s is %s; nothing sent, removing the schedule\n", p.Session, s)
+		return nil
+	}
+	return send(p.Session, text)
+}
+
+func send(session, text string) error {
+	c := exec.Command("hark", "message", "send", "--session", session, "--stdin")
+	c.Stdin = strings.NewReader(text)
+	var eb bytes.Buffer
+	c.Stderr = &eb
+	if err := c.Run(); err != nil {
+		return fmt.Errorf("hark message send: %s", strings.TrimSpace(eb.String()))
+	}
+	return nil
+}
+
+func startSession(name string, p payload, text string) error {
 	args := []string{"session", "new"}
 	for _, f := range [][2]string{{"--cwd", p.Cwd}, {"--model", p.Model}, {"--effort", p.Effort}} {
 		if f[1] != "" {
@@ -402,14 +583,9 @@ func cmdRun(name string) error {
 	if err := json.Unmarshal([]byte(out), &s); err != nil || s.SessionID == "" {
 		return fmt.Errorf("hark session new printed no session id: %q", out)
 	}
-	kill := func() { command("hark", "session", "kill", s.SessionID) }
-	c := exec.Command("hark", "message", "send", "--session", s.SessionID, "--stdin")
-	c.Stdin = strings.NewReader(p.Text)
-	var eb bytes.Buffer
-	c.Stderr = &eb
-	if err := c.Run(); err != nil {
-		kill()
-		return fmt.Errorf("hark message send: %s", strings.TrimSpace(eb.String()))
+	if err := send(s.SessionID, text); err != nil {
+		command("hark", "session", "kill", s.SessionID)
+		return err
 	}
 	return nil
 }

@@ -183,7 +183,7 @@ Releases hold no skills. Add only what the user chooses:
 - `hark-coordinator`: a top-level session plans, and hands the work to
   subagents. Needs `hark-model-choice` too, and the template below.
 - `hark-model-choice`: how to pick a subagent's model and effort.
-- `hark-schedule`: how to start a session later.
+- `hark-schedule`: how to start or wake a session later.
 
 **First `ls -l ~/.agents/skills`:** both ways below replace a skill of the same
 name, so ask before that.
