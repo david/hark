@@ -76,26 +76,29 @@ A subagent starts with no context. Every brief must stand on its own:
 - **What was tried** and why it did not work.
 - **Scope**: what to do and what to leave alone.
 
-Split large work into stages, one turn each, and check each result before you
-send the next stage to the same subagent. A context can't be compacted in the
-middle of a turn, so one long turn can fill it. Ask for output that is
-filtered at the source, such as only the failing tests, not whole logs.
+Split large work into stages that each end in a commit or a written result,
+such as each slice of a build, then proving it works, then fixing review
+findings. Check each result, and by default give the next stage a fresh
+subagent with a handoff brief: every step re-reads the whole context, so a long
+one costs more on each, long before the window is full. In the brief, ask the
+subagent to end its turn and hand off what is done and what is left if the job
+turns out much larger than described. Ask for output that is filtered at the
+source, such as only the failing tests, not whole logs.
 
 Reusing a subagent or starting a fresh one is a judgement. Weigh:
 
 - **What it already has**: files read, decisions it took part in, work done.
-  A follow-up in the same code is cheaper and safer there.
-- **Context left**: how full it is, and how much its last turn added, which
-  says whether its stages are too big:
+  A follow-up in the same code is safer there, and cheaper while its context is
+  small.
+- **Context size**: the tokens it holds, `used`, and how much its last turn
+  added, which says whether its stages are too big:
 
       hark session show ID | jq .context
 
-  `window` is `none` for a session whose runtime reported none, such as one
-  on another runtime: know its model's. One getting full gets a fresh
-  successor with a handoff brief, not another task, well before it would
-  need compacting.
+  Above about 150k tokens, start a fresh successor with a handoff brief, unless
+  the follow-up is very small.
 - **How related the work is**: unrelated work gets a fresh subagent, even if
-  the old one has room.
+  the old one is small.
 - **The prompt cache**: it lasts an hour, so one idle longer has lost it,
   which tilts toward a fresh one.
 
@@ -106,7 +109,11 @@ Follow the repository's own branch workflow, as its `AGENTS.md` describes it.
 Give each subagent that edits its own Git worktree. They never share one:
 their tests would use the same database and lock each other out. Read-only
 subagents may use the main checkout. A follow-up to the same subagent reuses
-its worktree.
+its worktree. A successor may take it over once the earlier subagent is done,
+unless the repository gives each branch one owner: then it creates a new branch
+and worktree stacked on the previous one (in hark,
+`hark worktree new <name> --from <branch>`), and the earlier branch gets no more
+commits.
 
 - In the brief, name the worktree path, its branch and the branch to start
   from, and make creating it the subagent's first step. Tell it to work and
@@ -124,7 +131,11 @@ its worktree.
   and local. Have them merged or rebased into `main` before anything is
   pushed, and push only `main`.
 - The subagent that merges a branch also removes its worktree and deletes the
-  branch with `git branch -d`.
+  branch with `git branch -d`, unless the repository says to keep them.
+- A stack merges through its last branch, which holds the earlier commits, and
+  is cleaned up as a whole. After a rebase `git branch -d` refuses the earlier
+  branches: once `git cherry <target> <branch>` shows only `-` lines, delete
+  them with `-D`.
 
 # Who the user talks to
 
