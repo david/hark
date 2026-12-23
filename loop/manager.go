@@ -553,21 +553,21 @@ func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed runtim
 	return m.runtimeSession(ctx, id, turn, number)
 }
 
-// runtimeSession returns the session's open runtime session, or opens it. A compacted fork made since the last turn
-// takes the open one's place here, before the turn reaches the runtime, so a turn never changes context midway.
+// runtimeSession returns the session's open runtime session, or opens it. One that waits to take over takes the open
+// one's place here, before the turn reaches the runtime, so a turn never changes context midway.
 func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn events.TurnID, number int) (runtimes.Session, error) {
-	spec, fork, err := m.sessionSpec(ctx, id)
+	spec, waiting, err := m.sessionSpec(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	m.mu.Lock()
 	open := m.sessions[id]
-	if open != nil && fork != nil {
+	if open != nil && waiting != nil {
 		delete(m.sessions, id)
 	}
 	m.mu.Unlock()
 	if open != nil {
-		if fork == nil {
+		if waiting == nil {
 			return open, nil
 		}
 		m.wg.Go(func() {
@@ -577,9 +577,9 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 		})
 	}
 	spec.Resume.Before = number
-	if fork != nil {
-		spec.Resume.RuntimeSessionID, spec.Resume.Compacted = fork.id.String(), true
-		if spec.Resume.Briefing, err = Briefing(ctx, m.cfg.Store, id, turn, fork.coversTo.Int()); err != nil {
+	if waiting != nil {
+		spec.Resume.RuntimeSessionID, spec.Resume.Compacted = waiting.id.String(), true
+		if spec.Resume.Briefing, err = compactionBriefing(ctx, m.cfg.Store, id, turn, waiting.coversTo.Int()); err != nil {
 			return nil, err
 		}
 	}
@@ -609,13 +609,13 @@ type sessionSpec struct {
 }
 
 // sessionSpec is what a runtime needs to launch the session on the runtime session it is bound to, the same for its
-// turns and for a compaction, and the compacted fork that takes the bound one's place at the next turn, if any.
-func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (sessionSpec, *pendingFork, error) {
+// turns and for a compaction, and the one that waits to take its place at the next turn, if any.
+func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (sessionSpec, *target, error) {
 	var created *events.SessionCreated
 	var script *events.Script
-	var current binding
+	var bound binding
 	err := core.Load(ctx, m.cfg.Store,
-		bindingFact(id, &current),
+		bindingFact(id, &bound),
 		core.NewFact(&created, []core.Tag{id.Tag()},
 			core.On(func(_ *events.SessionCreated, e events.SessionCreated) *events.SessionCreated { return &e }),
 		),
@@ -649,9 +649,9 @@ func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (session
 			Cwd:          created.Cwd.String(),
 			SystemPrompt: created.SystemPrompt.String(),
 			Options:      optionsJSON,
-			Resume:       runtimes.Resume{RuntimeSessionID: cmp.Or(current.bound, "none")},
+			Resume:       runtimes.Resume{RuntimeSessionID: cmp.Or(bound.current, "none")},
 		},
 		runtime: runtime,
 		spawner: created.SpawnedBy,
-	}, current.fork, nil
+	}, bound.waiting, nil
 }

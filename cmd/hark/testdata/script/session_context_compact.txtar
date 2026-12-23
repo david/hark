@@ -31,3 +31,7 @@ exec hark session show 00000000-0000-7000-8000-000000000001
 stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":"none"\}'
 exec hark session list
 stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":"none"\}'
+
+# The failed turn was claude's own answer, so the note was given only once.
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -c conversation-compacted'
+stdout '^1$'

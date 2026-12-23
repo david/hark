@@ -34,15 +34,21 @@ func (c ContextSize) Compacted(e events.SessionCompacted) ContextSize {
 	return c
 }
 
-// Bound follows the loop's own rule for when a fork stops waiting: a turn bound it, or bound a runtime session that
-// started some other way, so that the fork is lost.
 func (c ContextSize) Bound(e events.RuntimeSessionBound) ContextSize {
 	if e.Start != events.StartedCompaction {
-		c.base, c.fork = 0, nil
-	} else if c.fork != nil && *c.fork == e.RuntimeSessionID {
+		c.base = 0
+	}
+	if c.fork != nil && UsesUp(e, *c.fork) {
 		c.fork = nil
 	}
 	return c
+}
+
+// UsesUp says whether a binding ends the wait of a compacted copy that was to take over: a turn bound that copy, or a
+// runtime session that started some other way, so that the copy is lost. A turn may still bind an older copy after a
+// newer one is done, which then goes on waiting.
+func UsesUp(e events.RuntimeSessionBound, waiting events.RuntimeSessionID) bool {
+	return e.Start != events.StartedCompaction || e.RuntimeSessionID == waiting
 }
 
 func (c ContextSize) TurnEnded(e events.TurnEnded) ContextSize {

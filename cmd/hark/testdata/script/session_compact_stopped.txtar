@@ -1,0 +1,50 @@
+# A server that stops after claude got the first prompt on a compacted copy,
+# but before it answered, leaves the copy waiting: the next server tells it all
+# again. When the copy's transcript is gone by then, hark's history takes the
+# place of both.
+claude-script reply compact_manual reply silent silent reply
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 runtime-session-bound 2
+exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 4; do sleep 0.01; done'
+server restart
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 runtime-session-bound 3
+exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 5; do sleep 0.01; done'
+exec sh -c 'sh prompt.sh 4 | grep "^\[message\|^three\|^<c"'
+cmp stdout again
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark message send --session 00000000-0000-7000-8000-000000000001 four
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+exec sh -c 'sh prompt.sh 5 | grep "^\[message\|^four\|^<c"'
+cmp stdout rebuilt
+
+-- again --
+<conversation-compacted>
+<conversation-catch-up>
+[message from user] Said meanwhile.
+[message from user] two
+three
+-- rebuilt --
+<conversation-checkpoint>
+[message from user] one
+[message from user] Said meanwhile.
+[message from user] two
+[message from user] three
+four
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

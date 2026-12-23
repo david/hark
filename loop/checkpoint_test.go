@@ -157,7 +157,7 @@ func TestAnOverlongHistoryLeavesOutTheOldestCommandsAndKeepsEveryMessageAndLastR
 			if err != nil {
 				t.Fatal(err)
 			}
-			briefing, err := Briefing(t.Context(), store, session, current, 1)
+			briefing, err := compactionBriefing(t.Context(), store, session, current, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,10 +216,10 @@ func TestABriefingIsTheNoteThenTheTurnsThatStartedAfterWhatTheForkCovers(t *test
 		covers int
 		want   string
 	}{
-		"one turn meanwhile": {3, compactionNote + "\n\n<conversation-catch-up>\n" + catchUpIntro + "\n[message from user] missed\n</conversation-catch-up>"},
+		"one turn meanwhile": {3, compactionNote + "\n\n<conversation-catch-up>\n" + compactionCatchUp + "\n[message from user] missed\n</conversation-catch-up>"},
 		"none meanwhile":     {6, compactionNote},
 	} {
-		got, err := Briefing(t.Context(), store, session, turn(2), saved[tc.covers].Position)
+		got, err := compactionBriefing(t.Context(), store, session, turn(2), saved[tc.covers].Position)
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got %q, %v; want %q", name, got, err, tc.want)
 		}

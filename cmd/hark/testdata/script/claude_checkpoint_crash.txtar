@@ -1,0 +1,40 @@
+# A new claude that dies before it answered may not have kept the history it
+# was given, though its transcript exists. The next one gets the history again.
+claude-script reply crash_long_error reply reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec sh prompt.sh 3
+cmp stdout told
+exec hark message send --session 00000000-0000-7000-8000-000000000001 four
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec sh prompt.sh 3
+cmp stdout nothing
+
+-- told --
+<conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[message from user] one
+[assistant] PELICAN
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] two
+</conversation-checkpoint>
+---
+three
+---
+-- nothing --
+four
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

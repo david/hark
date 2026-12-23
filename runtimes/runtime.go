@@ -82,7 +82,7 @@ type Resume struct {
 var ErrClosed = errors.New("the runtime session is closed")
 
 // TurnInput's Missed are earlier turns the runtime may never have received, oldest first. It gives them to the model
-// before the messages, but for those that a text it sends with them, the Resume's, already tells of.
+// before the messages; of those that a text it sends with them, the Resume's, already tells of, only the images.
 type TurnInput struct {
 	TurnID     string         `json:"turnId"`
 	TurnNumber int            `json:"turnNumber"`

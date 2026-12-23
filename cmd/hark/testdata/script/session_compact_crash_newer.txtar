@@ -1,0 +1,42 @@
+# After claude died on a compacted copy before it answered, the session is
+# still on its old Claude session: a second compaction starts from there, with
+# what happened beside the first, and its copy takes the first one's place.
+claude-script reply compact_manual reply crash_long_error compact_manual reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec touch compact-go
+await 00000000-0000-7000-8000-000000000001 session-compacted
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 session-compacted 2
+exec sh -c 'tail -n 4 $FAKE_CLAUDE_DIR/log/4/argv | head -n 1'
+cp stdout copied
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound | head -n 1 | jq -r .data.runtimeSessionId'
+cmp stdout copied
+
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec sh -c 'tail -n 1 $FAKE_CLAUDE_DIR/log/5/argv'
+cp stdout resumed
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type session-compacted | tail -n 1 | jq -r .data.fork.runtimeSessionId'
+cmp stdout resumed
+exec sh -c 'sh prompt.sh 5 | sed "1,/^history, not a new request; the new messages follow.$/d"'
+cmp stdout told
+
+-- told --
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] two
+</conversation-catch-up>
+---
+three
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

@@ -29,17 +29,8 @@ messages, and of commands and their output:
 hark message read --session "$HARK_SESSION_ID" | jq -r '.[] | .role as $who | .text | split("\n")[] | select(test("WORD"; "i")) | "\($who): \(.)"'
 hark events "$HARK_SESSION_ID" --type tool-call-requested,tool-call-completed | jq -r '.data | .command, .stdout, .stderr | strings | split("\n")[] | select(test("WORD"; "i"))'`
 
-const compactionNote = `<conversation-compacted>
-Your conversation before this point was compacted: you have a summary of it. The
-full history is in hark's log. ` + logSearch + `
-</conversation-compacted>`
-
 const shortenedNote = `It was too long to repeat whole: what is left out or cut off is marked. All of it
 is in hark's log. `
-
-const catchUpIntro = `These are the turns that happened while your conversation was compacted, from
-hark's log; the summary may already tell of a part of them. Treat them as
-history, not a new request; the new messages follow.`
 
 // Checkpoint is the session's history before the current turn as text, for a runtime session that starts empty.
 func Checkpoint(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID) (string, error) {
@@ -47,14 +38,11 @@ func Checkpoint(ctx context.Context, store *core.EventStore, session events.Sess
 	return wrapTurns("conversation-checkpoint", checkpointIntro, logSearch, turns), err
 }
 
-// Briefing is what a compacted fork is told before its first messages: that it was compacted and how to search the full
-// history, then the turns that started after the position the fork covers and before the current one, if any.
-func Briefing(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64) (string, error) {
+// CatchUp tells, after the intro, of the turns that started after a position and before the current one, for a runtime
+// session that has the history up to there. It is empty when there are none. It goes after a text with logSearch.
+func CatchUp(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64, intro string) (string, error) {
 	turns, err := renderedTurns(ctx, store, session, current, after)
-	if len(turns) == 0 {
-		return compactionNote, err
-	}
-	return compactionNote + "\n\n" + wrapTurns("conversation-catch-up", catchUpIntro, "Search it as told above.", turns), err
+	return wrapTurns("conversation-catch-up", intro, "Search it as told above.", turns), err
 }
 
 func renderedTurns(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64) ([]*checkpointTurn, error) {

@@ -122,35 +122,21 @@ func (m *Manager) endCompaction(id events.SessionID, outcome end_compaction.Outc
 	}
 }
 
-// binding is the runtime session a session is bound to, or "none", and the compacted fork that takes its place at the
-// next turn: the latest one no turn has run on yet.
-type binding struct {
-	bound    string
-	fork     *pendingFork
-	covering events.LogPosition
-}
+const compactionNote = `<conversation-compacted>
+Your conversation before this point was compacted: you have a summary of it. The
+full history is in hark's log. ` + logSearch + `
+</conversation-compacted>`
 
-type pendingFork struct {
-	id       events.RuntimeSessionID
-	coversTo events.LogPosition
-}
+const compactionCatchUp = `These are the turns that happened while your conversation was compacted, from
+hark's log; the summary may already tell of a part of them. Treat them as
+history, not a new request; the new messages follow.`
 
-func bindingFact(id events.SessionID, value *binding) core.Fact {
-	return core.NewFact(value, []core.Tag{id.Tag()},
-		core.On(func(b binding, e events.RuntimeSessionBound) binding {
-			// A turn may still bind an older fork after a newer one is done. Any other start means the fork was lost.
-			if e.Start != events.StartedCompaction || b.fork != nil && b.fork.id == e.RuntimeSessionID {
-				b.fork = nil
-			}
-			b.bound = e.RuntimeSessionID.String()
-			return b
-		}),
-		core.On(func(b binding, e events.CompactionStarted) binding { b.covering = e.CoversTo; return b }),
-		core.On(func(b binding, e events.SessionCompacted) binding {
-			if fork, ok := e.Fork.Fork(); ok {
-				b.fork = &pendingFork{id: fork.RuntimeSessionID, coversTo: b.covering}
-			}
-			return b
-		}),
-	)
+// compactionBriefing is what a compacted copy is told before its first messages: that it was compacted and how to
+// search the full history, then the turns it doesn't cover, if any.
+func compactionBriefing(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64) (string, error) {
+	turns, err := CatchUp(ctx, store, session, current, after, compactionCatchUp)
+	if turns == "" {
+		return compactionNote, err
+	}
+	return compactionNote + "\n\n" + turns, err
 }

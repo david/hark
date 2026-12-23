@@ -132,14 +132,24 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 		return
 	}
 	before := ""
+	var named []runtimes.InputImage
 	if opening != nil {
 		before = opening.before
 	}
 	if before != "" {
-		// It tells of the turns before the one this session was opened for. One lost since then isn't in it.
-		in.Missed = slices.DeleteFunc(slices.Clone(in.Missed), func(t runtimes.MissedTurn) bool { return t.Number < s.spec.Resume.Before })
+		// It tells of the turns before the one this session was opened for, but only names their images. One lost since
+		// then isn't in it.
+		in.Missed = slices.DeleteFunc(slices.Clone(in.Missed), func(t runtimes.MissedTurn) bool {
+			if t.Number >= s.spec.Resume.Before {
+				return false
+			}
+			for _, m := range t.Messages {
+				named = append(named, m.Images...)
+			}
+			return true
+		})
 	}
-	if err := p.write(newUserLine(in, before)); err != nil {
+	if err := p.write(newUserLine(in, before, named...)); err != nil {
 		fail("writing to claude failed: " + err.Error())
 		return
 	}
@@ -454,11 +464,15 @@ type textBlock struct {
 // Each image follows its message's text, after a sentence naming it by its [image n] tag, so the model knows which tag
 // names it. The tags are hark's, numbered per session with gaps; Claude Code adds notes of its own naming the files it
 // saves the images to, numbered differently, and the sentence keeps the two from reading as one numbering.
-// before is a text about the session's earlier turns, or empty; turns the model may have missed come after it.
-func newUserLine(in runtimes.TurnInput, before string) userLine {
+// before is a text about the session's earlier turns, or empty, followed by the images it names that the model may have
+// missed; turns that it doesn't tell of come after it.
+func newUserLine(in runtimes.TurnInput, before string, named ...runtimes.InputImage) userLine {
 	var content []contentBlock
 	if before != "" {
 		content = append(content, contentBlock{Type: "text", Text: before})
+	}
+	for _, image := range named {
+		content = append(content, imageContent(image)...)
 	}
 	content = append(content, missedContent(in.Missed)...)
 	for _, m := range in.Messages {

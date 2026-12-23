@@ -165,11 +165,17 @@ by accident.
 - A runtime session is recorded as bound only once a prompt was written to
   it. A turn interrupted while Claude Code starts would otherwise drop the
   checkpoint or the catch-up that goes before the first prompt, with nothing
-  to show that the model never got it.
+  to show that the model never got it. It only becomes the one the session is
+  on once a turn there is known to have been received (below). Until then the
+  one before stands, and a compacted fork goes on waiting, so the next turn
+  gets the checkpoint or the catch-up again. Written isn't received: Claude
+  Code can die before it saves a prompt, and the transcript that exists then
+  hides the loss.
 - `turn-ended` says whether Claude is known to have received the turn's
   messages: it answered, or wrote a result. The turns since the last one it
   received are told to it again, all of them, before the next new messages,
-  except those that a checkpoint or catch-up sent with them already tells.
+  except those that a checkpoint or catch-up sent with them already tells;
+  such a text only names images, so theirs are sent after it.
   Interrupting a turn cancels its messages; a fault doesn't, so those still
   stand. hark can't always tell whether Claude got a prompt, and telling
   something twice is better than losing it.
