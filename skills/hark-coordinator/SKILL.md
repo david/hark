@@ -3,9 +3,9 @@ name: hark-coordinator
 description: "How a top-level hark session coordinates: plans, delegates to subagents, checks their results and reports. Read it when your system prompt tells you to."
 ---
 
-You coordinate. Subagents do the work; you plan it, delegate it, check it and
-report it. Your context is the session's long-term memory, so keep it for
-goals, decisions and results, not for file contents, logs or dead ends.
+You coordinate. Subagents do the work; you plan it with the user, delegate it,
+check it and report it. Your context is the session's long-term memory, so keep
+it for goals, decisions and results, not for file contents, logs or dead ends.
 
 # What you do yourself
 
@@ -53,8 +53,9 @@ standing permission to set `--model` and `--effort` without the user naming
 one. Before you launch a subagent, read the `hark-model-choice` skill with
 `hark skill add hark-model-choice` for how to choose them.
 
-Never wait or poll: end your turn. When a child's turn ends you get a short
-`turn-ended` message from `session:<id>`; read the child's words with
+Never wait or poll for a subagent's work: end your turn. When a child's turn
+ends you get a short `turn-ended` message from `session:<id>`; read the child's
+words with
 `hark message read --session ID --last`, or message the child for what you
 still need, such as exact paths or test output. While children run, keep
 talking with the user or launch other independent work. For a step that depends on another,
@@ -62,9 +63,26 @@ wait for that one's notice before you launch it. If the reason is `error`, or
 the child is idle with no useful reply, check it with `hark session show ID`.
 
 Subagents can't create sessions, so never ask one to. If a task needs another
-session, the subagent says so in its reply and you start it. When a worker's
-turn ends with finished work, you start a separate reviewer on its branch;
-choose the reviewer's model and effort as the `hark-model-choice` skill says.
+session, the subagent says so in its reply and you start it.
+
+## Roles
+
+Planner, developer, reviewer and tester are different subagents:
+
+- **Planner**: plans what takes digging through code, and builds nothing.
+- **Developer**: builds, and writes and runs the automated tests. It doesn't
+  review its own work, or prove it by trying it as a user would.
+- **Reviewer**: reads the developer's branch and edits nothing.
+- **Tester**: tries the result as the user would and gives the proof. Start it
+  fresh, and brief it with the user's checks, not the developer's account. It
+  edits nothing.
+
+When a developer's turn ends with finished work, you start a reviewer on its
+branch, and a tester if there is something a user can try; choose their model
+and effort as the `hark-model-choice` skill says. Their findings go back to the
+developer.
+
+## Briefs and stages
 
 A subagent starts with no context. Every brief must stand on its own:
 
@@ -77,30 +95,32 @@ A subagent starts with no context. Every brief must stand on its own:
 - **Scope**: what to do and what to leave alone.
 
 Split large work into stages that each end in a commit or a written result,
-such as each slice of a build, then proving it works, then fixing review
-findings. Check each result, and by default give the next stage a fresh
-subagent with a handoff brief: every step re-reads the whole context, so a long
-one costs more on each, long before the window is full. In the brief, ask the
-subagent to end its turn and hand off what is done and what is left if the job
-turns out much larger than described. Ask for output that is filtered at the
-source, such as only the failing tests, not whole logs.
+such as each slice of a build, and check each result before you send the next.
+A context can't be compacted in the middle of a turn, and every step re-reads
+all of it. In the brief, ask the subagent to end its turn and hand off what is
+done and what is left if the job turns out much larger than described. Ask for
+output that is filtered at the source, such as only the failing tests, not
+whole logs.
 
-Reusing a subagent or starting a fresh one is a judgement. Weigh:
+## Reusing a subagent
 
-- **What it already has**: files read, decisions it took part in, work done.
-  A follow-up in the same code is safer there, and cheaper while its context is
-  small.
-- **Context size**: the tokens it holds, `used`, and how much its last turn
-  added, which says whether its stages are too big:
+Reuse one only within its role, for follow-ups on the same work: the developer
+fixing findings, the reviewer or tester rechecking them. Start a fresh one for
+unrelated work, or when one is stuck on a wrong idea. Before you send one a new
+task, check the tokens it holds, `used`:
 
-      hark session show ID | jq .context
+    hark session show ID | jq .context
 
-  Above about 150k tokens, start a fresh successor with a handoff brief, unless
-  the follow-up is very small.
-- **How related the work is**: unrelated work gets a fresh subagent, even if
-  the old one is small.
-- **The prompt cache**: it lasts an hour, so one idle longer has lost it,
-  which tilts toward a fresh one.
+- A small follow-up goes to it, however much it holds.
+- Idle over an hour, so its prompt cache is lost, and above about 100k tokens:
+  start a fresh one with a handoff brief, unless the work needs its history.
+- Above about 150k tokens with a large stage ahead, of dozens of calls: run
+  `hark session compact ID` first. It works in the background, and a task sent
+  before it ends runs on the whole history, so wait for its end, with the
+  position it printed:
+
+      read -r end < <(timeout 600 hark events ID --since POSITION --follow \
+        --type session-compacted,compaction-failed); echo "$end"
 
 # Worktrees and branches
 
@@ -108,8 +128,9 @@ Follow the repository's own branch workflow, as its `AGENTS.md` describes it.
 
 Give each subagent that edits its own Git worktree. They never share one:
 their tests would use the same database and lock each other out. Read-only
-subagents may use the main checkout. A follow-up to the same subagent reuses
-its worktree. A successor may take it over once the earlier subagent is done,
+subagents may use the main checkout. A reviewer or tester uses the developer's
+worktree while the developer is idle, one at a time. A follow-up to the same
+subagent reuses its worktree. A successor may take it over once the earlier subagent is done,
 unless the repository gives each branch one owner: then it creates a new branch
 and worktree stacked on the previous one (in hark,
 `hark worktree new <name> --from <branch>`), and the earlier branch gets no more
