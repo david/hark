@@ -541,19 +541,19 @@ func (m *Manager) wakeUp() {
 	}
 }
 
-func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed runtimes.Session, turn events.TurnID) (runtimes.Session, error) {
+func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed runtimes.Session, turn events.TurnID, number int) (runtimes.Session, error) {
 	m.mu.Lock()
 	if m.sessions[id] == closed {
 		delete(m.sessions, id)
 	}
 	m.mu.Unlock()
 	closed.Close()
-	return m.runtimeSession(ctx, id, turn)
+	return m.runtimeSession(ctx, id, turn, number)
 }
 
 // runtimeSession returns the session's open runtime session, or opens it. A compacted fork made since the last turn
 // takes the open one's place here, before the turn reaches the runtime, so a turn never changes context midway.
-func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn events.TurnID) (runtimes.Session, error) {
+func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn events.TurnID, number int) (runtimes.Session, error) {
 	spec, fork, err := m.sessionSpec(ctx, id)
 	if err != nil {
 		return nil, err
@@ -574,6 +574,7 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 			}
 		})
 	}
+	spec.Resume.Before = number
 	if fork != nil {
 		spec.Resume.RuntimeSessionID, spec.Resume.Compacted = fork.id.String(), true
 		if spec.Resume.Briefing, err = Briefing(ctx, m.cfg.Store, id, turn, fork.coversTo.Int()); err != nil {

@@ -387,6 +387,13 @@ by accident.
   it. A turn interrupted while Claude Code starts would otherwise drop the
   checkpoint or the catch-up that goes before the first prompt, with nothing
   to show that the model never got it.
+- `turn-ended` says whether Claude is known to have received the turn's
+  messages: it answered, or wrote a result. The turns since the last one it
+  received are told to it again, all of them, before the next new messages,
+  except those that a checkpoint or catch-up sent with them already tells.
+  Interrupting a turn cancels its messages; a fault doesn't, so those still
+  stand. hark can't always tell whether Claude got a prompt, and telling
+  something twice is better than losing it.
 - Claude Code adds content hark doesn't control or see: its billing header
   and an identity line before hark's prompt, a `<system-reminder>` with the
   account's email in a session's first user message

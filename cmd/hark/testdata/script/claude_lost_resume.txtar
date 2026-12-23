@@ -1,0 +1,79 @@
+# A turn interrupted while claude starts to resume its session never reaches
+# it. The next message tells claude of it, once, also after a server restart.
+claude-script reply reply_resumed reply_resumed reply_resumed
+exec touch started
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'hi'
+await 00000000-0000-7000-8000-000000000001 turn-ended 1
+server restart
+exec rm -f started
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Use port 4711.'
+await 00000000-0000-7000-8000-000000000001 turn-started 2
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'again'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec sh prompt.sh 3
+cmp stdout told
+exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+stdout -count=1 '"type"'
+
+# Claude answered that turn, so nothing is told twice.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'and again'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec sh prompt.sh 3
+cmp stdout nothing
+
+# A server that stops while claude starts cuts the turn off: nobody cancelled
+# it. Archiving the session in between changes nothing.
+server restart
+exec rm -f started
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'Use port 4712.'
+await 00000000-0000-7000-8000-000000000001 turn-started 5
+exec timeout 30 sh -c 'until test -e $FAKE_CLAUDE_DIR/log/4/pid; do sleep 0.01; done'
+server restart
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+exec hark session archive 00000000-0000-7000-8000-000000000001
+exec hark session unarchive 00000000-0000-7000-8000-000000000001
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'go on'
+await 00000000-0000-7000-8000-000000000001 turn-ended 6
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -c 4712'
+stdout '^1$'
+exec sh prompt.sh 5
+cmp stdout cut-off
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }
+-- told --
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn was stopped before you answered. Don't carry out its requests unless the new messages ask for it.
+[message from user] Use port 4711.
+</undelivered-messages>
+---
+again
+---
+-- nothing --
+and again
+---
+-- cut-off --
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] Use port 4712.
+</undelivered-messages>
+---
+go on
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

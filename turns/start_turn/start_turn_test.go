@@ -134,3 +134,53 @@ func TestAnArchivedSessionStartsNoTurn(t *testing.T) {
 		t.Errorf("got %v, want ErrArchived", err)
 	}
 }
+
+func TestAStartTellsOfTheTurnsLostSinceTheLastOneReceived(t *testing.T) {
+	lost := func(n int, reason events.TurnEndReason) events.TurnEnded {
+		e := ended(n)
+		e.Reason, e.Prompt = reason, events.PromptUnconfirmed
+		return e
+	}
+	unknown := func(n int) events.TurnEnded {
+		e := ended(n)
+		e.Prompt = events.PromptUnknown
+		return e
+	}
+	for name, tc := range map[string]struct {
+		ends []events.TurnEnded
+		want string
+	}{
+		"none":                    {[]events.TurnEnded{ended(1)}, ""},
+		"every one, in order":     {[]events.TurnEnded{ended(1), lost(2, events.TurnInterrupted), lost(3, events.TurnFailed), lost(4, events.TurnFailed), lost(5, events.TurnInterrupted)}, "2 interrupted, 3 error, 4 error, 5 interrupted, "},
+		"none once received":      {[]events.TurnEnded{lost(1, events.TurnFailed), ended(2)}, ""},
+		"only those after it":     {[]events.TurnEnded{lost(1, events.TurnFailed), ended(2), lost(3, events.TurnFailed)}, "3 error, "},
+		"never one from long ago": {[]events.TurnEnded{unknown(1)}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := storetest.NewStore(t)
+			storetest.Given(t, store, storetest.SessionCreated(sessionID))
+			for i, end := range tc.ends {
+				storetest.Given(t, store, received(i+1))
+				if _, err := start(t, store, i+1); err != nil {
+					t.Fatal(err)
+				}
+				storetest.Given(t, store, end)
+			}
+			next := len(tc.ends) + 1
+			storetest.Given(t, store, received(next))
+
+			started, err := start(t, store, next)
+
+			got := ""
+			for _, turn := range started.Lost {
+				got += fmt.Sprintf("%d %s, ", turn.Number, turn.Reason)
+				if !reflect.DeepEqual(turn.Messages, []events.MessageReceived{received(turn.Number)}) {
+					t.Errorf("turn %d has %+v", turn.Number, turn.Messages)
+				}
+			}
+			if err != nil || got != tc.want || len(started.Messages) != 1 {
+				t.Errorf("got %q and %d messages, %v; want %q", got, len(started.Messages), err, tc.want)
+			}
+		})
+	}
+}

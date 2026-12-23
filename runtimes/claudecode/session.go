@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -130,11 +131,15 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 		send(runtimes.Event{Type: runtimes.TurnResult, StopReason: "none"})
 		return
 	}
-	var before []string
-	if opening != nil && opening.before != "" {
-		before = append(before, opening.before)
+	before := ""
+	if opening != nil {
+		before = opening.before
 	}
-	if err := p.write(newUserLine(in, before...)); err != nil {
+	if before != "" {
+		// It tells of the turns before the one this session was opened for. One lost since then isn't in it.
+		in.Missed = slices.DeleteFunc(slices.Clone(in.Missed), func(t runtimes.MissedTurn) bool { return t.Number < s.spec.Resume.Before })
+	}
+	if err := p.write(newUserLine(in, before)); err != nil {
 		fail("writing to claude failed: " + err.Error())
 		return
 	}
@@ -449,11 +454,13 @@ type textBlock struct {
 // Each image follows its message's text, after a sentence naming it by its [image n] tag, so the model knows which tag
 // names it. The tags are hark's, numbered per session with gaps; Claude Code adds notes of its own naming the files it
 // saves the images to, numbered differently, and the sentence keeps the two from reading as one numbering.
-func newUserLine(in runtimes.TurnInput, before ...string) userLine {
+// before is a text about the session's earlier turns, or empty; turns the model may have missed come after it.
+func newUserLine(in runtimes.TurnInput, before string) userLine {
 	var content []contentBlock
-	for _, text := range before {
-		content = append(content, contentBlock{Type: "text", Text: text})
+	if before != "" {
+		content = append(content, contentBlock{Type: "text", Text: before})
 	}
+	content = append(content, missedContent(in.Missed)...)
 	for _, m := range in.Messages {
 		text := m.Text
 		if m.From != "user" {
@@ -461,13 +468,41 @@ func newUserLine(in runtimes.TurnInput, before ...string) userLine {
 		}
 		content = append(content, contentBlock{Type: "text", Text: text})
 		for _, image := range m.Images {
-			content = append(content,
-				contentBlock{Type: "text", Text: fmt.Sprintf("The next image is [image %d].", image.Number)},
-				contentBlock{Type: "image", Source: &imageSource{Type: "base64", MediaType: image.MediaType, Data: image.Data}},
-			)
+			content = append(content, imageContent(image)...)
 		}
 	}
 	return userLine{Type: "user", UUID: in.TurnID, Message: userMessage{Role: "user", Content: content}, ClientComposed: true}
+}
+
+func imageContent(image runtimes.InputImage) []contentBlock {
+	return []contentBlock{
+		{Type: "text", Text: fmt.Sprintf("The next image is [image %d].", image.Number)},
+		{Type: "image", Source: &imageSource{Type: "base64", MediaType: image.MediaType, Data: image.Data}},
+	}
+}
+
+const missedIntro = `These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.`
+
+// missedContent is one tagged text with the turns the model may have missed, then their images.
+func missedContent(missed []runtimes.MissedTurn) []contentBlock {
+	if len(missed) == 0 {
+		return nil
+	}
+	var text strings.Builder
+	var images []contentBlock
+	text.WriteString("<undelivered-messages>\n" + missedIntro + "\n")
+	for _, t := range missed {
+		text.WriteString("\n" + t.Note + "\n")
+		for _, m := range t.Messages {
+			fmt.Fprintf(&text, "[message from %s] %s\n", m.From, m.Text)
+			for _, image := range m.Images {
+				images = append(images, imageContent(image)...)
+			}
+		}
+	}
+	text.WriteString("</undelivered-messages>")
+	return append([]contentBlock{{Type: "text", Text: text.String()}}, images...)
 }
 
 func (s *session) Interrupt(ctx context.Context) error {

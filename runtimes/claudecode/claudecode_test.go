@@ -147,7 +147,7 @@ func TestMessagesFromOtherSessionsSayWhoSentThem(t *testing.T) {
 	got := newUserLine(runtimes.TurnInput{TurnID: "t-1", Messages: []runtimes.InputMessage{
 		{From: "user", Text: "hi"},
 		{From: "session:00000000-0000-7000-8000-000000000009", Text: "done"},
-	}})
+	}}, "")
 	want := []contentBlock{{Type: "text", Text: "hi"}, {Type: "text", Text: "Message from session:00000000-0000-7000-8000-000000000009:\n\ndone"}}
 	if got.UUID != "t-1" || !got.ClientComposed || !reflect.DeepEqual(got.Message.Content, want) {
 		t.Errorf("got %+v", got)
@@ -160,7 +160,7 @@ func TestEachImageFollowsItsMessageAfterItsTag(t *testing.T) {
 			{Number: 2, MediaType: "image/png", Data: []byte("png")},
 			{Number: 5, MediaType: "image/jpeg", Data: []byte("jpg")},
 		}},
-	}})
+	}}, "")
 	line, err := json.Marshal(got.Message.Content)
 	if err != nil {
 		t.Fatal(err)

@@ -1,5 +1,5 @@
 # An interrupt while claude is still starting isn't lost: the prompt never
-# reaches claude, and the turn ends as interrupted.
+# reaches claude, and the turn ends as interrupted. It starts nothing else.
 claude-script reply reply
 server start
 exec hark session new
@@ -15,13 +15,33 @@ exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
 stdout '"subtype":"initialize"'
 ! stdout '"type":"user"'
 
-# The next message runs normally in the same claude.
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-started
+stdout -count=1 '"type"'
+
+# The next message runs normally in the same claude, which is told of the one
+# it missed first.
 exec hark message send --session 00000000-0000-7000-8000-000000000001 again
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
 stdout '"text":"PELICAN"'
 ! exists $FAKE_CLAUDE_DIR/log/2
+exec sh prompt.sh 1
+cmp stdout told
 
 -- hark.toml --
 [claude]
 env = { FAKE_CLAUDE_START_AFTER = "started" }
+-- told --
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn was stopped before you answered. Don't carry out its requests unless the new messages ask for it.
+[message from user] hi
+</undelivered-messages>
+---
+again
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

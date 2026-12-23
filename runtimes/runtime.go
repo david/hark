@@ -67,22 +67,34 @@ type SessionSpec struct {
 // Resume is what a runtime needs to continue a session: the runtime session it is bound to, or "none", and hark's
 // history before the current turn as a checkpoint text, for when the runtime session can't be resumed. Compacted says
 // the runtime session is a compacted fork no turn ran on yet: the first turn reports it as bound, and gives the model
-// Briefing before its messages, which says that it was compacted and what happened since the fork.
+// Briefing before its messages, which says that it was compacted and what happened since the fork. Before is the number
+// of the turn the session was opened for: Checkpoint and Briefing tell of the turns before it, lost ones included.
 type Resume struct {
 	RuntimeSessionID string `json:"runtimeSessionId"`
 	Checkpoint       string `json:"checkpoint"`
 	Compacted        bool   `json:"compacted"`
 	Briefing         string `json:"briefing"`
+	Before           int    `json:"before"`
 }
 
 // ErrClosed is Turn's error for a Session that can run no more turns, such as one whose runtime process stopped.
 // The caller opens a new Session, with a fresh Resume.
 var ErrClosed = errors.New("the runtime session is closed")
 
+// TurnInput's Missed are earlier turns the runtime may never have received, oldest first. It gives them to the model
+// before the messages, but for those that a text it sends with them, the Resume's, already tells of.
 type TurnInput struct {
 	TurnID     string         `json:"turnId"`
 	TurnNumber int            `json:"turnNumber"`
+	Missed     []MissedTurn   `json:"missed,omitempty"`
 	Messages   []InputMessage `json:"messages"`
+}
+
+// MissedTurn's Note tells the model how the turn ended and whether its messages still count.
+type MissedTurn struct {
+	Number   int            `json:"number"`
+	Note     string         `json:"note"`
+	Messages []InputMessage `json:"messages"`
 }
 
 type InputMessage struct {

@@ -1,0 +1,37 @@
+# When claude dies after it was sent a prompt but before it answered, it may
+# not have kept it, so the next message tells it again.
+claude-script crash_long_error reply_resumed crash reply_resumed
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'
+await 00000000-0000-7000-8000-000000000001 turn-ended 1
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'two'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec sh prompt.sh 2
+cmp stdout told
+
+# When it had begun to answer, it did get it.
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'three'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'four'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec sh prompt.sh 3
+cmp stdout nothing
+
+-- told --
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] one
+</undelivered-messages>
+---
+two
+---
+-- nothing --
+four
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

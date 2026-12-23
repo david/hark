@@ -33,3 +33,7 @@ exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
 stdout -count=1 '"reason":"completed".*\n.*\n.*"reason":"completed"'
 exec cat $FAKE_CLAUDE_DIR/log/2/argv
 stdout '^--resume$'
+
+# Claude answered in the interrupted turns, so nothing is told again.
+! exists $FAKE_CLAUDE_DIR/log/3
+! exec grep -r undelivered-messages $FAKE_CLAUDE_DIR/log

@@ -1,0 +1,48 @@
+# A new claude that is still starting with hark's history when its turn is
+# interrupted gets both with the next prompt: the history, and that turn.
+claude-script reply reply
+exec touch started
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+exec rm -f started
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-started 2
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+! exists $FAKE_CLAUDE_DIR/log/3
+exec sh prompt.sh 2
+cmp stdout told
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }
+-- told --
+<conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[message from user] one
+[assistant] PELICAN
+</conversation-checkpoint>
+---
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn was stopped before you answered. Don't carry out its requests unless the new messages ask for it.
+[message from user] two
+</undelivered-messages>
+---
+three
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

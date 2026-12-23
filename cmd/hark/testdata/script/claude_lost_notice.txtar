@@ -1,0 +1,40 @@
+# A notice about a changed file that was lost with a stopped turn still counts.
+claude-script reply reply
+exec touch proj/started
+server start
+exec hark session new --cwd proj
+exec rm -f proj/started
+cp new.md proj/AGENTS.md
+exec rm -f proj/started
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'
+await 00000000-0000-7000-8000-000000000001 turn-started 1
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch proj/started
+await 00000000-0000-7000-8000-000000000001 turn-ended 1
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'two'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec sh prompt.sh 1
+cmp stdout told
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_START_AFTER = "started" }
+-- proj/AGENTS.md --
+Old rules.
+-- new.md --
+New rules.
+-- told --
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn was stopped before you answered. Don't carry out its requests unless the new messages ask for it. Notices about changed files, skills or other sessions still hold.
+[message from user] one
+[message from system] File WORK/proj/AGENTS.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add WORK/proj/AGENTS.md`.
+</undelivered-messages>
+---
+two
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

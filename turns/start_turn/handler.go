@@ -21,6 +21,8 @@ type session struct {
 	openTurn bool
 	turns    int
 	pending  []events.MessageReceived
+	latest   Turn
+	lost     []Turn
 }
 
 func sessionState(id events.SessionID, state *session) core.Fact {
@@ -35,14 +37,30 @@ func sessionState(id events.SessionID, state *session) core.Fact {
 		}),
 		core.On(func(s session, e events.TurnStarted) session {
 			consumed := e.MessageIDs.IDs()
-			s.pending = slices.DeleteFunc(slices.Clone(s.pending), func(m events.MessageReceived) bool {
-				return slices.Contains(consumed, m.MessageID)
-			})
 			s.openTurn = true
 			s.turns++
+			s.latest = Turn{Number: s.turns}
+			var pending []events.MessageReceived
+			for _, m := range s.pending {
+				if slices.Contains(consumed, m.MessageID) {
+					s.latest.Messages = append(s.latest.Messages, m)
+				} else {
+					pending = append(pending, m)
+				}
+			}
+			s.pending = pending
 			return s
 		}),
-		core.On(func(s session, _ events.TurnEnded) session { s.openTurn = false; return s }),
+		core.On(func(s session, e events.TurnEnded) session {
+			s.openTurn = false
+			if e.Prompt != events.PromptUnconfirmed {
+				s.lost = nil
+				return s
+			}
+			s.latest.Reason = e.Reason
+			s.lost = append(slices.Clip(s.lost), s.latest)
+			return s
+		}),
 	)
 }
 

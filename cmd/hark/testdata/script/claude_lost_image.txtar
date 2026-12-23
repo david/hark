@@ -1,0 +1,65 @@
+# A lost message's images come with it. One that can't be loaded, which fails
+# the turn that brings it, is only named after that: it fails no other turn.
+exec sh -c 'printf ''\211PNG\r\n\032\nabc'' > a.png; printf ''\211PNG\r\n\032\nxyz'' > b.png'
+claude-script reply reply
+exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\n" > hark.toml; ln -s "$HARK_BIN/claude" claude'
+server start
+exec hark session new
+exec rm claude
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image a.png 'see [image]'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec sh -c 'ln -s "$HARK_BIN/claude" claude'
+sql 'pragma busy_timeout=5000; create trigger lose after insert on images begin delete from images where id = new.id; end'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image b.png 'and [image]'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout 'loading image 2 of a message: no such image'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'go on'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec sh -c 'sh prompt.sh 1 | sed "s|images/[0-9a-f-]*|images/ID|"'
+cmp stdout told
+
+# Such a turn is told also when the claude that was opened for it has older
+# history to be told, which doesn't hold the turn itself.
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl; cat a.png b.png > c.png'
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image c.png 'last [image]'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec hark message send --session 00000000-0000-7000-8000-000000000001 end
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+exec sh -c 'sh prompt.sh 2 | grep -E "^(<|.message|end)"'
+cmp stdout history
+
+-- history --
+<conversation-checkpoint>
+[message from user] see [image 1] (attached, not shown here: [image 1])
+[message from user] and [image 2] (attached, not shown here: [image 2])
+[message from user] go on
+</conversation-checkpoint>
+<undelivered-messages>
+[message from user] last [image 3]
+</undelivered-messages>
+end
+-- told --
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] see [image 1]
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] and [image 2]
+[not shown here: [image 2]; save it with: curl -sf --unix-socket "$HARK_SERVER" -o image http://hark/images/ID]
+</undelivered-messages>
+---
+The next image is [image 1].
+---
+image
+---
+go on
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

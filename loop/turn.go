@@ -101,7 +101,7 @@ func (m *Manager) inputImages(ctx context.Context, refs events.ImageList) ([]run
 
 func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Started) end_turn.Outcome {
 	defer w.finishBash()
-	session, err := m.runtimeSession(w.ctx, w.sessionID, turnID)
+	session, err := m.runtimeSession(w.ctx, w.sessionID, turnID, started.Number)
 	if err != nil {
 		return m.failed(w, err)
 	}
@@ -118,9 +118,10 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 			Images:    images,
 		})
 	}
+	input.Missed = m.missedTurns(w, started.Lost, input.Messages)
 	stream, err := session.Turn(w.ctx, input)
 	if errors.Is(err, runtimes.ErrClosed) {
-		if session, err = m.reopen(w.ctx, w.sessionID, session, turnID); err == nil {
+		if session, err = m.reopen(w.ctx, w.sessionID, session, turnID, started.Number); err == nil {
 			stream, err = session.Turn(w.ctx, input)
 		}
 	}

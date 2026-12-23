@@ -64,6 +64,7 @@ func renderedTurns(ctx context.Context, store *core.EventStore, session events.S
 		events.AssistantMessageCompleted{}.Type(),
 		events.ToolCallRequested{}.Type(),
 		events.ToolCallCompleted{}.Type(),
+		events.TurnEnded{}.Type(),
 	}}}, 0, 0)
 	if err != nil {
 		return nil, err
@@ -77,6 +78,7 @@ const (
 	messageItem itemKind = iota
 	replyItem
 	callItem
+	noteItem
 )
 
 // checkpointItem is a line of a turn's history. short is what it is cut to when the history is too long; a call is left
@@ -91,8 +93,16 @@ func (i *checkpointItem) set(text, short string) {
 	i.text, i.short = text, short
 }
 
+// checkpointTurn's first item is its note, blank unless the runtime may never have received the turn's messages. others
+// says that some of them weren't from the user.
 type checkpointTurn struct {
-	items []*checkpointItem
+	items  []*checkpointItem
+	others bool
+}
+
+type unreceivedTurn struct {
+	*checkpointTurn
+	reason events.TurnEndReason
 }
 
 type reply struct {
@@ -108,6 +118,7 @@ func renderTurns(history []core.StoredEvent, current events.TurnID, after int64)
 	var order []*checkpointTurn
 	replies := map[events.MessageID]*reply{}
 	calls := map[events.ToolCallID]*checkpointItem{}
+	var lost []unreceivedTurn
 	add := func(turn events.TurnID, kind itemKind) *checkpointItem {
 		t := turns[turn]
 		if t == nil {
@@ -136,6 +147,7 @@ func renderTurns(history []core.StoredEvent, current events.TurnID, after int64)
 			t := &checkpointTurn{}
 			turns[e.TurnID] = t
 			order = append(order, t)
+			add(e.TurnID, noteItem)
 			for _, id := range e.MessageIDs.IDs() {
 				message, ok := received[id]
 				if !ok {
@@ -148,6 +160,7 @@ func renderTurns(history []core.StoredEvent, current events.TurnID, after int64)
 				line := func(text string) string {
 					return fmt.Sprintf("[message from %s] %s%s", m.From, text, imagesNote(m.Images))
 				}
+				t.others = t.others || m.From.String() != "user"
 				add(e.TurnID, messageItem).set(line(m.Text.String()), line(clip(m.Text.String(), message.Position)))
 			}
 		case events.AssistantTextAppended{}.Type():
@@ -191,7 +204,28 @@ func renderTurns(history []core.StoredEvent, current events.TurnID, after int64)
 				item.text += fmt.Sprintf("\n[exit %d] stdout: %s / stderr: %s", e.ExitCode.Int(),
 					clip(e.Stdout.String(), stored.Position), clip(e.Stderr.String(), stored.Position))
 			}
+		case events.TurnEnded{}.Type():
+			e, err := core.Decode[events.TurnEnded](stored.Data)
+			if err != nil {
+				return nil, err
+			}
+			t := turns[e.TurnID]
+			if t == nil {
+				continue
+			}
+			if e.Prompt == events.PromptUnconfirmed {
+				lost = append(lost, unreceivedTurn{t, e.Reason})
+				continue
+			}
+			// The runtime received this turn, and with it the lost ones before.
+			for _, t := range lost {
+				t.note(toldAgainNote(t.reason))
+			}
+			lost = nil
 		}
+	}
+	for _, t := range lost {
+		t.note(lostNote(t.reason, t.others))
 	}
 	for _, r := range replies {
 		mark := "[assistant] "
@@ -203,10 +237,14 @@ func renderTurns(history []core.StoredEvent, current events.TurnID, after int64)
 	return order, nil
 }
 
+func (t *checkpointTurn) note(text string) {
+	t.items[0].set("["+text+"]", "["+text+"]")
+}
+
 func (t *checkpointTurn) size() int {
 	n := leftOutSize
 	for _, item := range t.items {
-		if !item.leftOut {
+		if !item.leftOut && item.text != "" {
 			n += len(item.text) + 1
 		}
 	}
@@ -233,6 +271,7 @@ func (t *checkpointTurn) render(b *strings.Builder) {
 	marked := false
 	for _, item := range t.items {
 		switch {
+		case item.text == "":
 		case !item.leftOut:
 			b.WriteString(item.text + "\n")
 		case !marked:
@@ -322,6 +361,10 @@ func callDetails(e events.ToolCallRequested) string {
 }
 
 func clip(output string, position int64) string {
+	return clipTo(output, fmt.Sprintf("[truncated, see event %d]", position))
+}
+
+func clipTo(output, mark string) string {
 	if len(output) <= checkpointOutput {
 		return output
 	}
@@ -329,7 +372,7 @@ func clip(output string, position int64) string {
 	for cut > 0 && !utf8Start(output[cut]) {
 		cut--
 	}
-	return output[:cut] + fmt.Sprintf("[truncated, see event %d]", position)
+	return output[:cut] + mark
 }
 
 func utf8Start(b byte) bool {

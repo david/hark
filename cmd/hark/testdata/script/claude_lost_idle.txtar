@@ -1,0 +1,35 @@
+# A claude that started but never got a prompt, then stopped for being idle,
+# is replaced by one that gets the lost turn with hark's history, once.
+claude-script reply
+server start
+exec hark session new
+exec rm -f started
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'
+await 00000000-0000-7000-8000-000000000001 turn-started 1
+exec hark session interrupt 00000000-0000-7000-8000-000000000001
+exec touch started
+await 00000000-0000-7000-8000-000000000001 turn-ended 1
+exec timeout 30 sh -c 'while kill -0 $(cat $FAKE_CLAUDE_DIR/log/1/pid) 2>/dev/null; do sleep 0.01; done'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'two'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec sh prompt.sh 2
+cmp stdout told
+
+-- hark.toml --
+[claude]
+idle-timeout = "50ms"
+env = { FAKE_CLAUDE_START_AFTER = "started" }
+-- told --
+<conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[This turn was stopped before you answered. Don't carry out its requests unless the new messages ask for it.]
+[message from user] one
+</conversation-checkpoint>
+---
+two
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

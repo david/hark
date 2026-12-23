@@ -1,0 +1,81 @@
+# A claude that starts without its transcript gets hark's history. A turn lost
+# before the session was opened is told there, marked, and one lost since then
+# in front of the new messages: each once.
+claude-script reply reply reply
+exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\n" > hark.toml; ln -s "$HARK_BIN/claude" claude'
+server start
+exec hark session new
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'
+await 00000000-0000-7000-8000-000000000001 turn-ended 1
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+exec rm claude
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'two'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'three'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'four'
+await 00000000-0000-7000-8000-000000000001 turn-ended 4
+exec sh -c 'ln -s "$HARK_BIN/claude" claude'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'five'
+await 00000000-0000-7000-8000-000000000001 turn-ended 5
+exec sh prompt.sh 2
+cmp stdout told
+
+# Once claude got them, a later history says so instead of asking for them.
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'six'
+await 00000000-0000-7000-8000-000000000001 turn-ended 6
+exec sh prompt.sh 3
+cmp stdout later
+
+-- told --
+<conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[message from user] one
+[assistant] PELICAN
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] two
+</conversation-checkpoint>
+---
+<undelivered-messages>
+These earlier messages may not have reached you. They are in the order they were
+sent; the new messages follow.
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] three
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] four
+</undelivered-messages>
+---
+five
+---
+-- later --
+<conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[message from user] one
+[assistant] PELICAN
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] two
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] three
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] four
+[message from user] five
+[assistant] PELICAN
+</conversation-checkpoint>
+---
+six
+---
+-- prompt.sh --
+# The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

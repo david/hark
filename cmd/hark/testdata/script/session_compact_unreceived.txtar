@@ -27,6 +27,8 @@ exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep 4711'
 stdout -count=1 '"type":"user"'
 stdout '<conversation-catch-up>.*Use port 4711\..*</conversation-catch-up>.*"text":"What now\?"'
 ! stdout 'Said meanwhile'
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -o 4711 | wc -l'
+stdout '^ *1$'
 
 -- hark.toml --
 [claude]

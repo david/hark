@@ -29,6 +29,11 @@ stdout -count=2 '"type"'
 stdout '"start":"compaction"'
 exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep What.now'
 stdout '<conversation-catch-up>.*Said meanwhile\..*</conversation-catch-up>.*"text":"What now\?"'
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -o Never.mind | wc -l'
+stdout '^ *1$'
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep What.now'
+stdout '\[This turn was stopped before you answered. Don''t carry out its requests unless the new messages ask for it.\]\\n\[message from user\] Never mind\.\\n</conversation-catch-up>'
+! stdout undelivered-messages
 
 -- hark.toml --
 [claude]
