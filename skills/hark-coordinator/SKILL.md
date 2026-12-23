@@ -113,7 +113,10 @@ task, check the tokens it holds, `used`:
 
 - A small follow-up goes to it, however much it holds.
 - Idle over an hour, so its prompt cache is lost, and above about 100k tokens:
-  start a fresh one with a handoff brief, unless the work needs its history.
+  start a fresh one. Give it a short brief and the old session's ID, to search
+  for what the brief doesn't cover (`hark message read --session ID`, and
+  `hark events ID` for the commands it ran), not to read in full. Never give a
+  tester the developer's session ID.
 - Above about 150k tokens with a large stage ahead, of dozens of calls: run
   `hark session compact ID` first. It works in the background, and a task sent
   before it ends runs on the whole history, so wait for its end, with the
