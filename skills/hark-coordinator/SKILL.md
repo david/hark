@@ -80,7 +80,7 @@ Planner, developer, reviewer and tester are different subagents:
 When a developer's turn ends with finished work, you start a reviewer on its
 branch, and a tester if there is something a user can try; choose their model
 and effort as the `hark-model-choice` skill says. Their findings go back to the
-developer.
+developer, unless the repository's rules say the user decides first.
 
 ## Briefs and stages
 

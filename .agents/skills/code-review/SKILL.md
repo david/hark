@@ -23,5 +23,7 @@ metadata:
 - Report only findings that pass the rule in `AGENTS.md`, most important
   first, each with what goes wrong if it's left alone.
 - Never fix findings automatically. The user decides.
-- Then prove the branch works: try it as a user would, against a server
-  private to the worktree (`AGENTS.md`, Commands).
+- Then the coordinating session starts a tester, a fresh session that didn't
+  build the branch, to prove it works. It works from the approved checks, tries
+  the branch as a user would, against a server private to the worktree
+  (`AGENTS.md`, Commands), and edits nothing.
