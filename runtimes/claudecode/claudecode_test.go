@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"hark/runtimes"
 )
@@ -242,6 +243,17 @@ func TestStoppingAClaudeThatStoppedReadingDoesNotWaitForAStuckWrite(t *testing.T
 	}
 	if err := <-written; err == nil {
 		t.Error("the stuck write succeeded")
+	}
+}
+
+func TestTheErrorTextIsValidWhereverItIsCut(t *testing.T) {
+	for _, end := range []string{"", "a", "ab"} {
+		var tail tail
+		tail.Write([]byte(strings.Repeat("…", stderrTail) + end))
+
+		if got := tail.text(); !utf8.ValidString(got) || !strings.HasSuffix(got, "……"+end) {
+			t.Errorf("after %q: valid %t, ends with %q", end, utf8.ValidString(got), got[len(got)-8:])
+		}
 	}
 }
 

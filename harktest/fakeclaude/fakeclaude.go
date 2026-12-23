@@ -440,6 +440,9 @@ func (f *fake) replay(b block) (int, bool) {
 		case "exit":
 			exitAfter, exitCode = e.count, e.code
 			continue
+		case "stderr":
+			f.stderr.Write(e.raw)
+			continue
 		case "wait-for":
 			for {
 				if _, err := os.Stat(e.file); err == nil {

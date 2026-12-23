@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -226,8 +227,8 @@ func (p *proc) status() string {
 
 func (p *proc) failure(what string) string {
 	message := fmt.Sprintf("%s with %s", what, p.status())
-	if tail := bytes.TrimSpace(p.stderr.bytes()); len(tail) > 0 {
-		message += ": " + string(tail)
+	if tail := p.stderr.text(); tail != "" {
+		message += ": " + tail
 	}
 	return message
 }
@@ -275,8 +276,9 @@ func (t *tail) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-func (t *tail) bytes() []byte {
+// text is valid UTF-8, which an event needs: the cut may have split a character, and claude may write any bytes.
+func (t *tail) text() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return bytes.Clone(t.data)
+	return strings.TrimSpace(strings.ToValidUTF8(string(t.data), "\uFFFD"))
 }

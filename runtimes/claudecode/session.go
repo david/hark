@@ -370,7 +370,7 @@ func (s *session) initialize(ctx context.Context, p *proc) error {
 		return fmt.Errorf("%w: %s", errRefused, p.failure("claude exited"))
 	case errors.Is(err, context.DeadlineExceeded):
 		message := fmt.Sprintf("claude did not start within %s", s.rt.cfg.StartTimeout)
-		if tail := strings.TrimSpace(string(p.stderr.bytes())); tail != "" {
+		if tail := p.stderr.text(); tail != "" {
 			message += ": " + tail
 		}
 		return errors.New(message)

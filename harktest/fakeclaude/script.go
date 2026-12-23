@@ -15,6 +15,7 @@ import (
 //	# sleep 5ms                 pause this long after each later line of the turn
 //	# exit 3 after 2 lines      exit with status 3 after writing the next 2 lines
 //	# deltas 2000 "text"        that many text_delta stream events for the current content block
+//	# stderr 2000 "text"        write that text that many times to stderr
 //	# ignore-interrupt          acknowledge interrupts but go on, as a stuck claude would
 //	# wait-for FILE             write nothing more until FILE exists, relative to the session's cwd
 //	# wait-interrupt            write nothing more until an interrupt comes
@@ -92,6 +93,18 @@ func parse(script []byte) ([]block, error) {
 						`{"type":"stream_event","event":{"type":"content_block_delta","index":%d,"delta":{"type":"text_delta","text":%s}},"session_id":"","parent_tool_use_id":null,"api_message_id":%q}`,
 						index, pieceJSON, message)})
 				}
+			case "stderr":
+				_, rest, _ := strings.Cut(text, "stderr")
+				countText, quoted, _ := strings.Cut(strings.TrimSpace(rest), " ")
+				count, err := strconv.Atoi(countText)
+				var piece string
+				if err == nil {
+					err = json.Unmarshal([]byte(strings.TrimSpace(quoted)), &piece)
+				}
+				if err != nil {
+					return nil, fail(`want # stderr N "text"`)
+				}
+				current.lines = append(current.lines, entry{directive: "stderr", raw: []byte(strings.Repeat(piece, count))})
 			case "ignore-interrupt":
 				current.ignoreInterrupt = true
 			case "wait-for":
