@@ -78,6 +78,9 @@ type model struct {
 	tally      tally
 	workers    count
 	sessions   count
+	limits     limits
+	limitsID   int
+	now        func() time.Time
 	conv       *conversation.Conversation
 	pending    []*pendingSend
 	input      textarea.Model
@@ -165,6 +168,7 @@ func newModel(ctx context.Context, a api, label string, session client.Session) 
 		stream:    make(chan streamMsg, 64),
 		changes:   make(chan change, 64),
 		tally:     tally{},
+		now:       time.Now,
 		conv:      conv,
 		input:     input,
 		view:      viewport.New(),
@@ -233,6 +237,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(append(m.received(msg), m.next)...)
 	case changesMsg:
 		return m.counted(msg)
+	case limitsTick:
+		return m.limitsDue(msg)
 	case titleMsg:
 		m.titles[msg.id] = msg.title
 		return nil

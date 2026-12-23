@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,14 +24,15 @@ type segment struct {
 	right bool
 }
 
-// Segments are placed in rank order, so a narrow bar drops the session count first, then the worker count, the model
-// and the context gauge, and only then cuts a notice, which answers what the user just did.
+// Segments are placed in rank order, so a narrow bar drops the session count first, then the worker count, the limits,
+// the model and the context gauge, and only then cuts a notice, which answers what the user just did.
 const (
 	noticeRank   = 3
 	contextRank  = 4
 	modelRank    = 5
-	workersRank  = 6
-	sessionsRank = 7
+	limitsRank   = 6
+	workersRank  = 7
+	sessionsRank = 8
 	minCut       = 8
 	groupGap     = 3
 )
@@ -77,7 +79,11 @@ func (m *model) segments(drawn bool) []segment {
 	if m.notice != "" {
 		segments = append(segments, segment{text: m.notice, rank: noticeRank})
 	}
-	return append(segments, segment{text: m.session.Model, rank: modelRank, right: true}, m.context(drawn))
+	return append(segments,
+		m.limitSegment("five_hour", "5h", fiveHourIcon, drawn),
+		m.limitSegment("seven_day", "week", weekIcon, drawn),
+		segment{text: m.session.Model, rank: modelRank, right: true},
+		m.context(drawn))
 }
 
 // tallySegment shows how many of a count are active, out of its total, or only the total when none are, and nothing
@@ -143,7 +149,9 @@ func sides(segments []segment, shown []string) (left, right []string) {
 }
 
 // statusLine fills width: the left group at its start and the right group at its end, at least groupGap blank columns
-// apart. Segments are placed by rank and dropped, or the left group's cut, where they don't fit.
+// apart. Segments are placed by rank. The left group's are cut or dropped where they don't fit, up to a notice; from
+// the context gauge on, the first rank that doesn't fit is dropped whole, with every rank after it. So one limit never
+// shows without the other, which would look like an account that has only that one.
 func (m *model) statusLine(width int) string {
 	segments := m.segments(true)
 	shown := make([]string, len(segments))
@@ -155,7 +163,7 @@ func (m *model) statusLine(width int) string {
 		}
 		return n
 	}
-	for rank := 0; rank <= sessionsRank; rank++ {
+	for rank := 0; rank <= noticeRank; rank++ {
 		for i, s := range segments {
 			if s.rank != rank {
 				continue
@@ -163,10 +171,22 @@ func (m *model) statusLine(width int) string {
 			shown[i] = s.text
 			if over := used() - width; over > 0 {
 				shown[i] = ""
-				if room := ansi.StringWidth(s.text) - over; rank <= noticeRank && room >= minCut {
+				if room := ansi.StringWidth(s.text) - over; room >= minCut {
 					shown[i] = ansi.Truncate(s.text, room, "…")
 				}
 			}
+		}
+	}
+	for rank := contextRank; rank <= sessionsRank; rank++ {
+		before := slices.Clone(shown)
+		for i, s := range segments {
+			if s.rank == rank {
+				shown[i] = s.text
+			}
+		}
+		if used() > width {
+			shown = before
+			break
 		}
 	}
 	// The bar's own text is grey, so it stays out of the way of the conversation; a segment with a paint keeps it.

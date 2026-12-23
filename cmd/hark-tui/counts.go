@@ -10,15 +10,17 @@ import (
 )
 
 // lifecyclePath is every event that changes which sessions exist, are archived, or are running a turn or have messages
-// queued for one.
-const lifecyclePath = "/events?type=session-created,message-received,turn-started,turn-ended,session-killed,session-archived,session-unarchived"
+// queued for one, and the subscription's limits, which any session may report.
+const lifecyclePath = "/events?type=session-created,message-received,turn-started,turn-ended,session-killed,session-archived,session-unarchived,rate-limit-observed"
 
 // A change is one lifecycle event, without the rest of its data: a session-created event holds a whole system prompt,
-// a message its text. The first change is the session list, which replaces the whole tally.
+// a message its text. The first change is the session list, which replaces the whole tally. One with limits changes no
+// session.
 type change struct {
 	kind, id, parent string
 	messages         []string
 	listed           tally
+	limits           limits
 }
 
 type tallied struct {
@@ -37,6 +39,9 @@ type count struct {
 }
 
 func lifecycle(e client.Event) (change, bool) {
+	if e.Name() == "rate-limit-observed" {
+		return change{limits: limitsOf(e)}, true
+	}
 	var data struct {
 		SessionID  string   `json:"sessionId"`
 		SpawnedBy  string   `json:"spawnedBy"`
@@ -150,7 +155,7 @@ func listed(list []client.Listed) (tally, int64) {
 	return t, position
 }
 
-// followSessions feeds the counts: one session list, then the lifecycle events after it, so the counts appear once,
+// followSessions feeds the counts and the limits: one session list, then the lifecycle events after it, so the counts appear once,
 // already right, without replaying every session's history. They're decoration: a list that fails is tried again, a
 // stream that fails leaves them as they were, and the conversation's own stream reports the connection.
 func (m *model) followSessions() {
@@ -206,7 +211,12 @@ func (m *model) nextChanges() tea.Msg {
 }
 
 func (m *model) counted(msg changesMsg) tea.Cmd {
+	cmds := []tea.Cmd{m.nextChanges}
 	for _, c := range msg.changes {
+		if c.limits != nil {
+			cmds = append(cmds, m.observed(c.limits))
+			continue
+		}
 		if c.listed != nil {
 			m.tally = c.listed
 			continue
@@ -214,5 +224,5 @@ func (m *model) counted(msg changesMsg) tea.Cmd {
 		m.tally.apply(c)
 	}
 	m.workers, m.sessions = m.tally.count(m.session.SessionID)
-	return m.nextChanges
+	return tea.Batch(cmds...)
 }
