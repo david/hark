@@ -97,6 +97,24 @@ func TestNothingPendingNoBackup(t *testing.T) {
 	}
 }
 
+func TestANewerDatabaseIsRefusedAndLeftAlone(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	if err := run(t, path, 2, at); err != nil {
+		t.Fatal(err)
+	}
+
+	err := run(t, path, 1, at)
+
+	want := "the database " + path + " is at version 2, but this hark only knows versions up to 1: a newer hark has used it. Install that hark or a newer one"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %s", err, want)
+	}
+	if got := backups(t, dir); len(got) != 0 {
+		t.Fatalf("backups = %v", got)
+	}
+}
+
 func TestBackupFailureStopsMigration(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "hark.db")

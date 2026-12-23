@@ -43,20 +43,21 @@ func up(ctx context.Context, log *slog.Logger, db *sql.DB, path string, fsys fs.
 	if err != nil {
 		return err
 	}
+	version, err := provider.GetDBVersion(ctx)
+	if err != nil {
+		return err
+	}
+	if known := newest(provider.ListSources()); version > known {
+		return fmt.Errorf("the database %s is at version %d, but this hark only knows versions up to %d: a newer hark has used it. Install that hark or a newer one", path, version, known)
+	}
 	backedUp := ""
 	pending, err := provider.HasPending(ctx)
 	if err != nil {
 		return err
 	}
-	if pending {
-		version, err := provider.GetDBVersion(ctx)
-		if err != nil {
+	if pending && version > 0 {
+		if backedUp, err = backup(ctx, log, db, path, version, now()); err != nil {
 			return err
-		}
-		if version > 0 {
-			if backedUp, err = backup(ctx, log, db, path, version, now()); err != nil {
-				return err
-			}
 		}
 	}
 	results, err := provider.Up(ctx)
@@ -67,6 +68,14 @@ func up(ctx context.Context, log *slog.Logger, db *sql.DB, path string, fsys fs.
 		prune(log, path, backedUp)
 	}
 	return err
+}
+
+func newest(sources []*goose.Source) int64 {
+	var version int64
+	for _, s := range sources {
+		version = max(version, s.Version)
+	}
+	return version
 }
 
 const keepBackups = 3

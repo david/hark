@@ -287,6 +287,7 @@ $hark session archive "$id"
 | Problem | Fix |
 |---|---|
 | `no hark server at …`, or a unit isn't `active` | `journalctl --user -u hark -n 30` (or `-u hark-compactor`, `-u hark-titler`); often a mistake in `hark.toml`. |
+| `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing: install the newest release again. |
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
 | `status=243/CREDENTIALS` | Rename `server-token.cred` to `server-token.cred.unused` and tell the user. On systemd older than 258, also remove `listen`, then `systemctl --user reset-failed` and start `hark`. Otherwise it was made for another user or machine: ask before making a new one, which every client needs. |
 | With `listen`, `hark` `failed` after a reboot | The private network wasn't up yet: `systemctl --user reset-failed hark && systemctl --user start hark`. |
