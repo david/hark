@@ -1,6 +1,7 @@
 package loop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -204,6 +205,7 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 	}
 	errs = append(errs, result.Errors...)
 	outcome.RuntimeCostUSD = result.RuntimeCostUSD
+	outcome.TurnCostUSD = result.TurnCostUSD
 	outcome.RuntimeAPIDurationMs = result.RuntimeAPIDurationMs
 	if outcome.Usage, err = usage(sum); err != nil {
 		errs = append(errs, err.Error())
@@ -217,7 +219,7 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 }
 
 func (m *Manager) bind(w *worker, turnID events.TurnID, event runtimes.Event) error {
-	command, err := bind_runtime_session.Parse(w.sessionID, turnID, event.RuntimeSessionID, event.Start)
+	command, err := bind_runtime_session.Parse(w.sessionID, turnID, event.RuntimeSessionID, event.Start, cmp.Or(event.CopyOf, "none"))
 	if err != nil {
 		return err
 	}

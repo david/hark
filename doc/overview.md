@@ -190,8 +190,10 @@ storage. The details of defining events are in the `event-modeling` skill.
   past sessions, and `turn-ended`'s `prompt` for past turns. An image's
   `dimensions` are `unknown` when its bytes don't tell them.
   A `context-loaded`'s `"skills":"none"` marks a load that isn't a skill
-  catalog. `session-compacted` has either a `turnId`, when the runtime
-  compacted itself in a turn, or a `fork`, when hark had a fork compacted. The Go zero value stays invalid, so "every field required, zero
+  catalog. `runtime-session-bound`'s `copyOf` is `none` unless the turn copied
+  another runtime session to run on. `session-compacted` has either a
+  `turnId`, when the runtime compacted itself in a turn, or a `fork`, when hark
+  had a fork compacted. The Go zero value stays invalid, so "every field required, zero
   rejected" still holds.
 - **Exception to "zero rejected": real zeros.** Values that may really be zero
   or empty (an exit code of 0, empty stdout, 0 tokens, a cost of 0, an empty

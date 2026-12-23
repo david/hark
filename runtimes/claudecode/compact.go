@@ -16,14 +16,12 @@ import (
 const forkExit = 10 * time.Second
 
 // Compact is where hark relies on how Claude Code compacts, as seen with 2.1.354:
-//   - --resume ID --fork-session --session-id NEW copies the session as NEW and leaves ID as it was. The other flags,
-//     the system prompt and the tool are the live session's, so the fork reads its cache.
+//   - It runs on a copy, as start says, so the session it is for can go on meanwhile.
 //   - A user message that is only /compact runs the command, but only with client_composed false. Otherwise the model
 //     gets it as text: a normal, paid turn.
 //   - A status line with compact_result success and a compact_boundary line say that it compacted. The result proves
 //     nothing: with no messages to compact it is a success too, and says so only in its text.
-//   - The tokens and cost are in the result's model_usage_since_last_result; its usage and its API time are zero.
-//     total_cost_usd may start from the original's total.
+//   - The tokens and cost are only in what sinceLastResult reads; the result's usage and its API time are zero.
 //   - Once claude has exited, --resume NEW continues from the summary.
 //
 // A fork whose compaction didn't finish is never resumed: what it holds is unknown.
@@ -117,15 +115,9 @@ func (c *compacting) result(raw []byte) (runtimes.Compaction, error) {
 	var said struct {
 		SessionID string `json:"session_id"`
 		Result    string `json:"result"`
-		Models    map[string]struct {
-			Input         int64   `json:"inputTokens"`
-			Output        int64   `json:"outputTokens"`
-			CacheRead     int64   `json:"cacheReadInputTokens"`
-			CacheCreation int64   `json:"cacheCreationInputTokens"`
-			CostUSD       float64 `json:"costUSD"`
-		} `json:"model_usage_since_last_result"`
 	}
-	if err := json.Unmarshal(raw, &said); err != nil {
+	used, cost, err := sinceLastResult(raw)
+	if err := errors.Join(err, json.Unmarshal(raw, &said)); err != nil {
 		return runtimes.Compaction{}, fmt.Errorf("claude's result could not be read: %w", err)
 	}
 	switch {
@@ -140,11 +132,11 @@ func (c *compacting) result(raw []byte) (runtimes.Compaction, error) {
 		RuntimeSessionID: c.fork,
 		Trigger:          c.boundary.Trigger,
 		PreTokens:        c.boundary.PreTokens,
+		Usage:            used,
 		RuntimeCostUSD:   ended.RuntimeCostUSD,
 	}
-	for _, m := range said.Models {
-		done.Usage = done.Usage.Plus(runtimes.Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheCreationTokens: m.CacheCreation})
-		done.CostUSD += m.CostUSD
+	if cost != nil {
+		done.CostUSD = *cost
 	}
 	return done, nil
 }

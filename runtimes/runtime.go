@@ -64,15 +64,22 @@ type SessionSpec struct {
 	Resume       Resume         `json:"resume"`
 }
 
-// Resume is what a runtime needs to continue a session: the runtime session it is bound to, or "none", and hark's
-// history before the current turn as a checkpoint text, for when the runtime session can't be resumed. Compacted says
-// the runtime session is a compacted fork no turn ran on yet: the first turn reports it as bound, and gives the model
-// Briefing before its messages, which says that it was compacted and what happened since the fork. Before is the number
-// of the turn the session was opened for: Checkpoint and Briefing tell of the turns before it, lost ones included.
+// Resume is what a runtime needs to continue a session: the runtime session to resume, or "none", and hark's history
+// before the current turn as a checkpoint text, for when it can't be resumed.
+//
+// Start is empty when the session already runs on that runtime session. Otherwise the first turn reports a binding with
+// this start, and gives the model Briefing, if any, before its messages: what happened that the runtime session doesn't
+// have. Copy has the turn run on a copy of the runtime session, which stays as it is; it needs a Start.
+//
+// Note goes before all of that, whenever the first turn reports a binding, also of a new runtime session. Before is the
+// number of the turn the session was opened for: Checkpoint and Briefing tell of the turns before it, lost ones
+// included, and Note of none.
 type Resume struct {
 	RuntimeSessionID string `json:"runtimeSessionId"`
 	Checkpoint       string `json:"checkpoint"`
-	Compacted        bool   `json:"compacted"`
+	Start            string `json:"start"`
+	Copy             bool   `json:"copy"`
+	Note             string `json:"note"`
 	Briefing         string `json:"briefing"`
 	Before           int    `json:"before"`
 }
@@ -129,7 +136,9 @@ const (
 
 // Event is one of the types above. CallID is the runtime's own key for one model call; the loop maps it to a hark message.
 // Received, in a turn-result, says that the model's side wrote the result, so it has the turn's messages; a result the
-// runtime makes up itself, as when its process never started, leaves it false.
+// runtime makes up itself, as when its process never started, leaves it false. RuntimeCostUSD is the runtime session's
+// running total, and TurnCostUSD what the turn itself cost; nil when not given. CopyOf, in a runtime-session-bound, is
+// the runtime session that was copied, if any.
 type Event struct {
 	Type                 string            `json:"type"`
 	CallID               string            `json:"callId,omitempty"`
@@ -140,6 +149,7 @@ type Event struct {
 	StopReason           string            `json:"stopReason,omitempty"`
 	RuntimeSessionID     string            `json:"runtimeSessionId,omitempty"`
 	Start                string            `json:"start,omitempty"`
+	CopyOf               string            `json:"copyOf,omitempty"`
 	RateLimits           []RateLimitWindow `json:"rateLimits,omitempty"`
 	Trigger              string            `json:"trigger,omitempty"`
 	PreTokens            int64             `json:"preTokens,omitempty"`
@@ -147,6 +157,7 @@ type Event struct {
 	Errors               []string          `json:"errors,omitempty"`
 	Usage                Usage             `json:"usage"`
 	RuntimeCostUSD       *float64          `json:"runtimeCostUsd,omitempty"`
+	TurnCostUSD          *float64          `json:"turnCostUsd,omitempty"`
 	RuntimeAPIDurationMs *int64            `json:"runtimeApiDurationMs,omitempty"`
 	Received             bool              `json:"received,omitempty"`
 }

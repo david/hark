@@ -41,15 +41,16 @@ var (
 	StartedNew        = SessionStart{"new"}
 	StartedCheckpoint = SessionStart{"checkpoint"}
 	StartedCompaction = SessionStart{"compaction"}
+	StartedCopy       = SessionStart{"copy"}
 )
 
 func ParseSessionStart(raw string) (SessionStart, error) {
-	for _, start := range []SessionStart{StartedNew, StartedCheckpoint, StartedCompaction} {
+	for _, start := range []SessionStart{StartedNew, StartedCheckpoint, StartedCompaction, StartedCopy} {
 		if start.value == raw {
 			return start, nil
 		}
 	}
-	return SessionStart{}, fmt.Errorf("invalid session start %q: want new, checkpoint or compaction", raw)
+	return SessionStart{}, fmt.Errorf("invalid session start %q: want new, checkpoint, compaction or copy", raw)
 }
 
 func (s SessionStart) String() string {
@@ -65,11 +66,51 @@ func (s *SessionStart) UnmarshalText(raw []byte) (err error) {
 	return err
 }
 
+// CopySource is the runtime session that a turn copied to make the one it ran on, or none when it copied nothing. A
+// compacted copy was made by its compaction, not by the turn that binds it.
+type CopySource struct {
+	none bool
+	id   RuntimeSessionID
+}
+
+func NoCopy() CopySource {
+	return CopySource{none: true}
+}
+
+func CopiedFrom(id RuntimeSessionID) CopySource {
+	return CopySource{id: id}
+}
+
+func (c CopySource) RuntimeSession() (RuntimeSessionID, bool) {
+	return c.id, !c.none
+}
+
+func (c CopySource) MarshalText() ([]byte, error) {
+	if c.none {
+		return []byte("none"), nil
+	}
+	return c.id.MarshalText()
+}
+
+func (c *CopySource) UnmarshalText(raw []byte) error {
+	if string(raw) == "none" {
+		*c = NoCopy()
+		return nil
+	}
+	id, err := ParseRuntimeSessionID(string(raw))
+	if err != nil {
+		return err
+	}
+	*c = CopiedFrom(id)
+	return nil
+}
+
 type RuntimeSessionBound struct {
 	SessionID        SessionID        `json:"sessionId"`
 	TurnID           TurnID           `json:"turnId"`
 	RuntimeSessionID RuntimeSessionID `json:"runtimeSessionId"`
 	Start            SessionStart     `json:"start"`
+	CopyOf           CopySource       `json:"copyOf"`
 }
 
 func (RuntimeSessionBound) Type() string {

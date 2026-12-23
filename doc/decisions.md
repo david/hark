@@ -161,7 +161,10 @@ by accident.
   cost: `session-compacted` holds what the compaction itself cost, and the
   fork's total then, which the next turn counts from. Claude Code gives no
   such figure for API time, so the first turn on a fork counts at most as
-  long as it took.
+  long as it took. A turn that itself copied a runtime session has no total
+  to count from at all: it costs what Claude Code says it used, or 0 without
+  that figure, never the total, which may hold everything the original cost.
+  The copy's first total above 0 is what its next turn counts from.
 - A runtime session is recorded as bound only once a prompt was written to
   it. A turn interrupted while Claude Code starts would otherwise drop the
   checkpoint or the catch-up that goes before the first prompt, with nothing

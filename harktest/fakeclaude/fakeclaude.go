@@ -1,5 +1,6 @@
 // Package fakeclaude is a fake claude for tests. It replays lines a real claude wrote, from $FAKE_CLAUDE_DIR/script.jsonl,
-// and records what each process received under $FAKE_CLAUDE_DIR/log/<n>.
+// and records what each process received under $FAKE_CLAUDE_DIR/log/<n>. A session's transcript keeps every prompt it
+// got, so a copy's shows what the copy contains.
 package fakeclaude
 
 import (
@@ -130,6 +131,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	for {
 		select {
 		case raw := <-f.users:
+			keep(filepath.Join(projects, f.sessionID+".jsonl"), raw)
 			if compact, runs := compactCommand(raw); compact && !runs {
 				f.out([]byte(notACommand))
 				continue
@@ -141,6 +143,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return 0
 		}
 	}
+}
+
+// keep adds a prompt to the session's transcript, unless a test removed that.
+func keep(transcript string, prompt []byte) {
+	file, err := os.OpenFile(transcript, os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	file.Write(append(bytes.Clone(prompt), '\n'))
 }
 
 // totals are a session's running cost and API time. Claude saves them as it exits, and a fork starts from the ones its

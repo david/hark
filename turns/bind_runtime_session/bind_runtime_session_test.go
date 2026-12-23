@@ -38,6 +38,26 @@ func TestABindingOutsideAnOpenTurnOrAfterAKillIsRefused(t *testing.T) {
 	}
 }
 
+func TestOnlyACopyOrACompactedOneNamesWhatItWasCopiedFrom(t *testing.T) {
+	for _, tc := range []struct {
+		start, copyOf string
+		allowed       bool
+	}{
+		{"new", "none", true},
+		{"new", "x", false},
+		{"checkpoint", "none", true},
+		{"checkpoint", "x", false},
+		{"compaction", "none", true},
+		{"compaction", "x", true},
+		{"copy", "x", true},
+		{"copy", "none", false},
+	} {
+		if _, err := Parse(session, theTurn, "y", tc.start, tc.copyOf); (err == nil) != tc.allowed {
+			t.Errorf("a %s start, copy of %s: got %v, want it allowed: %v", tc.start, tc.copyOf, err, tc.allowed)
+		}
+	}
+}
+
 func started() events.TurnStarted {
 	message := storetest.Must(events.ParseMessageID("00000000-0000-7000-8000-000000000003"))
 	return events.TurnStarted{SessionID: session, TurnID: theTurn, MessageIDs: storetest.Must(events.NewMessageIDList([]events.MessageID{message}))}
@@ -45,6 +65,6 @@ func started() events.TurnStarted {
 
 func bind(t *testing.T, store *core.EventStore) error {
 	t.Helper()
-	command := storetest.Must(Parse(session, theTurn, "6d0c0a5e-1f2b-4c3d-8e9f-0a1b2c3d4e5f", "new"))
+	command := storetest.Must(Parse(session, theTurn, "6d0c0a5e-1f2b-4c3d-8e9f-0a1b2c3d4e5f", "new", "none"))
 	return Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command)
 }

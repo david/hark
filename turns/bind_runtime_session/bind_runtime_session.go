@@ -9,19 +9,27 @@ import (
 	"hark/sessions"
 )
 
-var ErrTurnNotOpen = errors.New("the turn is not open")
+var (
+	ErrTurnNotOpen = errors.New("the turn is not open")
+	ErrCopySource  = errors.New("a runtime session names the one it was copied from if it started as a copy, and may if it is a compacted one")
+)
 
 type Command struct {
 	bound events.RuntimeSessionBound
 }
 
-func Parse(sessionID events.SessionID, turnID events.TurnID, runtimeSessionID, start string) (Command, error) {
+// Parse takes the runtime session that a turn runs on, how it started, and the one it was copied from, or "none".
+func Parse(sessionID events.SessionID, turnID events.TurnID, runtimeSessionID, start, copyOf string) (Command, error) {
 	bound := events.RuntimeSessionBound{SessionID: sessionID, TurnID: turnID}
-	var errs [2]error
+	var errs [3]error
 	bound.RuntimeSessionID, errs[0] = events.ParseRuntimeSessionID(runtimeSessionID)
 	bound.Start, errs[1] = events.ParseSessionStart(start)
+	errs[2] = bound.CopyOf.UnmarshalText([]byte(copyOf))
 	if err := errors.Join(errs[:]...); err != nil {
 		return Command{}, err
+	}
+	if _, copied := bound.CopyOf.RuntimeSession(); copied != (bound.Start == events.StartedCopy) && bound.Start != events.StartedCompaction {
+		return Command{}, ErrCopySource
 	}
 	return Command{bound}, nil
 }

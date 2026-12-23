@@ -80,6 +80,31 @@ type resultLine struct {
 	} `json:"modelUsage"`
 }
 
+// sinceLastResult is what a result line says was used since the result before it, over all models, and its cost, nil
+// when the line doesn't say. A copy's first turn is known only from this: its total_cost_usd starts from what the
+// original's claude saved when it last exited, or from zero, and nothing says which.
+func sinceLastResult(raw []byte) (runtimes.Usage, *float64, error) {
+	var r struct {
+		Models map[string]struct {
+			Input         int64   `json:"inputTokens"`
+			Output        int64   `json:"outputTokens"`
+			CacheRead     int64   `json:"cacheReadInputTokens"`
+			CacheCreation int64   `json:"cacheCreationInputTokens"`
+			CostUSD       float64 `json:"costUSD"`
+		} `json:"model_usage_since_last_result"`
+	}
+	if err := json.Unmarshal(raw, &r); err != nil || r.Models == nil {
+		return runtimes.Usage{}, nil, err
+	}
+	var used runtimes.Usage
+	var cost float64
+	for _, m := range r.Models {
+		used = used.Plus(runtimes.Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheCreationTokens: m.CacheCreation})
+		cost += m.CostUSD
+	}
+	return used, &cost, nil
+}
+
 type rateLimitLine struct {
 	Info struct {
 		Status        string   `json:"status"`
@@ -303,6 +328,8 @@ func (t *translator) result(raw []byte) []runtimes.Event {
 	if r.TotalCostUSD != nil {
 		result.RuntimeCostUSD = r.TotalCostUSD
 	}
+	// Read apart, so that a change in its form can't fail a turn.
+	_, result.TurnCostUSD, _ = sinceLastResult(raw)
 	if r.DurationAPIMs != nil {
 		ms := int64(*r.DurationAPIMs)
 		result.RuntimeAPIDurationMs = &ms

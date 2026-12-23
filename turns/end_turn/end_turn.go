@@ -21,12 +21,14 @@ type Command struct {
 	usage         events.Usage
 	contextTokens events.Count
 	runtimeCost   events.RuntimeCost
+	turnCostUSD   *float64
 	runtimeAPI    events.RuntimeDuration
 	prompt        events.PromptReceipt
 	now           time.Time
 }
 
-// Outcome's Received says that the runtime is known to have received the turn's messages.
+// Outcome's Received says that the runtime is known to have received the turn's messages. RuntimeCostUSD is the runtime
+// session's running total; TurnCostUSD, what the turn itself cost, is used only where the total can't tell.
 type Outcome struct {
 	Reason               events.TurnEndReason
 	Errors               []string
@@ -34,6 +36,7 @@ type Outcome struct {
 	Usage                events.Usage
 	ContextTokens        int64
 	RuntimeCostUSD       *float64
+	TurnCostUSD          *float64
 	RuntimeAPIDurationMs *int64
 	Received             bool
 }
@@ -45,6 +48,7 @@ func Parse(sessionID events.SessionID, turnID events.TurnID, outcome Outcome, no
 		reason:      outcome.Reason,
 		usage:       outcome.Usage,
 		runtimeCost: events.NoRuntimeCost(),
+		turnCostUSD: outcome.TurnCostUSD,
 		runtimeAPI:  events.NoRuntimeDuration(),
 		prompt:      events.PromptUnconfirmed,
 		now:         now,
@@ -77,10 +81,10 @@ type turn struct {
 type totals struct {
 	cost float64
 	api  int64
-	// apiUnknown is set on a compacted fork until its first total: Claude Code doesn't say how much API time a fork
-	// starts with, and its next total includes the original's and the compaction's.
-	apiUnknown bool
-	forks      map[events.RuntimeSessionID]events.Fork
+	// costUnknown and apiUnknown are set on a copy until its first total: Claude Code doesn't say what a copy's totals
+	// start from, and they may include the original's. A compacted copy's cost is known, from its compaction.
+	costUnknown, apiUnknown bool
+	forks                   map[events.RuntimeSessionID]events.Fork
 }
 
 func turnState(id events.TurnID, state *turn) core.Fact {
@@ -93,8 +97,8 @@ func turnState(id events.TurnID, state *turn) core.Fact {
 	)
 }
 
-// sessionTotals starts again at each binding: a new runtime session reports its totals from zero, and a compacted fork
-// from what they were when its compaction was done.
+// sessionTotals starts again at each binding: a new runtime session reports its totals from zero, a compacted fork from
+// what they were when its compaction was done, and any other copy from an unknown amount.
 func sessionTotals(id events.SessionID, state *totals) core.Fact {
 	return core.NewFact(state, []core.Tag{id.Tag()},
 		core.On(func(t totals, e events.SessionCompacted) totals {
@@ -107,6 +111,9 @@ func sessionTotals(id events.SessionID, state *totals) core.Fact {
 			return t
 		}),
 		core.On(func(t totals, e events.RuntimeSessionBound) totals {
+			if _, copied := e.CopyOf.RuntimeSession(); copied {
+				return totals{costUnknown: true, apiUnknown: true, forks: t.forks}
+			}
 			fork, ok := t.forks[e.RuntimeSessionID]
 			if !ok {
 				return totals{forks: t.forks}
@@ -116,7 +123,8 @@ func sessionTotals(id events.SessionID, state *totals) core.Fact {
 		}),
 		core.On(func(t totals, e events.TurnEnded) totals {
 			if cost, ok := e.RuntimeCostUSD.Value(); ok {
-				t.cost = cost
+				// A total of 0 on a copy may be a failed turn's, and says nothing of what the next one starts from.
+				t.cost, t.costUnknown = cost, t.costUnknown && cost == 0
 			}
 			if api, ok := e.RuntimeAPIDurationMs.Value(); ok {
 				t.api, t.apiUnknown = api, false
@@ -141,7 +149,14 @@ func Decide(_ core.Actor, command Command, state turn, base totals) ([]core.Even
 	if err != nil {
 		return nil, err
 	}
-	cost, err := events.NewCostUSD(costShare(command.runtimeCost, base.cost))
+	spent := costShare(command.runtimeCost, base.cost)
+	if base.costUnknown {
+		spent = 0
+		if command.turnCostUSD != nil {
+			spent = roundCost(*command.turnCostUSD)
+		}
+	}
+	cost, err := events.NewCostUSD(spent)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +194,11 @@ func costShare(total events.RuntimeCost, base float64) float64 {
 	case value < base:
 		return value
 	}
-	return math.Round((value-base)*1e10) / 1e10
+	return roundCost(value - base)
+}
+
+func roundCost(cost float64) float64 {
+	return math.Round(cost*1e10) / 1e10
 }
 
 func apiShare(total events.RuntimeDuration, base int64) int64 {

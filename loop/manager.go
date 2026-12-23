@@ -578,7 +578,7 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 	}
 	spec.Resume.Before = number
 	if waiting != nil {
-		spec.Resume.RuntimeSessionID, spec.Resume.Compacted = waiting.id.String(), true
+		spec.Resume.RuntimeSessionID, spec.Resume.Start = waiting.id.String(), events.StartedCompaction.String()
 		if spec.Resume.Briefing, err = compactionBriefing(ctx, m.cfg.Store, id, turn, waiting.coversTo.Int()); err != nil {
 			return nil, err
 		}

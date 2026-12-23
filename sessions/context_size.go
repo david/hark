@@ -35,7 +35,7 @@ func (c ContextSize) Compacted(e events.SessionCompacted) ContextSize {
 }
 
 func (c ContextSize) Bound(e events.RuntimeSessionBound) ContextSize {
-	if e.Start != events.StartedCompaction {
+	if e.Start == events.StartedNew || e.Start == events.StartedCheckpoint {
 		c.base = 0
 	}
 	if c.fork != nil && UsesUp(e, *c.fork) {
@@ -45,10 +45,19 @@ func (c ContextSize) Bound(e events.RuntimeSessionBound) ContextSize {
 }
 
 // UsesUp says whether a binding ends the wait of a compacted copy that was to take over: a turn bound that copy, or a
-// runtime session that started some other way, so that the copy is lost. A turn may still bind an older copy after a
-// newer one is done, which then goes on waiting.
+// copy of it, or a runtime session that started afresh, so that the compacted copy is lost. A turn may still bind an
+// older one, or a copy of what the session was on, after a newer one is done, which then goes on waiting.
 func UsesUp(e events.RuntimeSessionBound, waiting events.RuntimeSessionID) bool {
-	return e.Start != events.StartedCompaction || e.RuntimeSessionID == waiting
+	switch e.Start {
+	case events.StartedCopy:
+		return false
+	case events.StartedCompaction:
+		if source, copied := e.CopyOf.RuntimeSession(); copied {
+			return source == waiting
+		}
+		return e.RuntimeSessionID == waiting
+	}
+	return true
 }
 
 func (c ContextSize) TurnEnded(e events.TurnEnded) ContextSize {

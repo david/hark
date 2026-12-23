@@ -22,7 +22,11 @@ func ended(tokens int64) events.TurnEnded {
 }
 
 func bound(id events.RuntimeSessionID, start events.SessionStart) events.RuntimeSessionBound {
-	return events.RuntimeSessionBound{RuntimeSessionID: id, Start: start}
+	return events.RuntimeSessionBound{RuntimeSessionID: id, Start: start, CopyOf: events.NoCopy()}
+}
+
+func copied(start events.SessionStart, of events.RuntimeSessionID) events.RuntimeSessionBound {
+	return events.RuntimeSessionBound{RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("copy")), Start: start, CopyOf: events.CopiedFrom(of)}
 }
 
 func forked() events.SessionCompacted {
@@ -60,6 +64,17 @@ func TestATurnThatBoundTheForkCountsThoughItStartedBeforeTheForkWasDone(t *testi
 func TestATurnBindingAnOlderForkDoesNotCount(t *testing.T) {
 	c := ContextSize{}.TurnEnded(ended(5000)).Compacted(forked()).Bound(bound(original, events.StartedCompaction))
 	assertContext(t, c.TurnEnded(ended(5200)), `{"used":"compacted","window":"none","left":"none","added":"none"}`)
+}
+
+func TestATurnOnACopyGrowsFromTheOriginalsSize(t *testing.T) {
+	c := ContextSize{}.TurnEnded(ended(5000)).Bound(copied(events.StartedCopy, original))
+	assertContext(t, c.TurnEnded(ended(5200)), `{"used":5200,"window":"none","left":"none","added":200}`)
+}
+
+func TestATurnOnACopyOfTheForkCountsAndOneBesideItDoesNot(t *testing.T) {
+	c := ContextSize{}.TurnEnded(ended(5000)).Compacted(forked())
+	assertContext(t, c.Bound(copied(events.StartedCompaction, theFork)).TurnEnded(ended(800)), `{"used":800,"window":"none","left":"none","added":"none"}`)
+	assertContext(t, c.Bound(copied(events.StartedCopy, original)).TurnEnded(ended(5200)), `{"used":"compacted","window":"none","left":"none","added":"none"}`)
 }
 
 // The fork is lost, and the next turn carries on in the runtime session this one started.

@@ -154,6 +154,7 @@ func TestTheCostBaseStartsAgainAtABinding(t *testing.T) {
 		TurnID:           theTurn,
 		RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("claude-2")),
 		Start:            events.StartedCheckpoint,
+		CopyOf:           events.NoCopy(),
 	})
 	command := storetest.Must(Parse(session, theTurn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: ptr(0.07)}, harktest.Start))
 
@@ -196,8 +197,8 @@ func TestACompactedForksFirstTurnCountsFromItsCompactionAndNoMoreAPITimeThanItTo
 			earlier.RuntimeCostUSD = storetest.Must(events.NewRuntimeCost(0.05))
 			storetest.Given(t, store, storetest.SessionCreated(sessionID), earlier, compactedFork("fork", 0.25))
 			storetest.Given(t, store, turnStarted())
-			storetest.Given(t, store, append(later, events.RuntimeSessionBound{SessionID: session, TurnID: theTurn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("fork")), Start: events.StartedCompaction})...)
-			command := storetest.Must(Parse(session, theTurn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: ptr(0.5), RuntimeAPIDurationMs: ptr[int64](6130)}, harktest.Start.Add(3500*1e6)))
+			storetest.Given(t, store, append(later, events.RuntimeSessionBound{SessionID: session, TurnID: theTurn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("fork")), Start: events.StartedCompaction, CopyOf: events.NoCopy()})...)
+			command := storetest.Must(Parse(session, theTurn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: ptr(0.5), TurnCostUSD: ptr(0.3), RuntimeAPIDurationMs: ptr[int64](6130)}, harktest.Start.Add(3500*1e6)))
 
 			if err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command); err != nil {
 				t.Fatal(err)
@@ -208,6 +209,56 @@ func TestACompactedForksFirstTurnCountsFromItsCompactionAndNoMoreAPITimeThanItTo
 				t.Errorf("got %s", got)
 			}
 		})
+	}
+}
+
+func TestACopysFirstTurnCostsWhatItUsedAndLaterOnesTheTotalsGrowth(t *testing.T) {
+	type ended struct {
+		total, used *float64
+		want        float64
+	}
+	for name, turns := range map[string][]ended{
+		"the total starts from the original's":            {{ptr(5.02), ptr(0.02), 0.02}, {ptr(5.05), ptr(0.03), 0.03}},
+		"the total starts from zero":                      {{ptr(0.02), ptr(0.02), 0.02}, {ptr(0.05), ptr(0.03), 0.03}},
+		"a restart whose total starts from zero":          {{ptr(5.02), ptr(0.02), 0.02}, {ptr(0.03), ptr(0.03), 0.03}},
+		"no figure for the turn":                          {{ptr(5.02), nil, 0}, {ptr(5.05), ptr(0.03), 0.03}},
+		"no figure for either turn":                       {{ptr(5.02), nil, 0}, {ptr(5.05), nil, 0.03}},
+		"a first turn without a result":                   {{nil, nil, 0}, {ptr(5.05), ptr(0.03), 0.03}, {ptr(5.09), nil, 0.04}},
+		"a first turn without a result, then no figure":   {{nil, nil, 0}, {ptr(5.05), nil, 0}, {ptr(5.09), ptr(0.04), 0.04}},
+		"a failed first turn with a total of zero":        {{ptr(0.0), ptr(0.0), 0}, {ptr(5.03), ptr(0.03), 0.03}},
+		"a later figure that differs from the growth":     {{ptr(5.02), ptr(0.02), 0.02}, {ptr(5.05), ptr(0.7), 0.03}},
+		"a first turn's sum with a floating point's tail": {{ptr(5.3), ptr(0.1 + 0.2), 0.3}},
+	} {
+		for _, start := range []events.SessionStart{events.StartedCopy, events.StartedCompaction} {
+			t.Run(name+", "+start.String(), func(t *testing.T) {
+				store := storetest.NewStore(t)
+				storetest.Given(t, store, storetest.SessionCreated(sessionID), compactedFork("fork", 0.25))
+				for i, c := range turns {
+					turn := storetest.Must(events.ParseTurnID(fmt.Sprintf("00000000-0000-7000-9000-%012d", i)))
+					started := turnStarted()
+					started.TurnID = turn
+					storetest.Given(t, store, started)
+					if i == 0 {
+						storetest.Given(t, store, events.RuntimeSessionBound{
+							SessionID:        session,
+							TurnID:           turn,
+							RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("copy")),
+							Start:            start,
+							CopyOf:           events.CopiedFrom(storetest.Must(events.ParseRuntimeSessionID("fork"))),
+						})
+					}
+					command := storetest.Must(Parse(session, turn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: c.total, TurnCostUSD: c.used, RuntimeAPIDurationMs: ptr[int64](900_000)}, harktest.Start.Add(3600*1e9)))
+					if err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command); err != nil {
+						t.Fatal(err)
+					}
+					saved := storetest.Saved(t, store)
+					got := storetest.Must(core.Decode[events.TurnEnded](saved[len(saved)-1].Data))
+					if got.CostUSD.Float() != c.want {
+						t.Errorf("turn %d cost %v, want %v", i+1, got.CostUSD.Float(), c.want)
+					}
+				}
+			})
+		}
 	}
 }
 

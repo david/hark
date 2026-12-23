@@ -52,13 +52,15 @@ type turn struct {
 	done    chan struct{}
 }
 
-// start is how a claude starts: forkOf is the session that sessionID is made a fork of, bind is the start to report the
-// session as bound with, empty when it already is, and before is the text its first prompt begins with.
+// start is how a claude starts. forkOf is the session that sessionID is made a copy of: --resume ID --fork-session
+// --session-id NEW copies ID as NEW and leaves ID as it was, and with the same other flags, system prompt and tool the
+// copy reads the original's cache (seen with 2.1.354). bind is the start to report the session as bound with, empty when
+// it already is. Its first prompt begins with note, then with told, which tells of the earlier turns.
 type start struct {
-	sessionID    string
-	resume       bool
-	forkOf       string
-	bind, before string
+	sessionID        string
+	resume           bool
+	forkOf           string
+	bind, note, told string
 }
 
 // errRefused is claude exiting before it answered initialize, as it does when it can't resume a session.
@@ -131,12 +133,12 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 		send(runtimes.Event{Type: runtimes.TurnResult, StopReason: "none"})
 		return
 	}
-	before := ""
+	var before []string
 	var named []runtimes.InputImage
 	if opening != nil {
-		before = opening.before
+		before = []string{opening.note, opening.told}
 	}
-	if before != "" {
+	if opening != nil && opening.told != "" {
 		// It tells of the turns before the one this session was opened for, but only names their images. One lost since
 		// then isn't in it.
 		in.Missed = slices.DeleteFunc(slices.Clone(in.Missed), func(t runtimes.MissedTurn) bool {
@@ -157,7 +159,7 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 	s.starting, pending = false, s.pending
 	s.opening = nil
 	s.mu.Unlock()
-	if opening != nil && opening.bind != "" && !send(runtimes.Event{Type: runtimes.SessionBound, RuntimeSessionID: opening.sessionID, Start: opening.bind}) {
+	if opening != nil && opening.bind != "" && !send(runtimes.Event{Type: runtimes.SessionBound, RuntimeSessionID: opening.sessionID, Start: opening.bind, CopyOf: opening.forkOf}) {
 		s.abandon(p)
 		return
 	}
@@ -308,8 +310,8 @@ func controlError(id, message string) map[string]any {
 	return map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": message}}
 }
 
-// ensureProc returns the running claude, or starts one. A bound session, or its compacted fork, resumes while Claude
-// has its transcript; without one, or when claude refuses the resume, a new Claude session starts with hark's history.
+// ensureProc returns the running claude, or starts one. The session to resume, or a copy of it, is used while Claude has
+// its transcript; without one, or when claude refuses it, a new Claude session starts with hark's history.
 func (s *session) ensureProc(ctx context.Context) (*proc, error) {
 	s.mu.Lock()
 	p := s.proc
@@ -323,16 +325,20 @@ func (s *session) ensureProc(ctx context.Context) (*proc, error) {
 		// The checkpoint dates from Open, so a session never starts a second claude; the loop opens a new session.
 		return nil, errors.New("claude exited before the turn reached it")
 	}
-	fresh := start{sessionID: s.rt.cfg.NewID().String(), bind: "new"}
-	if s.spec.Resume.Checkpoint != "" {
-		fresh.bind, fresh.before = "checkpoint", s.spec.Resume.Checkpoint
+	resume := s.spec.Resume
+	fresh := start{sessionID: s.rt.cfg.NewID().String(), bind: "new", note: resume.Note}
+	if resume.Checkpoint != "" {
+		fresh.bind, fresh.told = "checkpoint", resume.Checkpoint
 	}
 	if claudeID == "" || !s.rt.hasTranscript(claudeID) {
 		return s.startProc(ctx, fresh)
 	}
 	resumed := start{sessionID: claudeID, resume: true}
-	if s.spec.Resume.Compacted {
-		resumed.bind, resumed.before = "compaction", s.spec.Resume.Briefing
+	if resume.Copy {
+		resumed = start{sessionID: s.rt.cfg.NewID().String(), forkOf: claudeID}
+	}
+	if resume.Start != "" {
+		resumed.bind, resumed.note, resumed.told = resume.Start, resume.Note, resume.Briefing
 	}
 	p, err := s.startProc(ctx, resumed)
 	if errors.Is(err, errRefused) {
@@ -464,12 +470,14 @@ type textBlock struct {
 // Each image follows its message's text, after a sentence naming it by its [image n] tag, so the model knows which tag
 // names it. The tags are hark's, numbered per session with gaps; Claude Code adds notes of its own naming the files it
 // saves the images to, numbered differently, and the sentence keeps the two from reading as one numbering.
-// before is a text about the session's earlier turns, or empty, followed by the images it names that the model may have
-// missed; turns that it doesn't tell of come after it.
-func newUserLine(in runtimes.TurnInput, before string, named ...runtimes.InputImage) userLine {
+// before are the texts that go first, empty ones left out, followed by the images they name that the model may have
+// missed; turns that they don't tell of come after them.
+func newUserLine(in runtimes.TurnInput, before []string, named ...runtimes.InputImage) userLine {
 	var content []contentBlock
-	if before != "" {
-		content = append(content, contentBlock{Type: "text", Text: before})
+	for _, text := range before {
+		if text != "" {
+			content = append(content, contentBlock{Type: "text", Text: text})
+		}
 	}
 	for _, image := range named {
 		content = append(content, imageContent(image)...)

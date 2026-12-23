@@ -23,7 +23,12 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 		return events.CompactionStarted{SessionID: session, CoversTo: position(coversTo)}
 	}
 	bound := func(id string, start events.SessionStart) core.Event {
-		return events.RuntimeSessionBound{SessionID: session, TurnID: turn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID(id)), Start: start}
+		return events.RuntimeSessionBound{SessionID: session, TurnID: turn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID(id)), Start: start, CopyOf: events.NoCopy()}
+	}
+	copied := func(id string, start events.SessionStart, of string) core.Event {
+		e := bound(id, start).(events.RuntimeSessionBound)
+		e.CopyOf = events.CopiedFrom(storetest.Must(events.ParseRuntimeSessionID(of)))
+		return e
 	}
 	ended := func(prompt events.PromptReceipt) core.Event {
 		e := storetest.TurnEnded(session, turn)
@@ -58,6 +63,13 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 		"a newer one done after it, unconfirmed":         {[]core.Event{onOne, unconfirmed, started(7), done("two")}, "old", "two", 7},
 		"a newer one received after it was unconfirmed":  {[]core.Event{onOne, unconfirmed, started(7), done("two"), bound("two", events.StartedCompaction), received}, "two", none, 0},
 		"a newer one unconfirmed after it, too":          {[]core.Event{onOne, unconfirmed, started(7), done("two"), bound("two", events.StartedCompaction), unconfirmed}, "old", "two", 7},
+
+		"a copy of it bound":                             {[]core.Event{copied("copy", events.StartedCompaction, "one")}, "old", "one", 5},
+		"a copy of it received":                          {[]core.Event{copied("copy", events.StartedCompaction, "one"), received}, "copy", none, 0},
+		"a copy of it unconfirmed":                       {[]core.Event{copied("copy", events.StartedCompaction, "one"), unconfirmed}, "old", "one", 5},
+		"a copy of it received, a newer one done":        {[]core.Event{started(7), copied("copy", events.StartedCompaction, "one"), done("two"), received}, "copy", "two", 7},
+		"a copy of the old one received, it done before": {[]core.Event{copied("copy", events.StartedCopy, "old"), received}, "copy", "one", 5},
+		"a copy of the old one unconfirmed":              {[]core.Event{copied("copy", events.StartedCopy, "old"), unconfirmed}, "old", "one", 5},
 
 		"lost, the history received":             {[]core.Event{afresh, received}, "new", none, 0},
 		"lost, the history unconfirmed":          {[]core.Event{afresh, unconfirmed}, "old", "one", 5},
