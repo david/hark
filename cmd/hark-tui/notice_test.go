@@ -80,3 +80,16 @@ func TestANoticeNamesItsSubagentOnceItsTitleIsKnown(t *testing.T) {
 		t.Errorf("after a failed lookup:\n%s", m.snapshot)
 	}
 }
+
+func TestAMessageFromASessionIsHeadedByItsTitleOrItsID(t *testing.T) {
+	for _, c := range []struct{ from, title, want string }{
+		{"session:abc", "Move to new repo", `Session "Move to new repo": hi`},
+		{"session:abc", "", "Session abc: hi"},
+		{"system", "", "system: hi"},
+	} {
+		it := &conversation.Item{Kind: conversation.UserMessage, From: c.from, Text: "hi"}
+		if got := senderText(it, c.title); got != c.want {
+			t.Errorf("from %q titled %q: got %q, want %q", c.from, c.title, got, c.want)
+		}
+	}
+}

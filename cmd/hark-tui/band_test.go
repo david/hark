@@ -106,7 +106,7 @@ const (
 func TestAMessageFromAnotherSessionIsAPurpleBandWithLightText(t *testing.T) {
 	other := &conversation.Item{Kind: conversation.UserMessage, From: "session:abc", Text: "hi"}
 	raw := colored.render(other, 30)
-	want := []string{strings.Repeat("▅", 30), "█session abc: hi" + strings.Repeat(" ", 13) + "█", "█" + strings.Repeat(" ", 28) + "█", "█" + noticeIcon + strings.Repeat(" ", 27) + "█", strings.Repeat("▀", 30)}
+	want := []string{strings.Repeat("▅", 30), "█Session abc: hi" + strings.Repeat(" ", 13) + "█", "█" + strings.Repeat(" ", 28) + "█", "█" + noticeIcon + strings.Repeat(" ", 27) + "█", strings.Repeat("▀", 30)}
 	if rows := strings.Split(ansi.Strip(raw), "\n"); !slices.Equal(rows, want) {
 		t.Errorf("got %q, want %q", rows, want)
 	}
@@ -114,16 +114,16 @@ func TestAMessageFromAnotherSessionIsAPurpleBandWithLightText(t *testing.T) {
 	if fgBefore(t, rows[0], "▅") != purpleEdge || fgBefore(t, rows[4], "▀") != purpleEdge || !strings.Contains(rows[1], purpleFill) {
 		t.Errorf("the block isn't purple: %q", raw)
 	}
-	if fgBefore(t, rows[1], "session") != purpleText || fgBefore(t, rows[3], noticeIcon) != purpleFoot {
+	if fgBefore(t, rows[1], "Session") != purpleText || fgBefore(t, rows[3], noticeIcon) != purpleFoot {
 		t.Errorf("the text or the footer has another colour: %q", raw)
 	}
 	other.Queued = true
 	queued := colored.render(other, 30)
 	stripped, drawn := strings.Split(ansi.Strip(queued), "\n"), strings.Split(queued, "\n")
-	if inside(stripped[3]) != noticeIcon+"  queued" || inside(stripped[1]) != "session abc: hi" {
+	if inside(stripped[3]) != noticeIcon+"  queued" || inside(stripped[1]) != "Session abc: hi" {
 		t.Errorf("a queued one doesn't say so in its footer: %q", stripped)
 	}
-	if !strings.Contains(queued, "48;2;52;42;50") || fgBefore(t, drawn[1], "session") != "38;2;168;153;132" || fgBefore(t, drawn[3], noticeIcon) != "38;2;125;97;112" {
+	if !strings.Contains(queued, "48;2;52;42;50") || fgBefore(t, drawn[1], "Session") != "38;2;168;153;132" || fgBefore(t, drawn[3], noticeIcon) != "38;2;125;97;112" {
 		t.Errorf("a queued one isn't dimmer: %q", queued)
 	}
 }
@@ -179,25 +179,35 @@ func TestAResizeRedrawsTheBandToTheNewWidth(t *testing.T) {
 
 func TestACopyOfAnotherSessionsMessageLeavesOutTheSenderName(t *testing.T) {
 	const id = "00000000-0000-7000-8000-000000000001"
-	for _, width := range []int{30, 45, 60} {
-		m := testModel(t, &fakeAPI{})
-		var copied []string
-		m.copier = func(text string) error {
-			copied = append(copied, text)
-			return nil
+	for _, title := range []string{
+		"", "Move to new repo", "Café menu", "Don’t retry", "移動する", "Plan — part 2", "Ship 🚀 it", "No\u00a0break",
+		strings.Repeat("a long title ", 15), strings.Repeat("移動\u3000する", 25),
+	} {
+		sender := "Session " + id
+		if title != "" {
+			sender = `Session "` + title + `"`
 		}
-		m.Update(tea.WindowSizeMsg{Width: width, Height: 14})
-		m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + id + `","text":"hello"}`)})
-		var shown []string
-		for _, row := range m.lines[1 : m.ends[0]-3] {
-			shown = append(shown, inside(ansi.Strip(row)))
-		}
-		if !strings.Contains(strings.ReplaceAll(strings.Join(shown, ""), " ", ""), "session"+id+":hello") {
-			t.Fatalf("at %d, the band lost the sender name: %q", width, shown)
-		}
-		drag(t, m, 0, 0, width-1, m.ends[0]-1)
-		if want := []string{"hello"}; !slices.Equal(copied, want) {
-			t.Errorf("at %d, copied %q, want %q", width, copied, want)
+		for _, width := range []int{30, 45, 60, 80, 100, 200} {
+			m := testModel(t, &fakeAPI{titles: map[string]string{id: title}})
+			var copied []string
+			m.copier = func(text string) error {
+				copied = append(copied, text)
+				return nil
+			}
+			m.Update(tea.WindowSizeMsg{Width: width, Height: 60})
+			m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + id + `","text":"hello"}`)})
+			m.Update(m.lookUp(id)())
+			var shown []string
+			for _, row := range m.lines[1 : m.ends[0]-3] {
+				shown = append(shown, inside(ansi.Strip(row)))
+			}
+			if !strings.Contains(unspaced(strings.Join(shown, "")), unspaced(sender+":hello")) {
+				t.Fatalf("at %d titled %q, the band lost the sender: %q", width, title, shown)
+			}
+			drag(t, m, 0, 0, width-1, m.ends[0]-1)
+			if want := []string{"hello"}; !slices.Equal(copied, want) {
+				t.Errorf("at %d titled %q, copied %q, want %q", width, title, copied, want)
+			}
 		}
 	}
 }
@@ -256,14 +266,14 @@ func TestOtherTextFromAChildIsNotANotice(t *testing.T) {
 		`{"type":"turn-ended.v1","reason":5,"errors":[]}`, `{"type":"session-killed.v1"}`, `[1]`, ``, `{"type":"turn-ended.v1","reason":"completed","errors":[]} and more`,
 	} {
 		rows := bandRows(notified(text), 120)
-		if !strings.HasPrefix(rows[1], "█session abc: ") {
+		if !strings.HasPrefix(rows[1], "█Session abc: ") {
 			t.Errorf("%q: got %q, want an ordinary message from the session", text, rows[1])
 		}
 	}
 	for _, label := range []string{"", "none", "hark-tui"} {
 		written := notified(`{"type":"turn-ended.v1","reason":"completed","errors":[]}`)
 		written.Client = label
-		if rows := bandRows(written, 120); !strings.HasPrefix(rows[1], `█session abc: {"type"`) {
+		if rows := bandRows(written, 120); !strings.HasPrefix(rows[1], `█Session abc: {"type"`) {
 			t.Errorf("labelled %q: got %q, want it as written", label, rows[1])
 		}
 	}
@@ -620,3 +630,6 @@ func brightness(c color.Color) uint32 {
 	r, g, b, _ := c.RGBA()
 	return r + g + b
 }
+
+// Without the spaces that wrapping may drop.
+func unspaced(s string) string { return strings.Join(strings.Fields(s), "") }

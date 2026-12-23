@@ -350,18 +350,15 @@ func (m *model) senderEnd(part int) (row, col int) {
 		t = strings.TrimRight(strings.TrimSuffix(t, "█"), " ")
 		j := 0
 		for pos < len(prefix) && j < len(t) {
-			if t[j] == prefix[pos] {
-				j++
-				pos++
-			} else if prefix[pos] == ' ' {
-				pos++
-			} else {
+			want, n := utf8.DecodeRuneInString(prefix[pos:])
+			if got, size := utf8.DecodeRuneInString(t[j:]); got == want {
+				j += size
+			} else if !wrapDrops(want) {
 				return 0, bandEdge
 			}
+			pos += n
 		}
-		for pos < len(prefix) && prefix[pos] == ' ' {
-			pos++
-		}
+		pos = len(prefix) - len(strings.TrimLeftFunc(prefix[pos:], wrapDrops))
 		if pos == len(prefix) {
 			for j < len(t) && t[j] == ' ' {
 				j++
@@ -369,11 +366,14 @@ func (m *model) senderEnd(part int) (row, col int) {
 			if j >= len(t) {
 				return r + 1, bandEdge
 			}
-			return r, bandEdge + j
+			return r, bandEdge + ansi.StringWidth(t[:j])
 		}
 	}
 	return 0, bandEdge
 }
+
+// The spaces ansi.Wrap may break a line at, and then leaves out: all but the no-break space.
+func wrapDrops(r rune) bool { return unicode.IsSpace(r) && r != '\u00a0' }
 
 func (m *model) highlight(lines []string) []string {
 	if !m.sel.shown {

@@ -82,20 +82,20 @@ func TestAMessageReceivedDuringATurnIsQueuedUntilATurnTakesIt(t *testing.T) {
 		add("turn-started.v1", `{"messageIds":["m1"]}`).
 		add("message-received.v1", `{"messageId":"m2","from":"session:abc","text":"two"}`)
 	c := project(e)
-	if got, want := transcript(c), "you: one\nsession abc: two (queued)"; got != want {
+	if got, want := transcript(c), "you: one\nSession abc: two (queued)"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if c.Status() != conversation.Running {
 		t.Errorf("status %s, want running", c.Status())
 	}
 	e.add("assistant-text-appended.v1", `{"messageId":"a1","text":"still on one"}`)
-	if got, want := transcript(project(e)), "you: one\n● still on one\nsession abc: two (queued)"; got != want {
+	if got, want := transcript(project(e)), "you: one\n● still on one\nSession abc: two (queued)"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	e.add("turn-ended.v1", `{"reason":"interrupted","errors":[]}`).
 		add("turn-started.v1", `{"messageIds":["m2"]}`).
 		add("assistant-text-appended.v1", `{"messageId":"a2","text":"session:abc: two"}`)
-	want := "you: one\n● still on one\n· interrupted by you\nsession abc: two\n● session:abc: two"
+	want := "you: one\n● still on one\n· interrupted by you\nSession abc: two\n● session:abc: two"
 	if got := transcript(project(e)); got != want {
 		t.Errorf("after its turn started: got %q, want %q", got, want)
 	}

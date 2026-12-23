@@ -648,7 +648,7 @@ func TestASubagentsNoticeNamesItByItsTitle(t *testing.T) {
 		t.Fatal(err)
 	}
 	b := attach(t, s.env(), child)
-	b.waitFor(t, "session "+a.id()+": "+written)
+	b.waitFor(t, "Session "+a.id()+": "+written)
 }
 
 func TestAPastedImageReachesTheAgentAndShowsInTheHistoryAfterARestart(t *testing.T) {

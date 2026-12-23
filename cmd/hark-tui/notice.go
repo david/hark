@@ -100,7 +100,19 @@ func senderWords(it *conversation.Item, title string) (prefix, text, why string)
 	if n, ok := notice(it, title); ok {
 		return "", n.sentence, strings.Join(n.errors, "; ")
 	}
-	return conversation.Sender(it.From) + ": ", it.Text, ""
+	return senderName(it.From, title) + ": ", it.Text, ""
+}
+
+// Unlike conversation.Sender, this starts a message, so it is capitalised and names a session by its title.
+func senderName(from, title string) string {
+	id, ok := strings.CutPrefix(from, "session:")
+	switch {
+	case !ok:
+		return conversation.Sender(from)
+	case title != "":
+		return `Session "` + title + `"`
+	}
+	return "Session " + id
 }
 
 // senderText is another session's message in one piece, as the plain style shows it.

@@ -135,7 +135,7 @@ func TestAReopenedSessionShowsTheOriginalDates(t *testing.T) {
 func TestALongWrittenMessageFromAnotherSessionShowsInFull(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.events(fromSession(1, "m1", "one\ntwo\nthree\nfour\n\tfive\n\n"))
-	want := []string{"session abc: one", "two", "three", "four", "    five", "", noticeIcon + stamped}
+	want := []string{"Session abc: one", "two", "three", "four", "    five", "", noticeIcon + stamped}
 	if got := m.block(t); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -145,7 +145,7 @@ func TestTrailingWhiteSpaceInAWrittenMessageAddsNoRow(t *testing.T) {
 	for _, end := range []string{"\n", "\r\n\r\n", "\n \n", "\n\t", strings.Repeat(" ", 100)} {
 		m := testModel(t, &fakeAPI{})
 		m.events(fromSession(1, "m1", "hi"+end))
-		if got, want := m.block(t), []string{"session abc: hi", "", noticeIcon + stamped}; !slices.Equal(got, want) {
+		if got, want := m.block(t), []string{"Session abc: hi", "", noticeIcon + stamped}; !slices.Equal(got, want) {
 			t.Errorf("%q: got %q, want %q", end, got, want)
 		}
 	}
