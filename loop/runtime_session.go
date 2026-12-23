@@ -26,6 +26,9 @@ type openSession struct {
 // A runtime session that a fork's history has too is never written to again: the original's next turn and the fork's
 // first each start on a copy of it, so each has exactly the conversation up to the fork. This reads the forks after the
 // turn's start was recorded, and none can be made while the turn runs, so it can't miss one.
+//
+// A turn that goes back to the current one, as no turn on a later one was surely received, starts on a copy too: that
+// records a binding, without which the later one would be taken for the one the turn ran on.
 func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn events.TurnID, number int) (*openSession, error) {
 	spec, err := m.sessionSpec(ctx, id)
 	if err != nil {
@@ -39,7 +42,8 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 			return nil, err
 		}
 	}
-	if next != nil && next.at <= spec.sharedTo {
+	goesBack := spec.bound.waiting == nil && spec.bound.opening != nil
+	if next != nil && (next.at <= spec.sharedTo || goesBack) {
 		resume.Copy = true
 		if resume.Start == "" {
 			resume.Start = events.StartedCopy.String()

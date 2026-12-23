@@ -66,8 +66,9 @@ func (b binding) bound(e events.RuntimeSessionBound, position int64) binding {
 	return b
 }
 
-// turnEnded keeps what is opening after a turn that may not have been received. The next turn binds again, but in a log
-// from before hark did so, it ran on the same one.
+// turnEnded keeps what is opening after a turn that may not have been received. The next turn binds again, unless there
+// is no current one to go back to and the process on the opening one still runs: then it goes on there. In a log from
+// before hark bound again, it may have run on either.
 func (b binding) turnEnded(e events.TurnEnded) binding {
 	if e.Prompt == events.PromptUnconfirmed {
 		return b

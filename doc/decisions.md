@@ -172,7 +172,9 @@ by accident.
   to show that the model never got it. It only becomes the one the session is
   on once a turn there is known to have been received (below). Until then the
   one before stands, and a compacted copy goes on waiting, so the next turn
-  gets the checkpoint or the catch-up again. The first turn of a fork is the
+  gets the checkpoint or the catch-up again. A turn that goes back to the one
+  before runs on a copy of it, never on itself: only a binding tells the log
+  where a turn ran, and the copy's cost is counted right. The first turn of a fork is the
   same, as its prompt begins with the note that tells it who it is. Written isn't received: Claude
   Code can die before it saves a prompt, and the transcript that exists then
   hides the loss.
