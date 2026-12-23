@@ -1,0 +1,95 @@
+# A fork can be forked: one with turns of its own, one without, and one of a
+# session that never had a turn. Each has the conversation up to its own fork point
+# and nothing that came later in any of the sessions above it.
+claude-script reply reply reply reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $S one
+exec sh fork.sh $S child
+exec sh -c 'sh fork.sh $(cat child) unused'
+exec sh -c 'sh say.sh $(cat child) two'
+exec sh -c 'sh fork.sh $(cat child) grandchild'
+exec sh say.sh $S later
+exec sh -c 'sh say.sh $(cat child) later'
+
+exec sh -c 'sh say.sh $(cat grandchild) three; sh chat.sh $(cat grandchild)'
+cmp stdout grandchild.chat
+exec sh -c 'sh say.sh $(cat unused) three; sh chat.sh $(cat unused)'
+cmp stdout unused.chat
+exec sh -c 'sh chat.sh $(cat child)'
+cmp stdout child.chat
+exec sh -c 'hark message read --session $(cat grandchild) | jq -r ".[] | (.inheritedFrom // \"own\") + \" \" + .text" | sed "s/$S/original/; s/$(cat child)/child/"'
+cmp stdout read
+exec sh -c 'grep -h -o "You are hark session.*" $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep "$(cat grandchild), a fork of session $(cat child)\. The first 2 turns of this conversation happened there"'
+
+exec sh -c 'hark session new | jq -r .sessionId > empty; sh fork.sh $(cat empty) a; sh fork.sh $(cat a) b'
+exec sh -c 'sh say.sh $(cat b) hi; sh chat.sh $(cat b)'
+cmp stdout b.chat
+exec sh -c 'sh say.sh $(cat empty) hi; sh chat.sh $(cat empty)'
+cmp stdout empty.chat
+
+-- grandchild.chat --
+(copy)
+user: one
+assistant: PELICAN
+user: NOTE | two
+assistant: PELICAN
+user: NOTE | three
+assistant: PELICAN
+-- unused.chat --
+(copy)
+user: one
+assistant: PELICAN
+user: NOTE | three
+assistant: PELICAN
+-- child.chat --
+(copy)
+user: one
+assistant: PELICAN
+user: NOTE | two
+assistant: PELICAN
+user: NOTE | later
+assistant: PELICAN
+-- read --
+original one
+original PELICAN
+child two
+child PELICAN
+own three
+own PELICAN
+-- b.chat --
+(new)
+user: NOTE | hi
+assistant: PELICAN
+-- empty.chat --
+(new)
+user: hi
+assistant: PELICAN
+-- fork.sh --
+# fork.sh ID NAME forks a session; the file NAME then has the fork's ID.
+hark session fork $1 | jq -r .sessionId > $2
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Text
+# that hark adds is cut down to its kind, in capitals, and the history in it.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
+    elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

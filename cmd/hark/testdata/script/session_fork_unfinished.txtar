@@ -1,0 +1,109 @@
+# A session is forked after a turn that went wrong as after any other. What Claude
+# has of an interrupted or failed turn, the fork has too. When Claude died before it
+# answered, nothing shows that it got the messages, so the fork is told them again,
+# as the original is; and when the fork's own first turn dies like that, its next
+# one is told all of it again, its note included, also after a restart.
+claude-script wait_go api_error crash_long_error crash_long_error reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec hark message send --session $S one
+await $S tool-call-requested
+exec hark session interrupt $S
+await $S turn-ended
+exec sh fork.sh $S interrupted
+exec sh say.sh $S two
+exec sh say.sh $S three
+exec sh fork.sh $S failed
+exec sh say.sh $S four
+exec sh fork.sh $S unconfirmed
+exec sh -c 'hark events $S --type turn-ended | jq -r ".data | .reason + \" \" + .prompt"'
+cmp stdout ended
+
+exec sh -c 'sh say.sh $(cat unconfirmed) five; hark events $(cat unconfirmed) --type turn-ended | jq -r .data.prompt'
+stdout '^unconfirmed$'
+server restart
+exec sh -c 'sh say.sh $(cat unconfirmed) six; sh chat.sh $(cat unconfirmed)'
+cmp stdout unconfirmed.chat
+exec sh -c 'sh say.sh $(cat unconfirmed) seven; sh chat.sh $(cat unconfirmed) | tail -n 2'
+cmp stdout seven
+exec sh -c 'sh say.sh $(cat interrupted) hi; sh chat.sh $(cat interrupted)'
+cmp stdout interrupted.chat
+exec sh -c 'sh say.sh $(cat failed) hi; sh chat.sh $(cat failed)'
+cmp stdout failed.chat
+exec sh -c 'sh say.sh $S hi; sh chat.sh $S'
+cmp stdout original.chat
+
+-- ended --
+interrupted received
+error received
+error received
+error unconfirmed
+-- unconfirmed.chat --
+(copy)
+user: one
+user: two
+assistant: Not logged in · Please run /login
+user: three
+user: NOTE | UNDELIVERED {
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] four
+
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] five
+} | six
+assistant: PELICAN
+-- seven --
+user: seven
+assistant: PELICAN
+-- interrupted.chat --
+(copy)
+user: one
+user: NOTE | hi
+assistant: PELICAN
+-- failed.chat --
+(copy)
+user: one
+user: two
+assistant: Not logged in · Please run /login
+user: three
+user: NOTE | hi
+assistant: PELICAN
+-- original.chat --
+(copy)
+user: one
+user: two
+assistant: Not logged in · Please run /login
+user: three
+user: UNDELIVERED {
+This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.
+[message from user] four
+} | hi
+assistant: PELICAN
+-- fork.sh --
+# fork.sh ID NAME forks a session; the file NAME then has the fork's ID.
+hark session fork $1 | jq -r .sessionId > $2
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Text
+# that hark adds is cut down to its kind, in capitals, and the history in it.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
+    elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

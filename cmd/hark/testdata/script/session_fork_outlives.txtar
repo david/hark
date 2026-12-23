@@ -1,0 +1,58 @@
+# Archiving or killing the original does nothing to its forks: not to one that is
+# running already, and one that starts only then still has the whole conversation.
+# This claude saves its replies only as it exits.
+claude-script reply reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $S one
+exec sh fork.sh $S running
+exec sh fork.sh $S archived
+exec sh fork.sh $S killed
+exec sh -c 'sh say.sh $(cat running) two'
+exec sh say.sh $S later
+exec sh -c 'hark session archive $S > done; sh say.sh $(cat archived) two; sh chat.sh $(cat archived)'
+cmp stdout forked.chat
+exec sh -c 'hark session unarchive $S > done; hark session kill $S > done; sh say.sh $(cat killed) two; sh chat.sh $(cat killed)'
+cmp stdout forked.chat
+exec sh -c 'sh say.sh $(cat running) three; hark session show $(cat running) | jq -r .status; ls $FAKE_CLAUDE_DIR/log | wc -l'
+cmp stdout after
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_SAVE_LATE = "1" }
+-- after --
+idle
+5
+-- forked.chat --
+(copy)
+user: one
+assistant: PELICAN
+user: NOTE | two
+-- fork.sh --
+# fork.sh ID NAME forks a session; the file NAME then has the fork's ID.
+hark session fork $1 | jq -r .sessionId > $2
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Text
+# that hark adds is cut down to its kind, in capitals, and the history in it.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
+    elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

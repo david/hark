@@ -1,0 +1,93 @@
+# A session that was compacted and not used since is forked as it would go on: from
+# the summary, with the turns that ran beside the compaction told as text. So it
+# is for the fork that starts first, for the original, and for a fork that starts
+# after the original has moved on. None of them writes to the compacted copy.
+claude-script reply compact_manual reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $S one
+exec hark session compact $S
+exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
+exec sh say.sh $S beside
+exec touch compact-go
+await $S session-compacted
+exec sh fork.sh $S early
+exec sh fork.sh $S late
+exec sh -c 'hark session show $(cat early) | jq -c .context.used'
+stdout '^"compacted"$'
+
+exec sh -c 'sh say.sh $(cat early) "to the early fork"; sh chat.sh $(cat early)'
+cmp stdout early.chat
+exec sh say.sh $S 'to the original'
+exec sh chat.sh $S
+cmp stdout original.chat
+exec sh -c 'sh say.sh $(cat late) "to the late fork"; sh chat.sh $(cat late)'
+cmp stdout late.chat
+exec sh -c 'for s in $S $(cat early late); do hark events $s --type runtime-session-bound | tail -n 1 | jq -r .data.copyOf; done | sort -u > copied; hark events $S --type session-compacted | jq -r .data.fork.runtimeSessionId'
+cmp stdout copied
+
+# Once received, none of that is told again.
+exec sh -c 'sh say.sh $(cat early) again; sh chat.sh $(cat early) | tail -n 2'
+cmp stdout again
+
+-- early.chat --
+(compaction)
+user: one
+assistant: PELICAN
+user: /compact
+user: NOTE | COMPACTED {
+[message from user] beside
+[assistant] PELICAN
+} | to the early fork
+assistant: PELICAN
+-- original.chat --
+(compaction)
+user: one
+assistant: PELICAN
+user: /compact
+user: COMPACTED {
+[message from user] beside
+[assistant] PELICAN
+} | to the original
+assistant: PELICAN
+-- late.chat --
+(compaction)
+user: one
+assistant: PELICAN
+user: /compact
+user: NOTE | COMPACTED {
+[message from user] beside
+[assistant] PELICAN
+} | to the late fork
+assistant: PELICAN
+-- again --
+user: again
+assistant: PELICAN
+-- fork.sh --
+# fork.sh ID NAME forks a session; the file NAME then has the fork's ID.
+hark session fork $1 | jq -r .sessionId > $2
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Text
+# that hark adds is cut down to its kind, in capitals, and the history in it.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
+    elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

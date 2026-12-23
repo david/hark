@@ -1,0 +1,84 @@
+# When Claude has lost its transcript, a fork gets the conversation as text: the
+# original's part and its own, but nothing the original did after the fork. That
+# holds before the fork's first turn and after it, and the original gets its own.
+# A very long conversation is shortened.
+claude-script reply reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+env L=00000000-0000-7000-8000-000000000006
+server start
+exec hark session new
+exec sh say.sh $S one
+exec hark session new
+stdout $L
+exec sh fork.sh $S fork
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+exec sh say.sh $S 'to the original'
+exec sh chat.sh $S
+cmp stdout original.chat
+exec sh -c 'sh say.sh $(cat fork) "to the fork"; sh chat.sh $(cat fork)'
+cmp stdout fork.chat
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+exec sh -c 'sh say.sh $(cat fork) again; sh chat.sh $(cat fork)'
+cmp stdout again.chat
+
+exec sh -c 'head -c 900000 /dev/zero | tr "\0" x | hark message send --session $L --stdin'
+await $L turn-ended
+exec sh fork.sh $L long
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+exec sh -c 'sh say.sh $(cat long) hi; sh chat.sh $(cat long) > long.chat; test $(wc -c < long.chat) -lt 410000 && tr -s x < long.chat'
+stdout '^user: NOTE \| HISTORY \{$'
+stdout '^It was too long to repeat whole'
+stdout '^\} \| hi$'
+
+-- original.chat --
+(checkpoint)
+user: HISTORY {
+[message from user] one
+[assistant] PELICAN
+} | to the original
+assistant: PELICAN
+-- fork.chat --
+(checkpoint)
+user: NOTE | HISTORY {
+[message from user] one
+[assistant] PELICAN
+} | to the fork
+assistant: PELICAN
+-- again.chat --
+(checkpoint)
+user: NOTE | HISTORY {
+[message from user] one
+[assistant] PELICAN
+[message from user] to the fork
+[assistant] PELICAN
+} | again
+assistant: PELICAN
+-- fork.sh --
+# fork.sh ID NAME forks a session; the file NAME then has the fork's ID.
+hark session fork $1 | jq -r .sessionId > $2
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Text
+# that hark adds is cut down to its kind, in capitals, and the history in it.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
+    elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl
