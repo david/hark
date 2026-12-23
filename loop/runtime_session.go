@@ -85,8 +85,7 @@ func (m *Manager) takeOpen(ctx context.Context, id events.SessionID, resume runt
 	}
 	for other, session := range m.sessions {
 		if other == id || resume.Copy && session.on == resume.RuntimeSessionID {
-			delete(m.sessions, other)
-			m.closeInBackground(other, session)
+			m.closeOpen(other)
 		}
 	}
 	exited := m.exiting[resume.RuntimeSessionID]
@@ -104,8 +103,13 @@ func (m *Manager) takeOpen(ctx context.Context, id events.SessionID, resume runt
 	return nil, nil
 }
 
-// closeInBackground needs mu held.
-func (m *Manager) closeInBackground(id events.SessionID, session *openSession) {
+// closeOpen closes the session's open runtime session, if any, in the background. It needs mu held.
+func (m *Manager) closeOpen(id events.SessionID) {
+	session := m.sessions[id]
+	if session == nil {
+		return
+	}
+	delete(m.sessions, id)
 	done := make(chan struct{})
 	if session.on != "" {
 		m.exiting[session.on] = done

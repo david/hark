@@ -209,6 +209,43 @@ func TestACopyWaitsUntilTheProcessBeforeItIsGoneButNotForever(t *testing.T) {
 	})
 }
 
+func TestAForkWaitsForTheProcessOfAnArchivedOriginalAndNobodyElseDoes(t *testing.T) {
+	closing, exit := make(chan struct{}, 1), make(chan struct{})
+	store := storetest.NewStore(t)
+	other := storetest.Must(events.ParseSessionID("00000000-0000-7000-b000-000000000001"))
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), storetest.SessionCreated(other.String()))
+	runtime := &recordingRuntime{onClose: func(spec runtimes.SessionSpec) {
+		if spec.SessionID == sessionID {
+			closing <- struct{}{}
+			<-exit
+		}
+	}}
+	startForking(t, store, runtime, time.Minute)
+	var once sync.Once
+	leave := func() { once.Do(func() { close(exit) }) }
+	t.Cleanup(leave)
+	say(t, store, session, 1)
+	await(t, store, "turn-ended.v1", 1)
+	fork, err := forkOf(t, store, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	storetest.Given(t, store, events.SessionArchived{SessionID: session})
+	select {
+	case <-closing:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the archived session's process was not closed")
+	}
+	say(t, store, fork, 2)
+	await(t, store, "turn-started.v1", 2)
+	say(t, store, other, 3)
+	await(t, store, "turn-ended.v1", 2)
+	assertOpens(t, runtime, fork.String())
+	leave()
+	await(t, store, "turn-ended.v1", 3)
+	assertOpens(t, runtime, fork.String(), "runtime-1 start=copy copy=true")
+}
+
 func TestAForkWithNothingToCopyIsToldWhoItIsUntilItSurelyKnows(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))

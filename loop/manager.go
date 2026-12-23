@@ -494,18 +494,12 @@ func (m *Manager) killed(id events.SessionID, by caller) {
 		stop()
 	}
 	w := m.workers[id]
-	session := m.sessions[id]
 	if w == nil {
-		delete(m.sessions, id)
+		m.closeOpen(id)
 	}
 	m.mu.Unlock()
-	switch {
-	case w != nil:
+	if w != nil {
 		m.stop(w, by)
-	case session != nil:
-		if err := session.Close(); err != nil {
-			m.cfg.Log.Error("closing a runtime session failed", "session", id, "err", err)
-		}
 	}
 }
 
@@ -523,14 +517,8 @@ func (m *Manager) archived(id events.SessionID) {
 	if len(groups) > 0 {
 		m.wg.Go(func() { killCalls(groups) })
 	}
-	session := m.sessions[id]
-	delete(m.sessions, id)
+	m.closeOpen(id)
 	m.mu.Unlock()
-	if session != nil {
-		if err := session.Close(); err != nil {
-			m.cfg.Log.Error("closing a runtime session failed", "session", id, "err", err)
-		}
-	}
 }
 
 func (m *Manager) finished(w *worker) {
