@@ -3,7 +3,9 @@
 package main
 
 import (
+	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"hark/client"
 )
 
 func startLive(t *testing.T) *realServer {
@@ -336,27 +340,35 @@ func (s *realServer) copiedToFork(fork string) (replies, prompts string) {
 	return "", ""
 }
 
-// TestLiveRateLimit checks the shape of any rate-limit status Claude reports; it reports one only when it changes.
+// TestLiveRateLimit checks the shape of any rate-limit report Claude makes; it makes one only when something changed.
 func TestLiveRateLimit(t *testing.T) {
 	s := startLive(t)
 	session := s.newSession()
 	s.send(session, "Reply with the single word ok.")
-	events := s.await(session, "turn-ended.v1", 1)
-	for _, e := range events {
-		if e.Type != "rate-limit-observed.v1" {
-			continue
-		}
-		data, _ := json.Marshal(e.Data)
-		t.Logf("rate limit: %s", data)
-		switch e.Data["status"] {
-		case "allowed", "allowed_warning", "rejected":
-		default:
-			t.Errorf("unexpected status in %s", data)
-		}
-	}
+	s.await(session, "turn-ended.v1", 1)
+	reports := 0
 	for line := range strings.Lines(s.tee.String()) {
 		if strings.Contains(line, `"type":"rate_limit_event"`) {
 			t.Logf("claude wrote: %s", strings.TrimSpace(line))
+			if strings.Contains(line, `"unifiedWindows":{`) {
+				reports++
+			}
 		}
+	}
+	if reports == 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	seen := errors.New("seen")
+	err := s.c.Stream(ctx, "/events?follow=1&type=rate-limit-observed", func(f client.Frame) error {
+		t.Logf("rate limits: %s", f.Data)
+		if !strings.Contains(f.Data, `"utilization":`) {
+			t.Errorf("no window in %s", f.Data)
+		}
+		return seen
+	})
+	if !errors.Is(err, seen) {
+		t.Errorf("claude reported its limits, but a follower got none: %v", err)
 	}
 }

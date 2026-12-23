@@ -1,19 +1,74 @@
-# Claude's rate-limit status is recorded when it reports one, with "none" for
-# what it leaves out. A rejected limit ends the turn with an error that names
-# the window and when it resets.
-claude-script rate_limit
+# A rejected limit ends the turn with an error that names the window and when
+# it resets. Its report lists no windows, so it says nothing about the other
+# limits, and followers keep the report before it.
+env S=00000000-0000-7000-8000-000000000001
+env T=00000000-0000-7000-8000-000000000002
+claude-script rate_limit rate_limit_windows
 server start
 exec hark session new
-exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
-await 00000000-0000-7000-8000-000000000001 turn-ended
-exec hark events 00000000-0000-7000-8000-000000000001 --type rate-limit-observed
-stdout '"tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","status":"allowed","limitType":"seven_day","resetsAt":"2026-12-06T06:00:00Z","utilization":0.5\}'
-exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+exec hark session new
+exec hark message send --session $S hi
+await $S turn-ended
+exec hark events $S --type turn-ended
 stdout '"reason":"completed"'
-
-exec hark message send --session 00000000-0000-7000-8000-000000000001 again
-await 00000000-0000-7000-8000-000000000001 turn-ended 2
-exec hark events 00000000-0000-7000-8000-000000000001 --type rate-limit-observed
-stdout '"status":"rejected","limitType":"five_hour","resetsAt":"2026-12-05T14:13:20Z","utilization":"none"'
-exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+exec hark message send --session $S again
+await $S turn-ended 2
+exec hark events $S --type turn-ended
 stdout '"reason":"error","errors":\["Claude Code subscription limit reached \(five hour\). Resets at 2026-12-05T14:13:20Z. Claude Code said: You.ve hit your limit · resets 2pm \(UTC\)"\]'
+
+# A follower gets the latest report at once, then each new one, from any
+# session, with every window Claude Code listed. They have no position, whatever
+# position it follows from. One that follows a session gets only its reports.
+exec sh -c 'exec hark events --all --follow --since 1 --type rate-limit-observed > all.out' &all&
+exec sh -c 'exec hark events --all --follow > every.out' &every&
+exec sh -c 'exec hark events '$S' --follow > first.out' &first&
+exec sh -c 'exec hark events --all --follow --type turn-started > turns.out' &turns&
+exec sh -c 'until [ "$(cat all.out every.out first.out | grep -c rate-limit-observed)" = 3 ]; do sleep 0.01; done'
+exec hark message send --session $T hi
+await $T turn-ended
+exec sh -c 'until [ "$(cat all.out every.out | grep -c rate-limit-observed)" = 4 ]; do sleep 0.01; done'
+exec hark message send --session $T again
+await $T turn-ended 2
+exec sh -c 'until [ "$(cat all.out every.out | grep -c rate-limit-observed)" = 6 ]; do sleep 0.01; done'
+
+# A report hark can't read is left out, and doesn't fail the turn.
+exec hark message send --session $T 'once more'
+await $T turn-ended 3
+exec hark events $T --type turn-ended
+stdout -count=3 '"reason":"completed"'
+grep 'reading the rate limits failed.*utilization -1 is negative' .server.log
+
+# None of them is stored, and without --follow none is printed.
+exec hark events --all
+! stdout rate-limit
+exec hark events --all --type rate-limit-observed
+! stdout .
+exec hark events $S --type rate-limit-observed
+! stdout .
+sqlq 'select count(*) from events where type like ''rate-limit%'''
+stdout '^0$'
+
+# After a restart there is none until the next report.
+server restart
+wait all
+wait every
+wait first
+wait turns
+exec sed 's/,"recordedAt".*//' all.out
+cmp stdout reports
+exec grep -c rate-limit-observed every.out
+stdout '^3$'
+exec grep -c rate-limit-observed first.out
+stdout '^1$'
+! grep rate-limit turns.out
+exec sh -c 'exec hark events --all --follow --type rate-limit-observed,session-killed > after.out' &after&
+exec hark session kill $S
+exec sh -c 'until grep -q session-killed after.out; do sleep 0.01; done'
+server stop
+wait after
+! grep rate-limit after.out
+
+-- reports --
+{"type":"rate-limit-observed.v1","tags":["session:00000000-0000-7000-8000-000000000001"],"data":{"sessionId":"00000000-0000-7000-8000-000000000001","windows":[{"name":"seven_day","utilization":0.5,"resetsAt":"2026-12-06T06:00:00Z"}]},"metadata":{"actor":"system","client":"none"}
+{"type":"rate-limit-observed.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","windows":[{"name":"five_hour","utilization":0.42,"resetsAt":"2100-01-01T00:00:00Z"},{"name":"seven_day","utilization":0.18,"resetsAt":"2100-01-06T00:00:00Z"}]},"metadata":{"actor":"system","client":"none"}
+{"type":"rate-limit-observed.v1","tags":["session:00000000-0000-7000-8000-000000000002"],"data":{"sessionId":"00000000-0000-7000-8000-000000000002","windows":[{"name":"seven_day","utilization":0.19,"resetsAt":"2100-01-06T00:00:00Z"}]},"metadata":{"actor":"system","client":"none"}

@@ -36,14 +36,15 @@ import (
 )
 
 type api struct {
-	cfg      Config
-	runtimes map[events.RuntimeName]Runtime
-	store    *core.EventStore
-	manager  *loop.Manager
+	cfg        Config
+	runtimes   map[events.RuntimeName]Runtime
+	store      *core.EventStore
+	transients *core.Transients
+	manager    *loop.Manager
 }
 
-func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.EventStore, manager *loop.Manager) http.Handler {
-	a := &api{cfg: cfg, runtimes: runtimes, store: store, manager: manager}
+func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.EventStore, transients *core.Transients, manager *loop.Manager) http.Handler {
+	a := &api{cfg: cfg, runtimes: runtimes, store: store, transients: transients, manager: manager}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sessions", a.handle(a.createSession))
 	mux.HandleFunc("GET /sessions", a.handle(a.listSessions))

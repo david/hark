@@ -25,11 +25,13 @@ const (
 )
 
 type Config struct {
-	Store    *core.EventStore
-	Runtimes map[events.RuntimeName]runtimes.Runtime
-	NewID    func() uuid.UUID
-	Now      func() time.Time
-	Log      *slog.Logger
+	Store *core.EventStore
+	// Transients gets the events that are never stored.
+	Transients *core.Transients
+	Runtimes   map[events.RuntimeName]runtimes.Runtime
+	NewID      func() uuid.UUID
+	Now        func() time.Time
+	Log        *slog.Logger
 
 	HarkPath   string
 	Socket     string

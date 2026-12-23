@@ -2,8 +2,10 @@ package events
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -11,59 +13,28 @@ import (
 	"hark/core"
 )
 
-type RateLimitStatus struct {
+// LimitName is the runtime's own name for a limit's window, such as five_hour.
+type LimitName struct {
 	value string
 }
 
-var (
-	RateLimitAllowed  = RateLimitStatus{"allowed"}
-	RateLimitWarning  = RateLimitStatus{"allowed_warning"}
-	RateLimitRejected = RateLimitStatus{"rejected"}
-)
-
-func ParseRateLimitStatus(raw string) (RateLimitStatus, error) {
-	for _, status := range []RateLimitStatus{RateLimitAllowed, RateLimitWarning, RateLimitRejected} {
-		if status.value == raw {
-			return status, nil
-		}
-	}
-	return RateLimitStatus{}, fmt.Errorf("invalid rate limit status %q: want allowed, allowed_warning or rejected", raw)
-}
-
-func (s RateLimitStatus) String() string {
-	return s.value
-}
-
-func (s RateLimitStatus) MarshalText() ([]byte, error) {
-	return []byte(s.value), nil
-}
-
-func (s *RateLimitStatus) UnmarshalText(raw []byte) (err error) {
-	*s, err = ParseRateLimitStatus(string(raw))
-	return err
-}
-
-type LimitType struct {
-	value string
-}
-
-func ParseLimitType(raw string) (LimitType, error) {
+func ParseLimitName(raw string) (LimitName, error) {
 	if raw == "" || len(raw) > 64 || strings.ContainsFunc(raw, unicode.IsSpace) {
-		return LimitType{}, fmt.Errorf("invalid limit type %q: want 1-64 characters without whitespace", raw)
+		return LimitName{}, fmt.Errorf("invalid limit name %q: want 1-64 characters without whitespace", raw)
 	}
-	return LimitType{raw}, nil
+	return LimitName{raw}, nil
 }
 
-func (t LimitType) String() string {
-	return t.value
+func (n LimitName) String() string {
+	return n.value
 }
 
-func (t LimitType) MarshalText() ([]byte, error) {
-	return []byte(t.value), nil
+func (n LimitName) MarshalText() ([]byte, error) {
+	return []byte(n.value), nil
 }
 
-func (t *LimitType) UnmarshalText(raw []byte) (err error) {
-	*t, err = ParseLimitType(string(raw))
+func (n *LimitName) UnmarshalText(raw []byte) (err error) {
+	*n, err = ParseLimitName(string(raw))
 	return err
 }
 
@@ -147,12 +118,55 @@ func (u *Utilization) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return err
 }
 
+// RateLimitWindow is one limit: how much of it is used, 1 being all of it, and when it starts again from nothing.
+type RateLimitWindow struct {
+	Name        LimitName   `json:"name"`
+	Utilization Utilization `json:"utilization"`
+	ResetsAt    ResetTime   `json:"resetsAt"`
+}
+
+// RateLimitWindows may be empty; the set flag keeps its Go zero value invalid.
+type RateLimitWindows struct {
+	set     bool
+	windows []RateLimitWindow
+}
+
+func NewRateLimitWindows(windows []RateLimitWindow) (RateLimitWindows, error) {
+	var names []LimitName
+	for _, window := range windows {
+		if window.Name == (LimitName{}) || window.Utilization == (Utilization{}) || window.ResetsAt == (ResetTime{}) {
+			return RateLimitWindows{}, errors.New("a rate limit window is incomplete")
+		}
+		if slices.Contains(names, window.Name) {
+			return RateLimitWindows{}, fmt.Errorf("two rate limit windows are named %s", window.Name)
+		}
+		names = append(names, window.Name)
+	}
+	return RateLimitWindows{true, slices.Clone(windows)}, nil
+}
+
+func (w RateLimitWindows) MarshalJSONTo(enc *jsontext.Encoder) error {
+	return json.MarshalEncode(enc, append([]RateLimitWindow{}, w.windows...))
+}
+
+func (w *RateLimitWindows) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() != '[' {
+		return errors.New("windows must be an array")
+	}
+	var windows []RateLimitWindow
+	if err := json.UnmarshalDecode(dec, &windows, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	list, err := NewRateLimitWindows(windows)
+	*w = list
+	return err
+}
+
+// RateLimitObserved is every limit a runtime reported at once, so a limit it doesn't list doesn't exist. It is transient:
+// published to followers, never stored.
 type RateLimitObserved struct {
-	SessionID   SessionID       `json:"sessionId"`
-	Status      RateLimitStatus `json:"status"`
-	LimitType   LimitType       `json:"limitType"`
-	ResetsAt    ResetTime       `json:"resetsAt"`
-	Utilization Utilization     `json:"utilization"`
+	SessionID SessionID        `json:"sessionId"`
+	Windows   RateLimitWindows `json:"windows"`
 }
 
 func (RateLimitObserved) Type() string {

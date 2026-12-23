@@ -27,7 +27,7 @@ ready $WORK/hark.sock
 kill -INT migrate
 wait migrate
 sqlq state/events.sqlite 'SELECT max(version_id) FROM goose_db_version'
-stdout '^13$'
+stdout '^14$'
 exec sh -c 'ls state/events.sqlite.bak-1-*'
 stdout '^state/events\.sqlite\.bak-1-[0-9]{8}T[0-9]{6}Z$'
 exec sh -c 'cp state/events.sqlite.bak-1-* old.db'

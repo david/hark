@@ -85,11 +85,17 @@ type rateLimitLine struct {
 		Status        string   `json:"status"`
 		ResetsAt      *float64 `json:"resetsAt"`
 		RateLimitType string   `json:"rateLimitType"`
-		Utilization   *float64 `json:"utilization"`
 		Windows       map[string]struct {
 			Utilization *float64 `json:"utilization"`
+			ResetsAt    *float64 `json:"resetsAt"`
 		} `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
+}
+
+// A rejection is the limit that refused a request, for the turn's error.
+type rejection struct {
+	limitType string
+	resetsAt  *int64
 }
 
 type call struct {
@@ -103,7 +109,7 @@ type translator struct {
 	calls    map[string]*call
 	order    []string
 	current  string
-	rejected *runtimes.RateLimitInfo
+	rejected *rejection
 	limited  bool
 }
 
@@ -151,25 +157,33 @@ func (t *translator) compacted(raw []byte) []runtimes.Event {
 	return []runtimes.Event{{Type: runtimes.Compacted, Trigger: c.Metadata.Trigger, PreTokens: int64(c.Metadata.PreTokens)}}
 }
 
+// rateLimit reports every window Claude Code listed. A report with no list, such as some rejections, says nothing about
+// the other limits, so it only words the turn's error; an empty list says there are none.
 func (t *translator) rateLimit(raw []byte) []runtimes.Event {
 	var r rateLimitLine
 	if json.Unmarshal(raw, &r) != nil || r.Info.Status == "" {
 		return nil
 	}
-	info := &runtimes.RateLimitInfo{Status: r.Info.Status, LimitType: r.Info.RateLimitType, Utilization: r.Info.Utilization}
-	// Claude Code 2.1.332 gives utilization (0 to 1) per window, not at the top.
-	if info.Utilization == nil {
-		info.Utilization = r.Info.Windows[r.Info.RateLimitType].Utilization
-	}
-	if r.Info.ResetsAt != nil {
-		at := int64(*r.Info.ResetsAt)
-		info.ResetsAt = &at
-	}
 	t.rejected = nil
-	if info.Status == "rejected" {
-		t.rejected = info
+	if r.Info.Status == "rejected" {
+		t.rejected = &rejection{limitType: r.Info.RateLimitType, resetsAt: seconds(r.Info.ResetsAt)}
 	}
-	return []runtimes.Event{{Type: runtimes.RateLimit, RateLimit: info}}
+	if r.Info.Windows == nil {
+		return nil
+	}
+	windows := []runtimes.RateLimitWindow{}
+	for _, name := range slices.Sorted(maps.Keys(r.Info.Windows)) {
+		w := r.Info.Windows[name]
+		windows = append(windows, runtimes.RateLimitWindow{Name: name, Utilization: w.Utilization, ResetsAt: seconds(w.ResetsAt)})
+	}
+	return []runtimes.Event{{Type: runtimes.RateLimit, RateLimits: windows}}
+}
+
+func seconds(at *float64) *int64 {
+	if at == nil {
+		return nil
+	}
+	return new(int64(*at))
 }
 
 func (t *translator) streamEvent(raw []byte) []runtimes.Event {
@@ -330,14 +344,14 @@ func (t *translator) contextWindow(r resultLine) []runtimes.Event {
 }
 
 // limitError names the window and when it resets, in UTC: hark can't know the reader's time zone.
-func limitError(rejected *runtimes.RateLimitInfo, said string) string {
+func limitError(rejected *rejection, said string) string {
 	message := "Claude Code subscription limit reached"
-	if rejected != nil && rejected.LimitType != "" {
-		message += " (" + strings.ReplaceAll(rejected.LimitType, "_", " ") + ")"
+	if rejected != nil && rejected.limitType != "" {
+		message += " (" + strings.ReplaceAll(rejected.limitType, "_", " ") + ")"
 	}
 	message += "."
-	if rejected != nil && rejected.ResetsAt != nil {
-		message += " Resets at " + time.Unix(*rejected.ResetsAt, 0).UTC().Format(time.RFC3339) + "."
+	if rejected != nil && rejected.resetsAt != nil {
+		message += " Resets at " + time.Unix(*rejected.resetsAt, 0).UTC().Format(time.RFC3339) + "."
 	}
 	if said = strings.TrimSpace(said); said != "" {
 		message += " Claude Code said: " + said

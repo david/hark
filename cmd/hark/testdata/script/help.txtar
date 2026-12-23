@@ -41,6 +41,7 @@ stdout '^Flags:$'
 exec hark events --help
 stdout '^Usage: hark events '
 stdout 'hark events append --help'
+stdout 'live only: hark never stores it, so it needs --follow'
 exec hark events append --help
 stdout '^Usage: hark events append --session ID --type client:NAME --payload JSON$'
 

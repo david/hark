@@ -17,6 +17,7 @@ const (
 	maxBackoff  = 5 * time.Second
 )
 
+// Event is an event of the log, or a transient one, which the server doesn't store: it has no position, 0 here.
 type Event struct {
 	Position   int64          `json:"position"`
 	Type       string         `json:"type"`
@@ -31,6 +32,8 @@ func (e Event) Name() string {
 	return name
 }
 
+func (e Event) Transient() bool { return e.Position == 0 }
+
 type State int
 
 const (
@@ -42,6 +45,8 @@ type callbackError struct{ err error }
 
 func (e callbackError) Error() string { return e.err.Error() }
 
+// Follow resumes after the last stored event it passed on. A transient one is passed on whenever it comes, and again
+// after a reconnect if it is still the latest.
 func (c *Client) Follow(ctx context.Context, path string, since int64, onEvent func(Event) error, onState func(State, error)) error {
 	last := since
 	delay := minBackoff
@@ -51,13 +56,15 @@ func (c *Client) Follow(ctx context.Context, path string, since int64, onEvent f
 		}, func() {
 			delay = minBackoff
 		}, func(e Event) error {
-			if e.Position <= last {
+			if !e.Transient() && e.Position <= last {
 				return nil
 			}
 			if err := onEvent(e); err != nil {
 				return callbackError{err}
 			}
-			last = e.Position
+			if !e.Transient() {
+				last = e.Position
+			}
 			return nil
 		})
 		var callbackErr callbackError
@@ -107,13 +114,10 @@ func (c *Client) followOnce(ctx context.Context, path string, after int64, live,
 			working()
 		}
 	}, func(frame Frame) error {
-		if frame.ID == "" {
-			return nil
-		}
 		working()
 		var event Event
 		if err := json.Unmarshal([]byte(frame.Data), &event); err != nil {
-			return callbackError{fmt.Errorf("event %s: %w", frame.ID, err)}
+			return callbackError{fmt.Errorf("event %s %s: %w", frame.Event, frame.ID, err)}
 		}
 		return onEvent(event)
 	})

@@ -46,7 +46,7 @@ var eventsCommand = command{
 	inSystemPrompt: true,
 	args:           "ID|--all [--follow] [--since N] [--type a,b]",
 	summary:        `→ one JSON event per line. Read a session's whole history, or every session's with --all; --follow keeps it live.`,
-	about:          `Print a session's events, or every session's with --all, one JSON object per line: {"position","type","tags","data","metadata","recordedAt"}. With --follow it keeps printing new events until the server stops. A --type name without a version, such as session-created, matches every version; a client:NAME type (see hark events append --help) matches exactly that name.`,
+	about:          `Print a session's events, or every session's with --all, one JSON object per line: {"position","type","tags","data","metadata","recordedAt"}. With --follow it keeps printing new events until the server stops. rate-limit-observed, how much of each subscription limit is used, is live only: hark never stores it, so it needs --follow, which prints the latest since the server started, if there is one, then each new one, without "position"; a reader too slow for them gets only the latest. A --type name without a version, such as session-created, matches every version; a client:NAME type (see hark events append --help) matches exactly that name.`,
 	run:            eventsRun,
 }
 
@@ -84,9 +84,6 @@ func eventsRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 		return err
 	}
 	return c.Stream(context.Background(), path, func(frame client.Frame) error {
-		if frame.ID == "" {
-			return nil
-		}
 		_, err := fmt.Fprintln(out, frame.Data)
 		return err
 	})

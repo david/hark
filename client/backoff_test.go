@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -46,6 +47,41 @@ func TestFollowBacksOffUntilTheServerSendsSomething(t *testing.T) {
 				t.Errorf("delays %v, want %v", delays, test.want)
 			}
 		})
+	}
+}
+
+func TestFollowPassesOnTransientEventsAndNeverResumesFromThem(t *testing.T) {
+	frame := func(position int) string {
+		if position == 0 {
+			return "event: e.v1\ndata: {\"type\":\"e.v1\"}\n\n"
+		}
+		return fmt.Sprintf("id: %d\nevent: e.v1\ndata: {\"position\":%d,\"type\":\"e.v1\"}\n\n", position, position)
+	}
+	var resumedFrom []string
+	socket := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		resumedFrom = append(resumedFrom, r.Header.Get("Last-Event-ID"))
+		w.Header().Set("Content-Type", "text/event-stream")
+		if len(resumedFrom) == 1 {
+			fmt.Fprint(w, frame(0), frame(5), frame(0))
+			return
+		}
+		fmt.Fprint(w, frame(0), frame(5), frame(6))
+	})
+	c, err := New(socket, "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.pause = func(context.Context, time.Duration) error { return nil }
+	var positions []int64
+	stop := errors.New("stop")
+	err = c.Follow(t.Context(), "/events", 3, func(e Event) error {
+		if positions = append(positions, e.Position); e.Position == 6 {
+			return stop
+		}
+		return nil
+	}, func(State, error) {})
+	if err != stop || !slices.Equal(positions, []int64{0, 5, 0, 0, 6}) || !slices.Equal(resumedFrom, []string{"3", "5"}) {
+		t.Errorf("got %v at %v, resumed from %q; want 0 5 0, then 0 6, resumed from 5", err, positions, resumedFrom)
 	}
 }
 

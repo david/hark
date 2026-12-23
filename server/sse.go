@@ -21,7 +21,7 @@ const (
 )
 
 type envelope struct {
-	Position   int64          `json:"position"`
+	Position   int64          `json:"position,omitzero"`
 	Type       string         `json:"type"`
 	Tags       []string       `json:"tags"`
 	Data       jsontext.Value `json:"data"`
@@ -34,7 +34,7 @@ func (a *api) allEvents(w http.ResponseWriter, r *http.Request, _ caller) error 
 	if err != nil {
 		return err
 	}
-	return a.stream(w, r, core.Query{item}, since)
+	return a.stream(w, r, item, since)
 }
 
 func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, _ caller) error {
@@ -50,7 +50,7 @@ func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, _ caller) er
 		return err
 	}
 	item.Tags = []string{id.Tag().String()}
-	return a.stream(w, r, core.Query{item}, since)
+	return a.stream(w, r, item, since)
 }
 
 func streamParams(r *http.Request) (core.QueryItem, int64, error) {
@@ -76,7 +76,7 @@ func streamParams(r *http.Request) (core.QueryItem, int64, error) {
 	return item, position, nil
 }
 
-func (a *api) stream(w http.ResponseWriter, r *http.Request, query core.Query, since int64) error {
+func (a *api) stream(w http.ResponseWriter, r *http.Request, item core.QueryItem, since int64) error {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return errors.New("streaming is not supported")
@@ -86,12 +86,18 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, query core.Query, s
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 	follow := r.URL.Query().Get("follow") == "1"
+	var transients <-chan core.StoredEvent
+	if follow {
+		var stop func()
+		transients, stop = a.transients.Follow(item)
+		defer stop()
+	}
 	ticker := time.NewTicker(keepalive)
 	defer ticker.Stop()
 	position := since
 	for {
 		changed := a.store.Changed()
-		batch, last, err := a.store.Read(r.Context(), query, position, batchSize)
+		batch, last, err := a.store.Read(r.Context(), core.Query{item}, position, batchSize)
 		if err != nil {
 			if r.Context().Err() == nil {
 				a.streamFailed(w, err)
@@ -114,6 +120,12 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, query core.Query, s
 		}
 		select {
 		case <-changed:
+		case event := <-transients:
+			if err := writeFrame(w, event); err != nil {
+				a.streamFailed(w, err)
+				return nil
+			}
+			flusher.Flush()
 		case <-ticker.C:
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				return nil
@@ -132,6 +144,7 @@ func (a *api) streamFailed(w http.ResponseWriter, err error) {
 	fmt.Fprintf(w, "event: error\ndata: %s\n\n", data)
 }
 
+// A transient event's frame has no id, as it is no point to resume from.
 func writeFrame(w http.ResponseWriter, event core.StoredEvent) error {
 	data, err := json.Marshal(envelope{
 		Position:   event.Position,
@@ -144,6 +157,11 @@ func writeFrame(w http.ResponseWriter, event core.StoredEvent) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", event.Position, event.Type, data)
+	if event.Position > 0 {
+		if _, err := fmt.Fprintf(w, "id: %d\n", event.Position); err != nil {
+			return err
+		}
+	}
+	_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.Type, data)
 	return err
 }

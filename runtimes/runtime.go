@@ -131,33 +131,32 @@ const (
 // Received, in a turn-result, says that the model's side wrote the result, so it has the turn's messages; a result the
 // runtime makes up itself, as when its process never started, leaves it false.
 type Event struct {
-	Type                 string         `json:"type"`
-	CallID               string         `json:"callId,omitempty"`
-	Kind                 string         `json:"kind,omitempty"`
-	Text                 string         `json:"text,omitempty"`
-	RuntimeMessageID     string         `json:"runtimeMessageId,omitempty"`
-	Model                string         `json:"model,omitempty"`
-	StopReason           string         `json:"stopReason,omitempty"`
-	RuntimeSessionID     string         `json:"runtimeSessionId,omitempty"`
-	Start                string         `json:"start,omitempty"`
-	RateLimit            *RateLimitInfo `json:"rateLimit,omitempty"`
-	Trigger              string         `json:"trigger,omitempty"`
-	PreTokens            int64          `json:"preTokens,omitempty"`
-	ContextWindow        int64          `json:"contextWindow,omitempty"`
-	Errors               []string       `json:"errors,omitempty"`
-	Usage                Usage          `json:"usage"`
-	RuntimeCostUSD       *float64       `json:"runtimeCostUsd,omitempty"`
-	RuntimeAPIDurationMs *int64         `json:"runtimeApiDurationMs,omitempty"`
-	Received             bool           `json:"received,omitempty"`
+	Type                 string            `json:"type"`
+	CallID               string            `json:"callId,omitempty"`
+	Kind                 string            `json:"kind,omitempty"`
+	Text                 string            `json:"text,omitempty"`
+	RuntimeMessageID     string            `json:"runtimeMessageId,omitempty"`
+	Model                string            `json:"model,omitempty"`
+	StopReason           string            `json:"stopReason,omitempty"`
+	RuntimeSessionID     string            `json:"runtimeSessionId,omitempty"`
+	Start                string            `json:"start,omitempty"`
+	RateLimits           []RateLimitWindow `json:"rateLimits,omitempty"`
+	Trigger              string            `json:"trigger,omitempty"`
+	PreTokens            int64             `json:"preTokens,omitempty"`
+	ContextWindow        int64             `json:"contextWindow,omitempty"`
+	Errors               []string          `json:"errors,omitempty"`
+	Usage                Usage             `json:"usage"`
+	RuntimeCostUSD       *float64          `json:"runtimeCostUsd,omitempty"`
+	RuntimeAPIDurationMs *int64            `json:"runtimeApiDurationMs,omitempty"`
+	Received             bool              `json:"received,omitempty"`
 }
 
-// RateLimitInfo is a rate-limit status: allowed, allowed_warning or rejected, the window, its reset in epoch seconds,
-// and the utilization, as the runtime reports them; the pointers are nil when not given.
-type RateLimitInfo struct {
-	Status      string   `json:"status"`
-	LimitType   string   `json:"limitType,omitempty"`
-	ResetsAt    *int64   `json:"resetsAt,omitempty"`
+// RateLimitWindow is one of the limits a rate-limit event lists, which are all there are: the runtime's name for it, how
+// much of it is used, from 0 to 1, and its reset in epoch seconds; the pointers are nil when not given.
+type RateLimitWindow struct {
+	Name        string   `json:"name"`
 	Utilization *float64 `json:"utilization,omitempty"`
+	ResetsAt    *int64   `json:"resetsAt,omitempty"`
 }
 
 type Usage struct {

@@ -301,3 +301,24 @@ func TestABashCallIsRefusedOnceItsClaudeIsGoneOrNoTurnIsOpen(t *testing.T) {
 		t.Errorf("got %+v, %+v, %+v and %d calls; want only the call in a turn of a live claude to run", between, dropped, running, tools.calls)
 	}
 }
+
+func TestARateLimitReportHasEveryWindowListedAndOneWithNoListIsNone(t *testing.T) {
+	for info, want := range map[string]string{
+		`{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"seven_day":{"utilization":0.18,"resetsAt":200},"five_hour":{"utilization":0.42,"resetsAt":100}}}`: `[{"name":"five_hour","utilization":0.42,"resetsAt":100},{"name":"seven_day","utilization":0.18,"resetsAt":200}]`,
+		`{"status":"allowed","rateLimitType":"seven_day","unifiedWindows":{"seven_day":{"status":"allowed"}}}`:                                                                `[{"name":"seven_day"}]`,
+		`{"status":"allowed","unifiedWindows":{}}`:                         `[]`,
+		`{"status":"rejected","rateLimitType":"five_hour","resetsAt":100}`: "",
+	} {
+		got := ""
+		for _, e := range newTranslator("opus").rateLimit([]byte(`{"rate_limit_info":` + info + `}`)) {
+			data, err := json.Marshal(e.RateLimits)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got += string(data)
+		}
+		if got != want {
+			t.Errorf("%s: got %s, want %s", info, got, want)
+		}
+	}
+}

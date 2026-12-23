@@ -10,7 +10,6 @@ import (
 	"hark/messages/send_context_changes"
 	"hark/runtimes"
 	"hark/sessions"
-	"hark/sessions/observe_rate_limit"
 	"hark/turns/bind_runtime_session"
 	"hark/turns/end_turn"
 	"hark/turns/record_compaction"
@@ -180,8 +179,9 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 				m.cfg.Log.Warn("recording the context window failed", "session", w.sessionID, "turn", turnID, "err", err)
 			}
 		case runtimes.RateLimit:
-			if err := m.observeRateLimit(w, event); err != nil && !refused(err) {
-				text.errs = append(text.errs, "recording a rate limit failed: "+err.Error())
+			// Only a client's status bar reads them, so a report hark can't read doesn't fail the turn.
+			if err := m.publishRateLimits(w.sessionID, event.RateLimits); err != nil {
+				m.cfg.Log.Warn("reading the rate limits failed", "session", w.sessionID, "turn", turnID, "err", err)
 			}
 		case runtimes.TurnResult:
 			result = &event
@@ -244,20 +244,6 @@ func (m *Manager) reportContextWindow(w *worker, turnID events.TurnID, event run
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
 	defer cancel()
 	return report_context_window.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
-}
-
-func (m *Manager) observeRateLimit(w *worker, event runtimes.Event) error {
-	if event.RateLimit == nil {
-		return nil
-	}
-	info := event.RateLimit
-	command, err := observe_rate_limit.Parse(w.sessionID, info.Status, info.LimitType, info.ResetsAt, info.Utilization)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
-	defer cancel()
-	return observe_rate_limit.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
 }
 
 func (m *Manager) failed(w *worker, err error) end_turn.Outcome {

@@ -39,6 +39,9 @@ The user's database is never deleted. Events on `main` change in place, always
 - Stored type names are hand-written and kebab-case, ending in `.v1`, independent of
   the Go name. JSON members are camelCase.
 - Name events for what happened, in the past tense, never a generic "updated".
+- An event of which only the latest matters may be transient: published to
+  followers, never stored (`doc/overview.md`, Event sourcing). It needs no
+  migration when it changes.
 - Each event records one fact, and no two events carry the same fact. A new
   kind of fact gets its own event, not a new property on an existing one.
 - Properties are parsed types that can only hold valid values, and all are

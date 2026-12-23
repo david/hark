@@ -1,0 +1,33 @@
+# Rate-limit reports used to be stored. The server deletes them and their tags
+# when it upgrades, after a backup, and touches nothing else. The old database
+# is made by adding what the previous server wrote to a current one and
+# forgetting migration 14.
+server start
+exec hark session new --runtime scripted --script idle.txt
+server stop
+sql 'insert into events (type, data, metadata, recorded_at) values (''rate-limit-observed.v1'', cast(''{"sessionId":"00000000-0000-7000-8000-000000000001","status":"allowed","limitType":"seven_day","resetsAt":"2026-12-06T06:00:00Z","utilization":0.5}'' as blob), cast(''{"actor":"system","client":"none"}'' as blob), ''2026-01-01T00:00:00.000Z''); insert into event_tags (tag, position) select ''session:00000000-0000-7000-8000-000000000001'', max(position) from events'
+server start
+exec hark session title 00000000-0000-7000-8000-000000000001 'After it'
+server stop
+sql 'delete from goose_db_version where version_id >= 14'
+sqlq 'select * from events where type != ''rate-limit-observed.v1'' order by position'
+cp stdout events.before
+sqlq 'select position, tag from event_tags where position not in (select position from events where type = ''rate-limit-observed.v1'') order by position, tag'
+cp stdout tags.before
+
+server start
+exec hark events --all --type rate-limit-observed
+! stdout .
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"title":"After it"'
+server stop
+sqlq 'select * from events order by position'
+cmp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+exec sh -c 'cp hark.db.bak-13-* old.db'
+sqlq old.db 'select count(*) from events where type = ''rate-limit-observed.v1'''
+stdout '^1$'
+
+-- idle.txt --
+reply ok

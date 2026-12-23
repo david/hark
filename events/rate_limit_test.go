@@ -2,17 +2,20 @@ package events
 
 import "testing"
 
-func TestRateLimitObservedRoundTripsWithExplicitNones(t *testing.T) {
-	warning := `{"sessionId":"` + sessionID + `","status":"allowed_warning","limitType":"five_hour","resetsAt":"2026-12-05T13:33:20Z","utilization":0.91}`
-	unknown := `{"sessionId":"` + sessionID + `","status":"rejected","limitType":"none","resetsAt":"none","utilization":"none"}`
-	assertRoundTrip[RateLimitObserved](t, warning, unknown)
-	assertTags[RateLimitObserved](t, warning, "session:"+sessionID)
-	assertLoadingRefused[RateLimitObserved](t, warning,
-		`"status":"allowed_warning"`, `"status":"warning"`,
+func TestRateLimitObservedRoundTripsWithEveryWindowOrNone(t *testing.T) {
+	both := `{"sessionId":"` + sessionID + `","windows":[{"name":"five_hour","utilization":0.91,"resetsAt":"2026-12-05T13:33:20Z"},{"name":"seven_day","utilization":0,"resetsAt":"2026-12-09T13:33:20Z"}]}`
+	unknown := `{"sessionId":"` + sessionID + `","windows":[{"name":"seven_day","utilization":"none","resetsAt":"none"}]}`
+	none := `{"sessionId":"` + sessionID + `","windows":[]}`
+	assertRoundTrip[RateLimitObserved](t, both, unknown, none)
+	assertTags[RateLimitObserved](t, both, "session:"+sessionID)
+	assertLoadingRefused[RateLimitObserved](t, both,
 		`"resetsAt":"2026-12-05T13:33:20Z"`, `"resetsAt":"tomorrow"`,
 		`"resetsAt":"2026-12-05T13:33:20Z"`, `"resetsAt":"2026-12-05T14:33:20+01:00"`,
 		`"utilization":0.91`, `"utilization":-1`,
 		`"utilization":0.91`, `"utilization":"high"`,
-		`"limitType":"five_hour"`, `"limitType":""`,
+		`"utilization":0.91,`, ``,
+		`"name":"five_hour"`, `"name":""`,
+		`"name":"five_hour"`, `"name":"seven_day"`,
 	)
+	assertLoadingRefused[RateLimitObserved](t, none, `"windows":[]`, `"windows":null`, `,"windows":[]`, ``)
 }

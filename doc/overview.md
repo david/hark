@@ -61,7 +61,7 @@ The server serves plain HTTP on a Unix socket, and optionally on TCP. Each
 command is a handler that parses the request, decides on the events from the
 facts it read, and appends them. The event store is SQLite; after each commit
 the server broadcasts the new events in-process, to SSE streams and to the
-process manager. The process manager runs a session's turns on its runtime,
+process manager. Transient events go straight to the SSE streams. The process manager runs a session's turns on its runtime,
 Claude Code, which runs the agent loop and calls hark's one tool, `bash`.
 hark runs each call through the middleware chain, with `hark mw exec` innermost.
 The MCP client connections are
@@ -72,7 +72,7 @@ planned.
 | The CLI and its help | `cmd/hark` |
 | HTTP API, SSE, socket and TCP, auth | `server`, `client` |
 | A session's events as a conversation, for every client | `client/conversation` |
-| Event store, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
+| Event store, transient events, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*` |
 | Turns, the process manager, queued messages, session tokens, checkpoints, compactions | `loop` |
@@ -207,6 +207,14 @@ storage. The details of defining events are in the `event-modeling` skill.
   which no built-in type has, keeps the two kinds from clashing now or later,
   and readers tell them apart by it. Client events are never in the registry,
   can't be subscribed to, and never reach an agent's conversation.
+- **Exception: transient events.** An event of which only the latest matters
+  is published to followers and never stored. `rate-limit-observed` is the only
+  one. It is a registered type like any other, with the same envelope, filters
+  and streams, but has no position: its envelope has no `position` and its SSE
+  frame no id, so a client never resumes from it or drops it as a duplicate.
+  The server keeps the latest in memory only, and sends it to a client that
+  starts following. Without `follow` none is returned, and nothing hark decides
+  may depend on one: it is gone after a restart.
 - Every field is a parsed type and required. Encoding uses `encoding/json/v2`.
   Unknown members and zero fields are rejected.
 - No upcasting. The user's database is never deleted, and a migration on
@@ -269,5 +277,7 @@ live`).
 
 - A **slice** is only a vertical slice: one package per command, which
   parses, decides and appends.
+- A **transient event** is one the server passes to whoever follows and never
+  stores; every other event is stored in the log.
 - A **feature** is a change to what hark does that a user or an agent can
   see.

@@ -18,6 +18,18 @@ by accident.
 - Plain HTTP on a Unix socket: file permissions are the access control, and
   a sandbox reaches the server if the socket is mounted.
 - SSE ids are event positions, so a reconnect resumes exactly.
+- Transient events (`rate-limit-observed`) are never stored: how much of a
+  subscription limit is used is true only until the next report, so past ones
+  would fill the log and be replayed to clients as if they were current. They
+  share the streams of stored events, so a client that follows needs no second
+  connection, endpoint or format. A follower that reads slowly gets only the
+  latest one: queueing them would hold up a turn or grow without bound, and
+  each replaces the one before it. A client that drops frames without an id
+  simply doesn't see them.
+- A rate-limit report is a snapshot of every limit, so one it doesn't list
+  doesn't exist: some accounts have no 5-hour limit. A report with no list at
+  all, as some rejections are, is not a snapshot. It isn't published, as it
+  would hide the other limits; the turn's error tells of it.
 - TCP has no TLS: the network secures the wire, so listen on a private
   network's address, such as Tailscale's. hark never generates the server
   token, so it comes from wherever the user keeps secrets. Sessions keep using

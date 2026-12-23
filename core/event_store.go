@@ -27,6 +27,7 @@ func storage(err error) error {
 	return StorageError{err}
 }
 
+// StoredEvent is an event as the log holds it, or a transient one, which has no position.
 type StoredEvent struct {
 	Position   int64
 	Type       string
@@ -34,6 +35,10 @@ type StoredEvent struct {
 	Data       []byte
 	Metadata   []byte
 	RecordedAt string
+}
+
+func recordedAt(at time.Time) string {
+	return at.UTC().Format("2006-01-02T15:04:05.000Z")
 }
 
 type Query []QueryItem
@@ -103,7 +108,7 @@ func (s *EventStore) Append(ctx context.Context, events []StoredEvent, condition
 		}
 	}
 	var position int64
-	recordedAt := s.now().UTC().Format("2006-01-02T15:04:05.000Z")
+	at := recordedAt(s.now())
 	for _, event := range events {
 		if !jsontext.Value(event.Data).IsValid() || !jsontext.Value(event.Metadata).IsValid() {
 			return 0, errors.New("event data and metadata must be JSON")
@@ -112,7 +117,7 @@ func (s *EventStore) Append(ctx context.Context, events []StoredEvent, condition
 			Type:       event.Type,
 			Data:       event.Data,
 			Metadata:   event.Metadata,
-			RecordedAt: recordedAt,
+			RecordedAt: at,
 		})
 		if err != nil {
 			return 0, storage(err)

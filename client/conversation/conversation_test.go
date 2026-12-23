@@ -43,6 +43,15 @@ func TestAnEventAtOrBeforeTheLastOneIsIgnored(t *testing.T) {
 	}
 }
 
+func TestATransientEventChangesNothing(t *testing.T) {
+	c := project((&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"once"}`))
+	revision := c.Revision()
+	c.Apply(client.Event{Type: "rate-limit-observed.v1", Data: jsontext.Value(`{"sessionId":"s","windows":[]}`)})
+	if len(c.Items()) != 1 || c.Revision() != revision || c.Last() != 1 {
+		t.Errorf("a transient event changed the conversation: %d items, revision %d, last %d", len(c.Items()), c.Revision(), c.Last())
+	}
+}
+
 func TestAClientEventAddsNothingToTheConversation(t *testing.T) {
 	e := (&events{}).
 		add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
