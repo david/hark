@@ -9,6 +9,7 @@ import (
 
 	"hark/core"
 	"hark/events"
+	"hark/sessions"
 )
 
 const (
@@ -57,7 +58,11 @@ func Briefing(ctx context.Context, store *core.EventStore, session events.Sessio
 }
 
 func renderedTurns(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64) ([]*checkpointTurn, error) {
-	history, _, err := store.Read(ctx, core.Query{{Tags: []string{session.Tag().String()}, Types: []string{
+	history, err := sessions.HistoryOf(ctx, store, session)
+	if err != nil {
+		return nil, err
+	}
+	happened, err := history.Read(ctx, store,
 		events.MessageReceived{}.Type(),
 		events.TurnStarted{}.Type(),
 		events.AssistantTextAppended{}.Type(),
@@ -65,11 +70,11 @@ func renderedTurns(ctx context.Context, store *core.EventStore, session events.S
 		events.ToolCallRequested{}.Type(),
 		events.ToolCallCompleted{}.Type(),
 		events.TurnEnded{}.Type(),
-	}}}, 0, 0)
+	)
 	if err != nil {
 		return nil, err
 	}
-	return renderTurns(history, current, after)
+	return renderTurns(happened, current, after)
 }
 
 type itemKind int

@@ -89,7 +89,11 @@ func Handle(ctx context.Context, store *core.EventStore, actor core.Actor, clien
 		messageExists(command.messageID, &state.messageExists),
 	}
 	if len(command.images.Images()) > 0 {
-		facts = append(facts, imagesUsed(command.sessionID, &state.images))
+		var err error
+		if state.inherited, err = inheritedImages(ctx, store, command.sessionID); err != nil {
+			return err
+		}
+		facts = append(facts, imagesUsed([]core.Tag{command.sessionID.Tag()}, &state.images))
 	}
 	for {
 		err := core.ExecuteWithImages(ctx, store, actor, client, command.stored,
@@ -104,12 +108,11 @@ func Handle(ctx context.Context, store *core.EventStore, actor core.Actor, clien
 
 // NextImage is the number the session's next image takes: one past the highest its messages used.
 func NextImage(ctx context.Context, store *core.EventStore, id events.SessionID) (int, error) {
-	var state facts
-	if err := core.Load(ctx, store, sessionState(id, &state.session), imagesUsed(id, &state.images)); err != nil {
+	history, err := sessions.HistoryOf(ctx, store, id)
+	if err != nil {
 		return 0, err
 	}
-	if !state.session.exists {
-		return 0, sessions.ErrNotFound{SessionID: id}
-	}
-	return nextImage(state.images), nil
+	var used []int
+	err = history.Load(ctx, store, imagesUsed(nil, &used))
+	return nextImage(used), err
 }

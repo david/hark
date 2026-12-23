@@ -226,6 +226,32 @@ func TestABriefingIsTheNoteThenTheTurnsThatStartedAfterWhatTheForkCovers(t *test
 	}
 }
 
+func TestAForksCheckpointTellsWhatItInheritedAndNotWhatWaitedOrCameLater(t *testing.T) {
+	store := storetest.NewStore(t)
+	const forkID = "00000000-0000-7000-8000-000000000002"
+	fork := storetest.Must(events.ParseSessionID(forkID))
+	message := func(n int) events.MessageID {
+		return storetest.Must(events.ParseMessageID(fmt.Sprintf("00000000-0000-7000-9000-%012d", n)))
+	}
+	turn := func(n int) events.TurnID {
+		return storetest.Must(events.ParseTurnID(fmt.Sprintf("00000000-0000-7000-9000-%012d", 100+n)))
+	}
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), storetest.MessageReceived(session, message(1), "inherited"))
+	storetest.Given(t, store, storetest.Turn(session, turn(1), message(1))...)
+	storetest.Given(t, store, storetest.MessageReceived(session, message(2), "waiting"))
+	storetest.Given(t, store, storetest.SessionForked(forkID, session, int64(len(storetest.Saved(t, store)))))
+	storetest.Given(t, store, storetest.Turn(session, turn(2), message(2))...)
+	storetest.Given(t, store, storetest.MessageReceived(fork, message(3), "own"))
+	storetest.Given(t, store, storetest.Turn(fork, turn(3), message(3))...)
+
+	got, err := Checkpoint(t.Context(), store, fork, turn(4))
+
+	want := "<conversation-checkpoint>\n" + checkpointIntro + "\n[message from user] inherited\n[message from user] own\n</conversation-checkpoint>"
+	if err != nil || got != want {
+		t.Errorf("got %q, %v; want %q", got, err, want)
+	}
+}
+
 func itoa(n int64) string {
 	return strconv.FormatInt(n, 10)
 }

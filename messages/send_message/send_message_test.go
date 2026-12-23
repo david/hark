@@ -102,3 +102,44 @@ func TestAMessageIDIsUsedOnce(t *testing.T) {
 	}
 	storetest.AssertSavedTypes(t, store, "session-created.v1", "message-received.v1")
 }
+
+func TestAForkRefusesAnImageNumberItInheritedButNotOneThatWaitedAtTheFork(t *testing.T) {
+	const forkID = "00000000-0000-7000-8000-000000000003"
+	original, fork := storetest.Must(events.ParseSessionID(sessionID)), storetest.Must(events.ParseSessionID(forkID))
+	png := []byte("\x89PNG\r\n\x1a\n")
+	sendImage := func(store *core.EventStore, to events.SessionID, id string, number int) error {
+		t.Helper()
+		command, err := Parse(to, id, "look", []Upload{{Number: number, Data: png}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return Handle(t.Context(), store, core.UserActor(), core.NoClient(), command)
+	}
+	next := func(store *core.EventStore, id events.SessionID, want int) {
+		t.Helper()
+		if got, err := NextImage(t.Context(), store, id); err != nil || got != want {
+			t.Errorf("the next image is %d, %v; want %d", got, err, want)
+		}
+	}
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(sessionID))
+	if err := sendImage(store, original, messageID, 1); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Given(t, store, storetest.Turn(original, storetest.Must(events.ParseTurnID("00000000-0000-7000-8000-000000000011")), storetest.Must(events.ParseMessageID(messageID)))...)
+	if err := sendImage(store, original, "00000000-0000-7000-8000-000000000012", 2); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Given(t, store, storetest.SessionForked(forkID, original, int64(len(storetest.Saved(t, store)))))
+
+	next(store, fork, 2)
+	var used ErrImageNumberUsed
+	if err := sendImage(store, fork, "00000000-0000-7000-8000-000000000013", 1); !errors.As(err, &used) || used.Next != 2 {
+		t.Errorf("got %v, want ErrImageNumberUsed with 2 next", err)
+	}
+	if err := sendImage(store, fork, "00000000-0000-7000-8000-000000000014", 2); err != nil {
+		t.Error(err)
+	}
+	next(store, fork, 3)
+	next(store, original, 3)
+}

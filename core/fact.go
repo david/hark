@@ -35,6 +35,25 @@ func NewFact[V any](value *V, tags []Tag, changes ...Change[V]) Fact {
 	return Fact{query: query, load: load}
 }
 
+// Types are the event types the facts change on.
+func Types(facts ...Fact) []string {
+	var types []string
+	for _, fact := range facts {
+		types = append(types, fact.query.Types...)
+	}
+	return types
+}
+
+// Fold loads the facts from events that were already read.
+func Fold(events []StoredEvent, facts ...Fact) error {
+	for _, fact := range facts {
+		if err := fact.load(events); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func On[E Event, V any](change func(V, E) V) Change[V] {
 	return onStored(func(value V, event E, _ StoredEvent) V { return change(value, event) })
 }

@@ -1,6 +1,7 @@
 package send_message
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -36,6 +37,12 @@ type facts struct {
 	session       session
 	messageExists bool
 	images        []int
+	// inherited is the image numbers a fork's history used before the fork.
+	inherited []int
+}
+
+func (f facts) usedImages() []int {
+	return slices.Concat(f.inherited, f.images)
 }
 
 func sessionState(id events.SessionID, state *session) core.Fact {
@@ -53,9 +60,9 @@ func messageExists(id events.MessageID, exists *bool) core.Fact {
 	)
 }
 
-// imagesUsed is every image number the session's messages have used.
-func imagesUsed(id events.SessionID, numbers *[]int) core.Fact {
-	return core.NewFact(numbers, []core.Tag{id.Tag()},
+// imagesUsed is every image number that messages with the tags have used.
+func imagesUsed(tags []core.Tag, numbers *[]int) core.Fact {
+	return core.NewFact(numbers, tags,
 		core.On(func(numbers []int, e events.MessageReceived) []int {
 			for _, image := range e.Images.Images() {
 				numbers = append(numbers, image.Number.Int())
@@ -63,6 +70,17 @@ func imagesUsed(id events.SessionID, numbers *[]int) core.Fact {
 			return numbers
 		}),
 	)
+}
+
+// inheritedImages never changes, so it is read apart from what the append depends on.
+func inheritedImages(ctx context.Context, store *core.EventStore, id events.SessionID) ([]int, error) {
+	history, err := sessions.HistoryOf(ctx, store, id)
+	if err != nil {
+		return nil, err
+	}
+	var numbers []int
+	err = history.Inherited().Load(ctx, store, imagesUsed(nil, &numbers))
+	return numbers, err
 }
 
 func nextImage(used []int) int {
@@ -87,13 +105,14 @@ func Decide(actor core.Actor, command Command, facts facts) ([]core.Event, error
 		return nil, sessions.ErrArchived{SessionID: command.sessionID}
 	}
 	var taken []int
+	used := facts.usedImages()
 	for _, image := range command.images.Images() {
-		if slices.Contains(facts.images, image.Number.Int()) {
+		if slices.Contains(used, image.Number.Int()) {
 			taken = append(taken, image.Number.Int())
 		}
 	}
 	if len(taken) > 0 {
-		return nil, ErrImageNumberUsed{Numbers: taken, Next: nextImage(facts.images)}
+		return nil, ErrImageNumberUsed{Numbers: taken, Next: nextImage(used)}
 	}
 	from, err := events.SenderOf(actor)
 	if err != nil {

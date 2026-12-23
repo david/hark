@@ -1,6 +1,9 @@
 package storetest
 
-import "hark/events"
+import (
+	"hark/core"
+	"hark/events"
+)
 
 func Must[T any](value T, err error) T {
 	if err != nil {
@@ -19,6 +22,24 @@ func SessionCreated(id string) events.SessionCreated {
 		SystemPrompt: Must(events.ParseSystemPrompt("Use hark.")),
 		SpawnedBy:    events.NoSpawner(),
 		ForkedFrom:   events.NotForked(),
+	}
+}
+
+func SessionForked(id string, from events.SessionID, position int64) events.SessionCreated {
+	created := SessionCreated(id)
+	created.ForkedFrom = Must(events.ForkedAt(from, position))
+	return created
+}
+
+func MessageReceived(session events.SessionID, message events.MessageID, text string) events.MessageReceived {
+	return events.MessageReceived{SessionID: session, MessageID: message, From: Must(events.ParseSender("user")), Text: Must(events.ParseMessageText(text)), Images: events.NoImages()}
+}
+
+// Turn is a whole turn that started with the messages.
+func Turn(session events.SessionID, turn events.TurnID, messages ...events.MessageID) []core.Event {
+	return []core.Event{
+		events.TurnStarted{SessionID: session, TurnID: turn, MessageIDs: Must(events.NewMessageIDList(messages))},
+		TurnEnded(session, turn),
 	}
 }
 

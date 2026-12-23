@@ -97,7 +97,7 @@ func TestAMessageArrivingBetweenTheReadAndTheAppendMakesTheStartConflict(t *test
 			storetest.Given(t, store, received(2))
 			return Decide(core.SystemActor(), command, state)
 		},
-		sessionState(id, &state),
+		sessionState([]core.Tag{id.Tag()}, &state),
 	)
 
 	if !errors.Is(err, core.ErrConflict) {
@@ -183,4 +183,61 @@ func TestAStartTellsOfTheTurnsLostSinceTheLastOneReceived(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAForksTurnsGoOnFromTheOnesItInherited(t *testing.T) {
+	const forkID = "00000000-0000-7000-8000-000000000002"
+	fork := storetest.Must(events.ParseSessionID(forkID))
+	lose := func(session events.SessionID, n int) events.TurnEnded {
+		e := storetest.TurnEnded(session, storetest.Must(events.ParseTurnID(turnID(n))))
+		e.Reason, e.Prompt = events.TurnFailed, events.PromptUnconfirmed
+		return e
+	}
+	store := storetest.NewStore(t)
+	startOn := func(session events.SessionID, n int) string {
+		t.Helper()
+		started, err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), storetest.Must(Parse(session, turnID(n))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := fmt.Sprintf("turn %d with %d", started.Number, len(started.Messages))
+		for _, turn := range started.Lost {
+			got += fmt.Sprintf(", lost %d with %d", turn.Number, len(turn.Messages))
+		}
+		return got
+	}
+	arrives := func(session events.SessionID, n int) {
+		t.Helper()
+		message := received(n)
+		message.SessionID = session
+		storetest.Given(t, store, message)
+	}
+	assert := func(got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	storetest.Given(t, store, storetest.SessionCreated(sessionID))
+	arrives(id, 1)
+	startOn(id, 1)
+	storetest.Given(t, store, ended(1))
+	arrives(id, 2)
+	startOn(id, 2)
+	storetest.Given(t, store, lose(id, 2))
+	arrives(id, 3)
+	storetest.Given(t, store, storetest.SessionForked(forkID, id, int64(len(storetest.Saved(t, store)))))
+
+	if _, err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), storetest.Must(Parse(fork, turnID(4)))); !errors.Is(err, ErrNothingPending) {
+		t.Errorf("got %v, want ErrNothingPending: the waiting message is the original's", err)
+	}
+	arrives(fork, 4)
+	assert(startOn(fork, 4), "turn 3 with 1, lost 2 with 1")
+	storetest.Given(t, store, lose(fork, 4))
+	arrives(fork, 5)
+	assert(startOn(fork, 5), "turn 4 with 1, lost 2 with 1, lost 3 with 1")
+	storetest.Given(t, store, storetest.TurnEnded(fork, storetest.Must(events.ParseTurnID(turnID(5)))))
+	arrives(fork, 6)
+	assert(startOn(fork, 6), "turn 5 with 1")
+	assert(startOn(id, 3), "turn 3 with 1, lost 2 with 1")
 }

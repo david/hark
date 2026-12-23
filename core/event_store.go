@@ -43,9 +43,12 @@ func recordedAt(at time.Time) string {
 
 type Query []QueryItem
 
+// QueryItem's Until is the last position it matches, or 0 for no end. It is for reading: a condition that ends would
+// miss what was appended after it.
 type QueryItem struct {
 	Types []string
 	Tags  []string
+	Until int64
 }
 
 type Condition struct {
@@ -205,6 +208,10 @@ func itemSQL(item QueryItem, after int64) (string, []any) {
 		}
 		sql += " join events e on e.position = t0.position where t0.tag = ? and t0.position > ?"
 		args = append(args, item.Tags[0], after)
+	}
+	if item.Until > 0 {
+		sql += " and e.position <= ?"
+		args = append(args, item.Until)
 	}
 	if len(item.Types) > 0 {
 		sql += " and e.type in (?" + strings.Repeat(", ?", len(item.Types)-1) + ")"

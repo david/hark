@@ -61,10 +61,8 @@ func load(ctx context.Context, store *EventStore, facts []Fact) (Query, int64, e
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, fact := range facts {
-		if err := fact.load(history); err != nil {
-			return nil, 0, err
-		}
+	if err := Fold(history, facts...); err != nil {
+		return nil, 0, err
 	}
 	return query, last, nil
 }

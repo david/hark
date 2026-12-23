@@ -195,3 +195,14 @@ func TestAppendReturnsThePositionOfItsLastEvent(t *testing.T) {
 		t.Errorf("got %d, %v; want 3", position, err)
 	}
 }
+
+func TestAQueryItemEndsAtItsOwnPosition(t *testing.T) {
+	store := newStore(t)
+	one, two, three := event("session-created.v1", "session:1"), event("session-created.v1", "session:2"), event("session-killed.v1", "session:1")
+	four := event("session-killed.v1", "session:2")
+	appendEvents(t, store, one, two, three, four)
+
+	assertEvents(t, store, Query{{Tags: []string{"session:1"}, Until: 2}, {Tags: []string{"session:2"}}}, one, two, four)
+	assertEvents(t, store, Query{{Tags: []string{"session:1"}, Until: 3}}, one, three)
+	assertEvents(t, store, Query{{Types: []string{"session-created.v1", "session-killed.v1"}, Until: 3}}, one, two, three)
+}

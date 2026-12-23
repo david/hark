@@ -27,6 +27,11 @@ func (f ForkPoint) Session() (SessionID, bool) {
 	return f.session, !f.none
 }
 
+// Position is the last event of the session it was forked from that a fork has, or 0 for a session that is no fork.
+func (f ForkPoint) Position() int64 {
+	return f.position
+}
+
 type forkPointJSON struct {
 	SessionID SessionID `json:"sessionId"`
 	Position  int64     `json:"position"`

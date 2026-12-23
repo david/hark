@@ -23,10 +23,12 @@ type session struct {
 	pending  []events.MessageReceived
 	latest   Turn
 	lost     []Turn
+	// received is whether the runtime received a turn, and with it all that were lost before.
+	received bool
 }
 
-func sessionState(id events.SessionID, state *session) core.Fact {
-	return core.NewFact(state, []core.Tag{id.Tag()},
+func sessionState(tags []core.Tag, state *session) core.Fact {
+	return core.NewFact(state, tags,
 		core.On(func(s session, _ events.SessionCreated) session { s.exists = true; return s }),
 		core.On(func(s session, _ events.SessionKilled) session { s.killed = true; return s }),
 		core.On(func(s session, _ events.SessionArchived) session { s.archived = true; return s }),
@@ -54,7 +56,7 @@ func sessionState(id events.SessionID, state *session) core.Fact {
 		core.On(func(s session, e events.TurnEnded) session {
 			s.openTurn = false
 			if e.Prompt != events.PromptUnconfirmed {
-				s.lost = nil
+				s.lost, s.received = nil, true
 				return s
 			}
 			s.latest.Reason = e.Reason
@@ -62,6 +64,19 @@ func sessionState(id events.SessionID, state *session) core.Fact {
 			return s
 		}),
 	)
+}
+
+// start is the session's next turn. A fork's turns go on from those it inherited, and until its runtime received one of
+// its own, it is still to be told of the inherited ones that were lost.
+func (s session) start(inherited session) Started {
+	lost := slices.Clone(s.lost)
+	for i := range lost {
+		lost[i].Number += inherited.turns
+	}
+	if !s.received {
+		lost = slices.Concat(inherited.lost, lost)
+	}
+	return Started{Number: inherited.turns + s.turns + 1, Messages: s.pending, Lost: lost}
 }
 
 func Decide(_ core.Actor, command Command, state session) ([]core.Event, error) {
