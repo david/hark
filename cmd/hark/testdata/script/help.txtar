@@ -78,7 +78,7 @@ Errors: stderr "error: ...", exit 1; bad usage: exit 2 and that command's usage.
 Next: hark GROUP --help lists a group's commands; hark GROUP CMD --help has
 the details (events and context are commands: hark events --help).
 
-session   create, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
+session   create, fork, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
 message   give a session a message; read its replies
 events    a session's raw event log, or every session's; --follow for live; events append: record your own client:NAME event
 context   what a new session in DIR would load; context add FILE: load a file, get its changes
@@ -91,7 +91,7 @@ Env: HARK_SERVER         socket (default $XDG_RUNTIME_DIR/hark.sock) or http://h
      HARK_CLIENT         label for callers outside sessions, recorded with their events
      HARK_SESSION_ID, HARK_SESSION_TOKEN   set in a session; never print the token
 -- session.txt --
-hark session: create, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
+hark session: create, fork, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
 Next: hark session CMD --help has a command's flags, output and edge cases.
 
 hark session new [--title TEXT] [--model M] [--effort LEVEL] [--cwd DIR] [--system FILE] [--no-parent]

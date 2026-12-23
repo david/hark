@@ -193,7 +193,7 @@ storage. The details of defining events are in the `event-modeling` skill.
   catalog. `runtime-session-bound`'s `copyOf` is `none` unless the turn copied
   another runtime session to run on. `session-compacted` has either a
   `turnId`, when the runtime compacted itself in a turn, or a `fork`, when hark
-  had a fork compacted. The Go zero value stays invalid, so "every field required, zero
+  had a copy compacted. The Go zero value stays invalid, so "every field required, zero
   rejected" still holds.
 - **Exception to "zero rejected": real zeros.** Values that may really be zero
   or empty (an exit code of 0, empty stdout, 0 tokens, a cost of 0, an empty
@@ -284,3 +284,9 @@ live`).
   stores; every other event is stored in the log.
 - A **feature** is a change to what hark does that a user or an agent can
   see.
+- A **fork** is a hark session made from another one's history, with
+  `hark session fork`; the other one is its **original**, and the **fork point**
+  the last position of the log that they share.
+- A **copy** is a Claude Code session made from another, with `--fork-session`:
+  for a turn to run on, or to be compacted (a **compacted copy**). The stored
+  `fork` of `session-compacted` is one.

@@ -17,7 +17,7 @@ type group struct {
 }
 
 var groups = []group{
-	{"session", "create, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events"},
+	{"session", "create, fork, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events"},
 	{"message", "give a session a message; read its replies"},
 	{"events", "a session's raw event log, or every session's; --follow for live; events append: record your own client:NAME event"},
 	{"context", "what a new session in DIR would load; context add FILE: load a file, get its changes"},

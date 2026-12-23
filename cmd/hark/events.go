@@ -45,8 +45,8 @@ var eventsCommand = command{
 	name:           "events",
 	inSystemPrompt: true,
 	args:           "ID|--all [--follow] [--since N] [--type a,b]",
-	summary:        `→ one JSON event per line. Read a session's whole history, or every session's with --all; --follow keeps it live.`,
-	about:          `Print a session's events, or every session's with --all, one JSON object per line: {"position","type","tags","data","metadata","recordedAt"}. With --follow it keeps printing new events until the server stops. rate-limit-observed, how much of each subscription limit is used, is live only: hark never stores it, so it needs --follow, which prints the latest since the server started, if there is one, then each new one, without "position"; a reader too slow for them gets only the latest. A --type name without a version, such as session-created, matches every version; a client:NAME type (see hark events append --help) matches exactly that name.`,
+	summary:        `→ one JSON event per line. Read a session's whole log, or every session's with --all; --follow keeps it live.`,
+	about:          `Print a session's events, or every session's with --all, one JSON object per line: {"position","type","tags","data","metadata","recordedAt"}. With --follow it keeps printing new events until the server stops. rate-limit-observed, how much of each subscription limit is used, is live only: hark never stores it, so it needs --follow, which prints the latest since the server started, if there is one, then each new one, without "position"; a reader too slow for them gets only the latest. A fork's events are only its own, from its session-created on, whose forkedFrom {"sessionId","position"} names the session it was forked from and the last position of that session's log that the fork shares; hark message read prints a fork's whole conversation. A --type name without a version, such as session-created, matches every version; a client:NAME type (see hark events append --help) matches exactly that name.`,
 	run:            eventsRun,
 }
 

@@ -129,8 +129,9 @@ func TestLiveCompact(t *testing.T) {
 }
 
 // testLiveCompactIdle checks what runtimes/claudecode's Compact relies on: that /compact works the way hark launches claude,
-// that the fork reads the live session's cache, and that the fork resumes from its summary. Three turns come first
-// because the cache past the system prompt is reused only from the third.
+// that the fork reads the live session's cache, and that the fork resumes from its summary. The turns before it end with
+// small messages, so the compaction should read almost all of the cache: after a last model call that answered large tool
+// results, it would read it only up to just before those.
 func testLiveCompactIdle(t *testing.T) {
 	s := startLive(t)
 	session := s.newSession()

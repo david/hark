@@ -129,38 +129,39 @@ by accident.
 - Claude Code's transcript is a cache, for the prompt cache and exact resume.
   The raw stream-json table is an archive: nothing reads it to make events,
   and a crash never rebuilds history from it.
-- hark compacts a session by forking its Claude Code session and running
-  `/compact` on the fork, launched exactly like the live one so that the
-  fork reads its warm cache. The hark session is never forked or replaced:
-  its ID, title and log stay, and only what the model receives changes. Why
-  a fork: the session is never blocked, a failed compaction costs it
-  nothing, and hark needs no summarizer of its own. The next turn to start
-  after the fork is done resumes it, never one already running, so a turn's
-  context doesn't change midway.
-- What happened after the fork is told to it as text from hark's log, with
-  the next message, after a note that it was compacted and how to search the
-  log: a model that has only a summary may not know there is more to look up.
+- hark compacts a session by copying its Claude Code session and running
+  `/compact` on the copy, launched exactly like the live one so that the
+  copy reads its warm cache. Compaction never replaces the hark session or
+  makes another: its ID, title and log stay, and only what the model receives
+  changes. Why a copy: the session is never blocked, a failed compaction costs
+  it nothing, and hark needs no summarizer of its own. The next turn to start
+  after the compacted copy is done runs on it, never one already running, so a
+  turn's context doesn't change midway.
+- What happened after the copy was made is told to it as text from hark's log,
+  with the next message, after a note that it was compacted and how to search
+  the log: a model that has only a summary may not know there is more to look
+  up.
 - A compaction asked for during a turn waits for its end, so
-  `compaction-requested` and `compaction-started`, which says how far the fork
-  covers the log, are two events. Forking in the middle would gain nothing, as
+  `compaction-requested` and `compaction-started`, which says how far the copy
+  covers the log, are two events. Copying in the middle would gain nothing, as
   the swap waits for the next turn anyway, and the whole running turn, which
   may be most of an agent's history, would be told again as text at full
-  price. A request outlives a server restart, as nothing has been forked yet;
+  price. A request outlives a server restart, as nothing has been copied yet;
   a compaction that had started fails.
-- A fork covers the log only up to the last turn the model answered in, or
+- A compacted copy covers the log only up to the last turn the model answered in, or
   that completed. A turn interrupted while Claude Code starts never reached
   it, and hark can't tell that from one interrupted a moment later, so both
-  are told to the fork: something may be told twice rather than lost.
-- History told as text, to a fork or to a new Claude Code session in place of
+  are told to the copy: something may be told twice rather than lost.
+- History told as text, to a compacted copy or to a new Claude Code session in place of
   a lost one, is kept to 400 KB, about 100,000 tokens, or it could fill the
   context it was meant to free. The oldest commands and output go first, then
   replies before a turn's last one, as they can be looked up in the log; what
   was asked and what came of it stay.
-- A fork's running cost starts from what its original's `claude` saved when
-  it last exited, or from zero, so hark never takes a fork's total as its own
+- A copy's running cost starts from what its original's `claude` saved when
+  it last exited, or from zero, so hark never takes a copy's total as its own
   cost: `session-compacted` holds what the compaction itself cost, and the
-  fork's total then, which the next turn counts from. Claude Code gives no
-  such figure for API time, so the first turn on a fork counts at most as
+  copy's total then, which the next turn counts from. Claude Code gives no
+  such figure for API time, so the first turn on a copy counts at most as
   long as it took. A turn that itself copied a runtime session has no total
   to count from at all: it costs what Claude Code says it used, or 0 without
   that figure, never the total, which may hold everything the original cost.
@@ -170,8 +171,9 @@ by accident.
   checkpoint or the catch-up that goes before the first prompt, with nothing
   to show that the model never got it. It only becomes the one the session is
   on once a turn there is known to have been received (below). Until then the
-  one before stands, and a compacted fork goes on waiting, so the next turn
-  gets the checkpoint or the catch-up again. Written isn't received: Claude
+  one before stands, and a compacted copy goes on waiting, so the next turn
+  gets the checkpoint or the catch-up again. The first turn of a fork is the
+  same, as its prompt begins with the note that tells it who it is. Written isn't received: Claude
   Code can die before it saves a prompt, and the transcript that exists then
   hides the loss.
 - `turn-ended` says whether Claude is known to have received the turn's
@@ -185,10 +187,40 @@ by accident.
 - Claude Code adds content hark doesn't control or see: its billing header
   and an identity line before hark's prompt, a `<system-reminder>` with the
   account's email in a session's first user message
-  (anthropics/claude-code#81138), and a `# Environment` message whose form
-  changes between turns, so the cache past the system prompt and tools is
-  reused only from turn 3. hark can't fix that without rewriting Claude
-  Code's requests, which it won't do.
+  (anthropics/claude-code#81138), and a `# Environment` message. The
+  prompt cache is still reused from turn 2, also after a restart and in a copy
+  (`--fork-session`) with the same model, effort, system prompt and tool, while
+  it is warm (about an hour). `/compact` is the exception: when the turn's last
+  model call answered tool results, Claude Code usually reuses the cache only up
+  to just before those results, so large ones are paid for again at the full
+  input price. After a turn that ends with a small message, almost everything is
+  reused. Seen with 2.1.354.
+
+### Forks
+
+- A Claude Code session that a fork's history has too is never written to again:
+  the fork's first turn and the original's next one each start on a copy of it.
+  So both have exactly the conversation up to the fork point, whichever starts
+  first and however much later, with nothing to cut and no race; and making a
+  fork needs no `claude`, so it can't fail halfway. Why not copy when the fork
+  is made: a copy that gets no prompt may never be saved. The price is one
+  restart of the original's `claude`. Before a copy starts, the process on the
+  session it is made from has to exit, as Claude Code may save the last reply
+  only then; after 10 seconds the turn starts anyway, so a hung process can't
+  block it.
+- What a session's history is has one definition, `sessions.History`: for a
+  fork, the original's up to the fork point, and so on back, then its own
+  events. Whatever tells or shows a conversation reads it there, never by the
+  session's tag alone, which would lose what a fork inherited. A message that
+  waited for a turn at the fork point belongs to the original alone, or both
+  would answer it. What a session did itself (its cost, turns and pending
+  messages, its last reply) is its own events only.
+- A fork keeps the original's system prompt, or it couldn't read its cache, and
+  the conversation it inherits is the original's too: both speak of another
+  session's ID and creator. So a note tells it its own, and that the original's
+  subagents, branches and commands aren't. It goes with every runtime session
+  that takes over, compacted or started from hark's text, since that may have
+  lost the last one. Like the compaction note, it isn't in the log.
 
 ### Subagents and policies
 
