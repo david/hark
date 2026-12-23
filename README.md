@@ -30,8 +30,8 @@ API. Claude Code runs the agent loop with a single tool, `bash`, which hark
 runs and records.
 
 - [INSTALL.md](INSTALL.md): how to install it and set it up.
-- [doc/overview.md](doc/overview.md): the principles, the design and the
-  reasons behind it.
+- [doc/overview.md](doc/overview.md): the principles and the design.
+- [doc/decisions.md](doc/decisions.md): the reasons behind it.
 
 ## Claude
 

@@ -1,8 +1,10 @@
 # Agent guidelines
 
-Read `doc/overview.md` before any change: the principles, the map, the
-invariants, the decisions whose reasons must not be lost, and the terms. What
-hark does is stated by the testscripts and `--help`.
+Before any change, read `doc/overview.md` (the principles, the map, the
+invariants and the terms) and `doc/decisions.md` (the decisions whose reasons
+must not be lost). Load each with its own command: one command printing both
+would be cut in the middle. What hark does is stated by the testscripts and
+`--help`.
 
 - This repository is public. Code, commits, issues and test recordings hold no
   secrets, private host names or addresses, user names, email addresses, real
@@ -17,10 +19,10 @@ hark does is stated by the testscripts and `--help`.
 - The commit that finishes an issue says `Fixes #N`; pushing `main` closes
   it. An item of an issue's task list is ticked when it lands. An item that
   needs its own plan becomes its own issue, linked from the list.
-- A decision whose *why* must survive goes in `doc/overview.md`, Decisions,
+- A decision whose *why* must survive goes in `doc/decisions.md`,
   or in a short *why* comment in the code. The rest goes in commit messages.
-- `doc/overview.md` changes only when an invariant, the map, a term or such
-  a decision changes.
+- `doc/overview.md` changes only when an invariant, the map or a term changes,
+  and `doc/decisions.md` only when such a decision does.
 - `INSTALL.md` is what an agent follows to install or update hark, so a change
   that alters it updates it in the same commit: a binary, service, setting,
   file location, requirement, or a step someone must take when updating.
