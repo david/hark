@@ -24,7 +24,8 @@ func (m *model) follow() {
 			return m.ctx.Err()
 		}
 	}
-	err := m.api.Follow(m.ctx, "/sessions/"+m.session.SessionID+"/events", 0, func(e client.Event) error {
+	// A server from before forks ignores history, and has none to show.
+	err := m.api.Follow(m.ctx, "/sessions/"+m.session.SessionID+"/events?history=1", 0, func(e client.Event) error {
 		return send(streamMsg{events: []client.Event{e}})
 	}, func(state client.State, err error) {
 		send(streamMsg{state: state, err: err})

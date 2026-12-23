@@ -51,3 +51,17 @@ func TestTheWindowTitleFollowsTheSessionsTitle(t *testing.T) {
 		}
 	}
 }
+
+func TestAForksWindowTitleIsNeverItsOriginals(t *testing.T) {
+	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s2", Cwd: "/home/you/Projects/acme/main"})
+	m.observe = func(string) {}
+	for i, step := range []struct{ session, title, want string }{
+		{"s1", "Fix login", "[acme] New session"},
+		{"s2", "Try another way", "[acme] Try another way"},
+	} {
+		m.events(client.Event{Position: int64(i + 1), Type: "session-titled.v1", Data: jsontext.Value(`{"sessionId":"` + step.session + `","title":"` + step.title + `"}`)})
+		if got := m.View().WindowTitle; got != step.want {
+			t.Errorf("got %q, want %q", got, step.want)
+		}
+	}
+}

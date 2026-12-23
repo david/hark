@@ -20,6 +20,8 @@ const (
 	TurnEnd
 	Notice
 	ContextChanged
+	// Forked is where a fork's own part begins. From is the session it was forked from.
+	Forked
 )
 
 // Version changes with the item, so its render can be cached.
@@ -124,6 +126,9 @@ type Conversation struct {
 	// beside holds the lines of compactions that ended beside the running turn: they wait for the turn's end, since the
 	// turn keeps its context and a line among its replies would cut one in two.
 	beside []string
+
+	// compacting is the line of a compaction that hasn't ended.
+	compacting *Item
 }
 
 type receipt struct {
@@ -304,8 +309,10 @@ func (c *Conversation) Apply(e client.Event) {
 			c.status = Idle
 		}
 	case "compaction-started":
-		c.add(&Item{Kind: Notice, Text: "compacting context"})
+		c.compacting = &Item{Kind: Notice, Text: "compacting context"}
+		c.add(c.compacting)
 	case "session-compacted":
+		c.compacting = nil
 		var d struct {
 			TurnID string `json:"turnId"`
 		}
@@ -315,6 +322,7 @@ func (c *Conversation) Apply(e client.Event) {
 		}
 		c.add(&Item{Kind: Notice, Text: "context compacted"})
 	case "compaction-failed":
+		c.compacting = nil
 		var d struct {
 			Error string `json:"error"`
 		}
@@ -334,7 +342,11 @@ func (c *Conversation) Apply(e client.Event) {
 		if decode(e.Data, &d) {
 			c.cwd = d.Cwd
 		}
-		return
+		original, forked := ForkedFrom(e)
+		if !forked {
+			return
+		}
+		c.fork(original)
 	case "skill-added":
 		var d struct {
 			Skill string `json:"skill"`
@@ -391,6 +403,30 @@ func (c *Conversation) Apply(e client.Event) {
 		return
 	}
 	c.revision++
+}
+
+// fork begins the fork's own part. What was unfinished in the original stays there, so it doesn't make the fork look busy.
+func (c *Conversation) fork(original string) {
+	c.abandon()
+	if c.compacting != nil {
+		c.items = slices.DeleteFunc(c.items, func(it *Item) bool { return it == c.compacting })
+	}
+	c.status, c.waiting, c.queued, c.beside, c.compacting = Idle, false, nil, nil, nil
+	c.began, c.ran = time.Time{}, nil
+	c.add(&Item{Kind: Forked, From: "session:" + original, Text: "forked here from session " + original})
+}
+
+// ForkedFrom is the session that a session-created event's session was forked from, when it is a fork.
+func ForkedFrom(e client.Event) (string, bool) {
+	var d struct {
+		ForkedFrom struct {
+			SessionID string `json:"sessionId"`
+		} `json:"forkedFrom"`
+	}
+	if e.Name() != "session-created" || !decode(e.Data, &d) {
+		return "", false
+	}
+	return d.ForkedFrom.SessionID, d.ForkedFrom.SessionID != ""
 }
 
 // A crash's error holds its stderr, which can be very long.

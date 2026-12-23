@@ -480,8 +480,11 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 	return lookups
 }
 
-// otherSession is the session that sent a message-received event's message, when one did.
+// otherSession is the other session an event names on the screen: the one that sent its message, or that a fork is of.
 func otherSession(e client.Event) (string, bool) {
+	if id, ok := conversation.ForkedFrom(e); ok {
+		return id, true
+	}
 	if e.Type != "message-received.v1" {
 		return "", false
 	}
@@ -509,7 +512,7 @@ func (m *model) lookUp(id string) tea.Cmd {
 }
 
 func (m *model) titleOf(it *conversation.Item) string {
-	if id, ok := strings.CutPrefix(it.From, "session:"); ok && it.Kind == conversation.UserMessage {
+	if id, ok := strings.CutPrefix(it.From, "session:"); ok && (it.Kind == conversation.UserMessage || it.Kind == conversation.Forked) {
 		return m.titles[id]
 	}
 	return ""

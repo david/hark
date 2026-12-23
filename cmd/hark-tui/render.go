@@ -93,7 +93,7 @@ func (s styles) render(it *conversation.Item, width int) string {
 	return s.draw(it, width, nil, "")
 }
 
-// title is the sender's, for a message from another session; "" when it isn't known.
+// title is the sender's, for a message from another session, or the original's, for where a fork begins; "" when it isn't known.
 func (s styles) draw(it *conversation.Item, width int, cache *blockCache, title string) string {
 	switch it.Kind {
 	case conversation.UserMessage:
@@ -143,7 +143,11 @@ func (s styles) draw(it *conversation.Item, width int, cache *blockCache, title 
 		}
 		return strings.Join(lines, "\n")
 	default:
-		parts := indent(s.pad(), it.Text, width)
+		text := it.Text
+		if it.Kind == conversation.Forked && title != "" {
+			text = `forked here from session "` + title + `"`
+		}
+		parts := indent(s.pad(), text, width)
 		lines := []string{s.dim(s.marker("·", "·") + strings.TrimPrefix(parts[0], s.pad()))}
 		for _, part := range parts[1:] {
 			lines = append(lines, s.dim(part))

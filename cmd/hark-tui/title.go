@@ -46,9 +46,11 @@ func (m *model) retitle(e client.Event) {
 		return
 	}
 	var data struct {
-		Title string `json:"title"`
+		SessionID string `json:"sessionId"`
+		Title     string `json:"title"`
 	}
-	if json.Unmarshal(e.Data, &data) == nil && data.Title != "" {
+	// A fork's history has its original's titles too.
+	if json.Unmarshal(e.Data, &data) == nil && data.SessionID == m.session.SessionID && data.Title != "" {
 		m.session.Title = data.Title
 	}
 }

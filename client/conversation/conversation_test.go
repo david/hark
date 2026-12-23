@@ -216,3 +216,31 @@ func TestATurnsEndKeepsWhenItEnded(t *testing.T) {
 		}
 	}
 }
+
+func TestAForkShowsWhereItBeganAndNothingOfItsOriginalIsUnfinishedInIt(t *testing.T) {
+	forkOf := func(id string) string { return `{"cwd":"/w","forkedFrom":{"sessionId":"` + id + `","position":1}}` }
+	e := (&events{}).
+		add("session-created.v1", `{"cwd":"/w","forkedFrom":"none"}`).
+		add("context-window-reported.v1", `{"contextWindow":1000}`).
+		add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
+		add("turn-started.v1", `{"messageIds":["m1"]}`).
+		add("turn-ended.v1", `{"reason":"completed","contextTokens":400}`).
+		add("compaction-started.v1", `{"coversTo":3}`).
+		add("session-created.v1", forkOf("a")).
+		add("message-received.v1", `{"messageId":"m2","from":"user","text":"two"}`).
+		add("turn-started.v1", `{"messageIds":["m2"]}`).
+		add("tool-call-requested.v1", `{"toolCallId":"t","description":"Wait"}`).
+		add("message-received.v1", `{"messageId":"m3","from":"user","text":"queued"}`).
+		add("session-created.v1", forkOf("b"))
+	c := project(e)
+	want := []string{"one", "completed", "forked here from session a", "two", "call 0", "forked here from session b"}
+	if got := items(c); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if c.Status() != Idle || c.Working() || len(c.Queued()) != 0 || !c.Items()[4].Unfinished {
+		t.Errorf("status %s, working %v, %d queued, want an idle fork", c.Status(), c.Working(), len(c.Queued()))
+	}
+	if left := c.ContextLeft(); left != 60 {
+		t.Errorf("%d%% of the context left, want 60, as in the original", left)
+	}
+}
