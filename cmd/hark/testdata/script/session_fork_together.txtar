@@ -1,0 +1,39 @@
+# A fork and its original messaged at the same moment, right after the fork: each
+# starts on a copy of the same Claude session, and has all of it. This claude
+# saves its replies only as it exits.
+claude-script reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+env F=00000000-0000-7000-8000-000000000006
+server start
+exec hark session new
+exec hark message send --session $S first
+await $S turn-ended
+exec hark session fork $S
+stdout $F
+exec sh -c 'hark message send --session $S "to the original" & hark message send --session $F "to the fork" & wait'
+await $S turn-ended 2
+await $F turn-ended
+exec sh chat.sh $S
+cmp stdout original
+exec sh chat.sh $F
+cmp stdout fork
+exec sh -c 'grep -c -x -e --fork-session $FAKE_CLAUDE_DIR/log/[23]/argv'
+stdout -count=2 ':1$'
+exec hark events --all --type turn-ended
+stdout -count=3 '"reason":"completed"'
+
+-- original --
+user: first
+assistant: PELICAN
+user: to the original
+-- fork --
+user: first
+assistant: PELICAN
+user: NOTE | to the fork
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_SAVE_LATE = "1" }
+-- chat.sh --
+# What the Claude session that a hark session is on holds: prompts and replies.
+id=$(hark events $1 --type runtime-session-bound | tail -n 1 | jq -r .data.runtimeSessionId)
+jq -r 'select(.message) | .type + ": " + ([.message.content[] | .text // empty | if startswith("<session-forked>") then "NOTE" else . end] | join(" | ")) | select(endswith(": ") | not)' $FAKE_CLAUDE_DIR/claude-config/projects/w/$id.jsonl

@@ -1,10 +1,7 @@
 package loop
 
 import (
-	"cmp"
 	"context"
-	"encoding/json/v2"
-	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -41,6 +38,8 @@ type Config struct {
 	Env        []string
 	TextFlush  time.Duration
 	Context    send_context_changes.Observer
+	// ExitTimeout is how long a turn waits for another process to leave the runtime session it starts from.
+	ExitTimeout time.Duration
 }
 
 type Manager struct {
@@ -52,9 +51,11 @@ type Manager struct {
 
 	mu       sync.Mutex
 	workers  map[events.SessionID]*worker
-	sessions map[events.SessionID]runtimes.Session
-	tokens   tokens
-	groups   map[events.SessionID][]int
+	sessions map[events.SessionID]*openSession
+	// exiting has a channel for each runtime session whose runtime is closing it, closed once that is done.
+	exiting map[string]chan struct{}
+	tokens  tokens
+	groups  map[events.SessionID][]int
 	// compactions holds what stops each running compaction.
 	compactions map[events.SessionID]context.CancelFunc
 }
@@ -170,13 +171,17 @@ func (m *Manager) worker(id events.SessionID) *worker {
 
 func Start(ctx context.Context, cfg Config) *Manager {
 	ctx, cancel := context.WithCancel(ctx)
+	if cfg.ExitTimeout == 0 {
+		cfg.ExitTimeout = 10 * time.Second
+	}
 	m := &Manager{
 		cfg:         cfg,
 		ctx:         ctx,
 		cancel:      cancel,
 		wake:        make(chan struct{}, 1),
 		workers:     map[events.SessionID]*worker{},
-		sessions:    map[events.SessionID]runtimes.Session{},
+		sessions:    map[events.SessionID]*openSession{},
+		exiting:     map[string]chan struct{}{},
 		tokens:      tokens{bySum: map[[32]byte]events.SessionID{}},
 		groups:      map[events.SessionID][]int{},
 		compactions: map[events.SessionID]context.CancelFunc{},
@@ -543,7 +548,7 @@ func (m *Manager) wakeUp() {
 	}
 }
 
-func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed runtimes.Session, turn events.TurnID, number int) (runtimes.Session, error) {
+func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed *openSession, turn events.TurnID, number int) (*openSession, error) {
 	m.mu.Lock()
 	if m.sessions[id] == closed {
 		delete(m.sessions, id)
@@ -551,107 +556,4 @@ func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed runtim
 	m.mu.Unlock()
 	closed.Close()
 	return m.runtimeSession(ctx, id, turn, number)
-}
-
-// runtimeSession returns the session's open runtime session, or opens it. One that waits to take over takes the open
-// one's place here, before the turn reaches the runtime, so a turn never changes context midway.
-func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn events.TurnID, number int) (runtimes.Session, error) {
-	spec, waiting, err := m.sessionSpec(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	open := m.sessions[id]
-	if open != nil && waiting != nil {
-		delete(m.sessions, id)
-	}
-	m.mu.Unlock()
-	if open != nil {
-		if waiting == nil {
-			return open, nil
-		}
-		m.wg.Go(func() {
-			if err := open.Close(); err != nil {
-				m.cfg.Log.Error("closing a runtime session failed", "session", id, "err", err)
-			}
-		})
-	}
-	spec.Resume.Before = number
-	if waiting != nil {
-		spec.Resume.RuntimeSessionID, spec.Resume.Start = waiting.id.String(), events.StartedCompaction.String()
-		if spec.Resume.Briefing, err = compactionBriefing(ctx, m.cfg.Store, id, turn, waiting.coversTo.Int()); err != nil {
-			return nil, err
-		}
-	}
-	if spec.Resume.Checkpoint, err = Checkpoint(ctx, m.cfg.Store, id, turn); err != nil {
-		return nil, err
-	}
-	m.mu.Lock()
-	token := m.tokens.issue(id)
-	m.mu.Unlock()
-	session, err := spec.runtime.Open(m.ctx, spec.SessionSpec, tools{m: m, session: id, cwd: spec.Cwd, token: token, spawner: spec.spawner})
-	if err != nil {
-		m.mu.Lock()
-		m.tokens.revoke(id)
-		m.mu.Unlock()
-		return nil, err
-	}
-	m.mu.Lock()
-	m.sessions[id] = session
-	m.mu.Unlock()
-	return session, nil
-}
-
-type sessionSpec struct {
-	runtimes.SessionSpec
-	runtime runtimes.Runtime
-	spawner events.Spawner
-}
-
-// sessionSpec is what a runtime needs to launch the session on the runtime session it is bound to, the same for its
-// turns and for a compaction, and the one that waits to take its place at the next turn, if any.
-func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (sessionSpec, *target, error) {
-	var created *events.SessionCreated
-	var script *events.Script
-	var bound binding
-	err := core.Load(ctx, m.cfg.Store,
-		bindingFact(id, &bound),
-		core.NewFact(&created, []core.Tag{id.Tag()},
-			core.On(func(_ *events.SessionCreated, e events.SessionCreated) *events.SessionCreated { return &e }),
-		),
-		core.NewFact(&script, []core.Tag{id.Tag()},
-			core.On(func(_ *events.Script, e events.ScriptAttached) *events.Script { return &e.Script }),
-		),
-	)
-	if err != nil {
-		return sessionSpec{}, nil, err
-	}
-	if created == nil {
-		return sessionSpec{}, nil, errors.New("the session has no session-created event")
-	}
-	runtime := m.cfg.Runtimes[created.Runtime]
-	if runtime == nil {
-		return sessionSpec{}, nil, errors.New("this server has no runtime " + created.Runtime.String())
-	}
-	options := map[string]string{}
-	if script != nil {
-		options["script"] = script.String()
-	}
-	optionsJSON, err := json.Marshal(options)
-	if err != nil {
-		return sessionSpec{}, nil, err
-	}
-	return sessionSpec{
-		SessionSpec: runtimes.SessionSpec{
-			SessionID:    id.String(),
-			Model:        created.Model.String(),
-			Effort:       created.Effort.String(),
-			Cwd:          created.Cwd.String(),
-			SystemPrompt: created.SystemPrompt.String(),
-			Options:      optionsJSON,
-			Resume:       runtimes.Resume{RuntimeSessionID: cmp.Or(bound.current, "none")},
-		},
-		runtime: runtime,
-		spawner: created.SpawnedBy,
-	}, bound.waiting, nil
 }

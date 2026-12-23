@@ -33,7 +33,7 @@ func (c command) synopsis() string {
 var commands []command
 
 func init() {
-	commands = []command{serverRunCommand, serverVersionCommand, sessionNewCommand, sessionListCommand, sessionShowCommand, sessionTitleCommand, sessionCompactCommand, sessionInterruptCommand, sessionKillCommand, sessionArchiveCommand, sessionUnarchiveCommand, sessionSubscribeCommand, sessionUnsubscribeCommand, messageSendCommand, messageReadCommand, contextAddCommand, contextCommand, skillAddCommand, skillReadCommand, eventsAppendCommand, eventsCommand, mwRunCommand, execCommand}
+	commands = []command{serverRunCommand, serverVersionCommand, sessionNewCommand, sessionForkCommand, sessionListCommand, sessionShowCommand, sessionTitleCommand, sessionCompactCommand, sessionInterruptCommand, sessionKillCommand, sessionArchiveCommand, sessionUnarchiveCommand, sessionSubscribeCommand, sessionUnsubscribeCommand, messageSendCommand, messageReadCommand, contextAddCommand, contextCommand, skillAddCommand, skillReadCommand, eventsAppendCommand, eventsCommand, mwRunCommand, execCommand}
 }
 
 type usageError struct{ err error }

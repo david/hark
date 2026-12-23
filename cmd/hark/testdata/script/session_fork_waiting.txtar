@@ -1,0 +1,84 @@
+# Messages that wait for the original's next turn stay with it: a fork made then
+# neither shows nor knows them. The notice of a changed file that waits with them
+# stays too, but the fork gets its own. A trigger holds the original's turn back.
+claude-script reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new --cwd proj
+exec hark message send --session $S first
+await $S turn-ended
+cp changed.md proj/AGENTS.md
+sql 'pragma busy_timeout=5000; create trigger fail before insert on events when new.type = ''turn-started.v1'' begin select raise(abort, ''held''); end'
+exec hark message send --session $S 'for the original'
+exec sh held.sh
+exec hark session fork $S
+cp stdout fork.json
+exec sh -c 'hark session fork $(jq -r .sessionId fork.json) > forkfork.json'
+exec sh -c 'jq -c .forkedFrom.position fork.json; hark events $S --type turn-ended | jq .position'
+cmpenv stdout positions
+
+# Neither fork has it, and neither has the notice.
+exec sh each.sh 'hark session show $f | jq -c .pending; hark message read --session $f | jq -c "map(.text)"'
+cmp stdout forked
+
+sql 'pragma busy_timeout=5000; drop trigger fail'
+await $S turn-ended 2
+exec sh chat.sh $S
+cmpenv stdout original
+exec hark events $S --type runtime-session-bound
+stdout '"start":"copy"'
+exec sh each.sh 'hark message send --session $f "for a fork" > sent.json; sh ended.sh $f 1; sh chat.sh $f'
+cmpenv stdout forks
+exec sh each.sh 'hark message send --session $f again > sent.json; sh ended.sh $f 2; sh chat.sh $f | grep -c changed'
+stdout -count=2 '^1$'
+
+-- positions --
+10
+10
+-- forked --
+[]
+["first","PELICAN"]
+[]
+["first","PELICAN"]
+-- original --
+user: first
+assistant: PELICAN
+user: for the original | Message from system:
+
+File $WORK/proj/AGENTS.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add $WORK/proj/AGENTS.md`.
+assistant: PELICAN
+-- forks --
+user: first
+assistant: PELICAN
+user: NOTE | for a fork | Message from system:
+
+File $WORK/proj/AGENTS.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add $WORK/proj/AGENTS.md`.
+assistant: PELICAN
+user: first
+assistant: PELICAN
+user: NOTE | for a fork | Message from system:
+
+File $WORK/proj/AGENTS.md changed since you loaded it. Before you act on instructions from it, reload it with `hark context add $WORK/proj/AGENTS.md`.
+assistant: PELICAN
+-- proj/AGENTS.md --
+Old rules.
+-- changed.md --
+New rules.
+-- held.sh --
+for i in $(seq 300); do
+  hark events $S --type file-change-sent | grep -q . && grep -q held .server.log && exit 0
+  sleep 0.05
+done
+exit 1
+-- each.sh --
+for f in $(jq -r .sessionId fork.json forkfork.json); do export f; sh -c "$1" || exit 1; done
+-- ended.sh --
+for i in $(seq 300); do
+  test $(hark events $1 --type turn-ended | wc -l) -ge $2 && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# What the Claude session that a hark session is on holds: prompts and replies.
+id=$(hark events $1 --type runtime-session-bound | tail -n 1 | jq -r .data.runtimeSessionId)
+jq -r 'select(.message) | .type + ": " + ([.message.content[] | .text // empty | if startswith("<session-forked>") then "NOTE" else . end] | join(" | ")) | select(endswith(": ") | not)' $FAKE_CLAUDE_DIR/claude-config/projects/w/$id.jsonl

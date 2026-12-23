@@ -25,6 +25,7 @@ import (
 	"hark/sessions/append_client_event"
 	"hark/sessions/archive_session"
 	"hark/sessions/create_session"
+	"hark/sessions/fork_session"
 	"hark/sessions/kill_session"
 	"hark/sessions/list_sessions"
 	"hark/sessions/request_compaction"
@@ -57,6 +58,7 @@ func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.Eve
 	mux.HandleFunc("POST /sessions/{id}/archive", a.handle(a.archiveSession))
 	mux.HandleFunc("POST /sessions/{id}/unarchive", a.handle(a.unarchiveSession))
 	mux.HandleFunc("POST /sessions/{id}/compact", a.handle(a.compactSession))
+	mux.HandleFunc("POST /sessions/{id}/fork", a.handle(a.forkSession))
 	mux.HandleFunc("POST /sessions/{id}/title", a.handle(a.titleSession))
 	mux.HandleFunc("POST /sessions/{id}/interrupt", a.handle(a.interruptSession))
 	mux.HandleFunc("POST /sessions/{id}/subscribe", a.handle(a.subscribeSession))
@@ -222,6 +224,33 @@ func (a *api) createSession(w http.ResponseWriter, r *http.Request, c caller) er
 		return err
 	}
 	writeJSON(w, http.StatusCreated, map[string]string{"sessionId": id})
+	return nil
+}
+
+func (a *api) forkSession(w http.ResponseWriter, r *http.Request, c caller) error {
+	original, err := pathSession(r)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		Title string `json:"title"`
+	}
+	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
+		return badRequest(err)
+	}
+	id := a.cfg.NewID().String()
+	command, err := fork_session.Parse(id, original, body.Title, c.spawner)
+	if err != nil {
+		return badRequest(err)
+	}
+	point, err := fork_session.Handle(r.Context(), a.store, c.actor, c.client, command)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		SessionID  string           `json:"sessionId"`
+		ForkedFrom events.ForkPoint `json:"forkedFrom"`
+	}{id, point})
 	return nil
 }
 

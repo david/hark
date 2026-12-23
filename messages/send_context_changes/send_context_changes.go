@@ -35,16 +35,10 @@ func Parse(sessionID events.SessionID, newID func() (events.MessageID, error)) C
 	return Command{sessionID, newID}
 }
 
-type watched struct {
-	path events.FilePath
-	hash events.FileHash
-}
-
 type facts struct {
 	exists, killed, archived bool
 	cwd                      events.Dir
-	files                    []watched
-	catalog                  events.SkillCatalog
+	context                  sessions.LoadedContext
 }
 
 func sessionContext(id events.SessionID, state *facts) core.Fact {
@@ -53,23 +47,7 @@ func sessionContext(id events.SessionID, state *facts) core.Fact {
 		core.On(func(s facts, _ events.SessionKilled) facts { s.killed = true; return s }),
 		core.On(func(s facts, _ events.SessionArchived) facts { s.archived = true; return s }),
 		core.On(func(s facts, _ events.SessionUnarchived) facts { s.archived = false; return s }),
-		core.On(func(s facts, e events.ContextLoaded) facts {
-			if files, ok := e.Files.Files(); ok {
-				s.files = slices.Clone(s.files)
-				for _, file := range files {
-					i := slices.IndexFunc(s.files, func(w watched) bool { return w.path == file.Path })
-					if i < 0 {
-						s.files = append(s.files, watched{file.Path, file.SHA256})
-					} else {
-						s.files[i].hash = file.SHA256
-					}
-				}
-			}
-			if e.Skills.IsCatalog() {
-				s.catalog = e.Skills
-			}
-			return s
-		}),
+		core.On(func(s facts, e events.ContextLoaded) facts { s.context = s.context.Loaded(e); return s }),
 	)
 }
 
@@ -112,26 +90,26 @@ func Decide(_ core.Actor, command Command, state facts, now observed) ([]core.Ev
 		return nil
 	}
 	var changed []events.LoadedFile
-	for _, w := range state.files {
-		file := now.files[w.path]
+	for _, w := range state.context.Files() {
+		file := now.files[w.Path]
 		hash := events.HashOf([]byte(file.Text))
-		if !file.Present || hash == w.hash {
+		if !file.Present || hash == w.SHA256 {
 			continue
 		}
-		text, content := "File "+w.path.String()+" changed since you loaded it. Before you act on instructions from it, reload it with `hark context add "+w.path.String()+"`.", events.TextContent()
+		text, content := "File "+w.Path.String()+" changed since you loaded it. Before you act on instructions from it, reload it with `hark context add "+w.Path.String()+"`.", events.TextContent()
 		if !utf8.ValidString(file.Text) {
-			text, content = "File "+w.path.String()+" changed, but it is not UTF-8 text, so it can't be shown here.", events.NotTextContent()
+			text, content = "File "+w.Path.String()+" changed, but it is not UTF-8 text, so it can't be shown here.", events.NotTextContent()
 		}
 		link := func(id events.MessageID) core.Event {
-			return events.FileChangeSent{SessionID: command.sessionID, MessageID: id, Path: w.path, Content: content}
+			return events.FileChangeSent{SessionID: command.sessionID, MessageID: id, Path: w.Path, Content: content}
 		}
 		if err := send(text, link); err != nil {
 			return nil, err
 		}
-		changed = append(changed, events.LoadedFile{Path: w.path, SHA256: hash})
+		changed = append(changed, events.LoadedFile{Path: w.Path, SHA256: hash})
 	}
 	catalog := events.NoSkillCatalog()
-	if state.catalog.IsCatalog() {
+	if state.context.Catalog().IsCatalog() {
 		notice, told, recorded, err := catalogChanges(state, now.catalog)
 		if err != nil {
 			return nil, err
@@ -166,15 +144,15 @@ func Decide(_ core.Actor, command Command, state facts, now observed) ([]core.Ev
 // told, without the session and message, which the caller fills in.
 func catalogChanges(state facts, now []events.CatalogedSkill) (string, events.CatalogChangeSent, *events.SkillCatalog, error) {
 	var told events.CatalogChangeSent
-	before, listed := state.catalog.Skills()
+	before, listed := state.context.Catalog().Skills()
 	loaded := func(path events.FilePath) bool {
-		return slices.ContainsFunc(state.files, func(w watched) bool { return w.path == path })
+		return slices.ContainsFunc(state.context.Files(), func(w events.LoadedFile) bool { return w.Path == path })
 	}
 	var lines []string
 	var added, changed, removed []events.SkillName
 	differs := !listed || len(before) != len(now)
 	for _, skill := range now {
-		old, ok := state.catalog.Lookup(skill.Name.String())
+		old, ok := state.context.Catalog().Lookup(skill.Name.String())
 		switch {
 		case !ok:
 			differs = true
@@ -228,10 +206,10 @@ func Handle(ctx context.Context, store *core.EventStore, actor core.Actor, clien
 	err := core.Execute(ctx, store, actor, client,
 		func() ([]core.Event, error) {
 			now := observed{files: map[events.FilePath]File{}}
-			for _, w := range state.files {
-				now.files[w.path] = observer.Read(w.path)
+			for _, w := range state.context.Files() {
+				now.files[w.Path] = observer.Read(w.Path)
 			}
-			if state.exists && state.catalog.IsCatalog() {
+			if state.exists && state.context.Catalog().IsCatalog() {
 				now.catalog = observer.Catalog(state.cwd)
 			}
 			decided, err := Decide(actor, command, state, now)

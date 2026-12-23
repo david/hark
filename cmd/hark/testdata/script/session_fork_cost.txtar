@@ -1,0 +1,53 @@
+# A fork shows only what its own turns cost, whether Claude's running total of its
+# copy starts from the original's or from zero, and the original's is unchanged.
+claude-script echo reply_resumed reply_resumed reply_resumed reply_resumed
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec hark message send --session $S hi
+await $S turn-ended
+exec sh -c 'hark session fork $S > one.json; hark session fork $S > two.json'
+exec sh cost.sh
+cmp stdout forked
+
+exec sh say.sh one.json 1
+exec sh cost.sh
+cmp stdout after1
+server restart
+exec sh say.sh two.json 1
+exec sh say.sh one.json 2
+exec sh cost.sh
+cmp stdout after3
+
+# The original's next turn, on a copy too, adds only its own cost.
+exec hark message send --session $S next
+await $S turn-ended 2
+exec sh cost.sh
+cmp stdout after4
+
+-- forked --
+0.0134094
+0
+0
+-- after1 --
+0.0134094
+0.0017012
+0
+-- after3 --
+0.0134094
+0.0034024
+0.0017012
+-- after4 --
+0.0151106
+0.0034024
+0.0017012
+-- cost.sh --
+for f in $S $(jq -r .sessionId one.json two.json); do hark session show $f | jq .totals.costUsd; done
+-- say.sh --
+f=$(jq -r .sessionId $1)
+hark message send --session $f hi
+for i in $(seq 300); do
+  test $(hark events $f --type turn-ended | wc -l) -ge $2 && exit 0
+  sleep 0.05
+done
+exit 1

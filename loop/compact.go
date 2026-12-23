@@ -71,7 +71,7 @@ func (m *Manager) launchCompaction(id events.SessionID) {
 
 // compact has a fork of the session's runtime session compacted, beside its turns, which carry on in the original.
 func (m *Manager) compact(ctx context.Context, id events.SessionID) end_compaction.Outcome {
-	spec, _, err := m.sessionSpec(ctx, id)
+	spec, err := m.sessionSpec(ctx, id)
 	if err != nil {
 		return end_compaction.Outcome{Error: err.Error()}
 	}

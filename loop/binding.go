@@ -8,8 +8,8 @@ import (
 
 // binding is the runtime session that a session's turns run on, and what is to become it.
 type binding struct {
-	// current is the runtime session the model is known to have the conversation in, or empty.
-	current string
+	// current is the runtime session the model is known to have the conversation in, if any.
+	current *target
 	// waiting takes over at the next turn. It waits until a turn on it was surely received, as the text its first prompt
 	// begins with may else be lost with the prompt.
 	waiting *target
@@ -17,40 +17,49 @@ type binding struct {
 	opening *opening
 	// compactionCovers is what the latest compaction to start covers.
 	compactionCovers events.LogPosition
+	// forked is set for a fork, whose first prompt always begins with a note.
+	forked bool
 }
 
-// target is a runtime session that has the session's log up to a position, in some form.
+// target is a runtime session, and the position from which on it was the session's: one that a fork's history has too
+// is shared with the fork. A waiting one has the session's log up to coversTo, in some form.
 type target struct {
 	id       events.RuntimeSessionID
+	at       int64
 	coversTo events.LogPosition
 }
 
 // opening remembers the target that was used up when it was bound: a newer one, done during the turn, goes on waiting.
 type opening struct {
-	id     events.RuntimeSessionID
+	target
 	usesUp *target
 }
 
-func bindingFact(id events.SessionID, value *binding) core.Fact {
-	return core.NewFact(value, []core.Tag{id.Tag()},
-		core.On(binding.bound),
+// bindingFact is for a session's history: until a fork has a runtime session of its own, it has the original's.
+func bindingFact(value *binding) core.Fact {
+	return core.NewFact(value, nil,
+		core.On(func(b binding, e events.SessionCreated) binding {
+			_, b.forked = e.ForkedFrom.Session()
+			return b
+		}),
+		core.OnPosition(binding.bound),
 		core.On(binding.turnEnded),
 		core.On(func(b binding, e events.CompactionStarted) binding { b.compactionCovers = e.CoversTo; return b }),
-		core.On(func(b binding, e events.SessionCompacted) binding {
+		core.OnPosition(func(b binding, e events.SessionCompacted, position int64) binding {
 			if fork, ok := e.Fork.Fork(); ok {
-				b.waiting = &target{id: fork.RuntimeSessionID, coversTo: b.compactionCovers}
+				b.waiting = &target{id: fork.RuntimeSessionID, at: position, coversTo: b.compactionCovers}
 			}
 			return b
 		}),
 	)
 }
 
-func (b binding) bound(e events.RuntimeSessionBound) binding {
-	b.opening = &opening{id: e.RuntimeSessionID}
+func (b binding) bound(e events.RuntimeSessionBound, position int64) binding {
+	b.opening = &opening{target: target{id: e.RuntimeSessionID, at: position}}
 	if b.waiting != nil && sessions.UsesUp(e, b.waiting.id) {
 		b.opening.usesUp = b.waiting
 	}
-	if e.Start == events.StartedNew {
+	if e.Start == events.StartedNew && !b.forked {
 		// Its first prompt begins with no text that could be lost.
 		return b.opened()
 	}
@@ -70,7 +79,7 @@ func (b binding) opened() binding {
 	if b.opening == nil {
 		return b
 	}
-	b.current = b.opening.id.String()
+	b.current = &b.opening.target
 	if b.waiting == b.opening.usesUp {
 		b.waiting = nil
 	}

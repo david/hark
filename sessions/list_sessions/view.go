@@ -58,7 +58,12 @@ func List(ctx context.Context, store *core.EventStore, q Query) ([]Session, erro
 	}
 	position, err := core.LoadAt(ctx, store, core.NewFact(&list, nil,
 		core.OnRecorded(func(list []Session, e events.SessionCreated, recordedAt string) []Session {
+			var inherited sessions.ContextSize
+			if original, forked := e.ForkedFrom.Session(); forked {
+				at(list, original, func(s *Session) { inherited = s.Context })
+			}
 			return append(list, Session{
+				Context:    inherited,
 				SessionID:  e.SessionID,
 				Runtime:    e.Runtime,
 				Model:      e.Model,

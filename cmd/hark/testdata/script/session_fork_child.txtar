@@ -1,0 +1,57 @@
+# A fork is itself: it has none of the original's subagents and subscribers, and
+# its shell has its own ID. One that an agent makes is that agent's child, which
+# is told when its turns end; one you make is top-level.
+env P=00000000-0000-7000-8000-000000000001
+env S=00000000-0000-7000-8000-000000000002
+server start
+exec hark session new --runtime scripted --script agent.txt
+exec hark session new --runtime scripted --script original.txt
+exec hark message send --session $S 'start a child'
+await $S turn-ended
+exec hark message send --session $P 'subscribe to the original, and fork it'
+await $P turn-ended
+exec sh -c 'hark session fork $S | jq -r .sessionId > mine'
+exec sh -c 'hark session list --spawned-by $S | jq length'
+stdout '^1$'
+exec sh about.sh child
+cmpenv stdout child.about
+exec sh about.sh mine
+cmp stdout mine.about
+exec sh -c 'hark session list | jq -r ".[].sessionId" | grep -x -f mine'
+exec sh -c '! hark session list | grep -f child'
+
+exec sh -c 'hark message send --session $(cat child) go'
+await $P turn-ended 2
+exec sh -c 'hark message send --session $(cat mine) go'
+exec sh -c 'for i in $(seq 300); do hark events $(cat mine) --type turn-ended | grep -q . && exit 0; sleep 0.05; done; exit 1'
+exec sh -c 'hark message read --session $P --last | jq -r .text | sed "s/$(cat child)/FORK/"'
+stdout '^session:FORK: \{"type":"turn-ended.v1","reason":"completed"'
+exec sh -c 'for f in child mine; do hark message read --session $(cat $f) --last | jq -r .text | sed "s/$(cat $f)/FORK/"; done'
+cmpenv stdout shells
+
+-- child.about --
+$P
+0 subagents
+["$P",["turn-ended"]]
+-- mine.about --
+none
+0 subagents
+-- shells --
+FORK $P
+
+FORK none
+
+-- about.sh --
+f=$(cat $1)
+hark session show $f | jq -r .spawnedBy
+hark session list --spawned-by $f | jq -r '"\(length) subagents"'
+hark events $f --type subscribed | jq -c '[.data.subscriber, .data.events]'
+-- original.txt --
+bash {"command":"hark session new --runtime scripted --script agent.txt","description":"Start a child"}
+---
+bash {"command":"echo $HARK_SESSION_ID ${HARK_PARENT_ID-none}","description":"Print this session's ID and its parent's"}
+reply-stdout
+-- agent.txt --
+bash {"command":"hark session subscribe 00000000-0000-7000-8000-000000000002; hark session fork 00000000-0000-7000-8000-000000000002 | jq -r .sessionId > child","description":"Subscribe to the original and fork it"}
+---
+reply-input

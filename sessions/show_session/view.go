@@ -46,8 +46,17 @@ type Pending struct {
 }
 
 func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Session, error) {
+	history, err := sessions.HistoryOf(ctx, store, id)
+	if err != nil {
+		return Session{}, err
+	}
+	// Until its first turn ends, a fork's context is as full as the original's was.
+	var inherited sessions.ContextSize
+	if err := history.Inherited().Load(ctx, store, sessions.ContextSizeOf(nil, &inherited)); err != nil {
+		return Session{}, err
+	}
 	var session *Session
-	err := core.Load(ctx, store, core.NewFact(&session, []core.Tag{id.Tag()},
+	err = core.Load(ctx, store, core.NewFact(&session, []core.Tag{id.Tag()},
 		core.OnRecorded(func(_ *Session, e events.SessionCreated, recordedAt string) *Session {
 			return &Session{
 				SessionID:    e.SessionID,
@@ -60,6 +69,7 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 				ForkedFrom:   e.ForkedFrom,
 				CreatedAt:    recordedAt,
 				Pending:      []Pending{},
+				Context:      inherited,
 				Totals:       Totals{Usage: events.NoUsage()},
 			}
 		}),

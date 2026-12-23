@@ -1,6 +1,7 @@
 // Package fakeclaude is a fake claude for tests. It replays lines a real claude wrote, from $FAKE_CLAUDE_DIR/script.jsonl,
 // and records what each process received under $FAKE_CLAUDE_DIR/log/<n>. A session's transcript keeps every prompt it
-// got, so a copy's shows what the copy contains.
+// got and every reply, so a copy's shows what the copy contains. With $FAKE_CLAUDE_SAVE_LATE it saves the replies only as
+// it exits.
 package fakeclaude
 
 import (
@@ -35,12 +36,14 @@ func Main() {
 }
 
 type fake struct {
-	dir, log  string
-	sessionID string
-	totals    totals
-	stdout    io.Writer
-	stderr    io.Writer
-	wmu       sync.Mutex
+	dir, log   string
+	sessionID  string
+	transcript string
+	unsaved    [][]byte
+	totals     totals
+	stdout     io.Writer
+	stderr     io.Writer
+	wmu        sync.Mutex
 
 	mu      sync.Mutex
 	next    int
@@ -108,6 +111,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		os.MkdirAll(projects, 0o700)
 		os.WriteFile(filepath.Join(projects, f.sessionID+".jsonl"), []byte("{}\n"), 0o600)
 	}
+	f.transcript = filepath.Join(projects, f.sessionID+".jsonl")
+	defer func() { f.keep(f.unsaved...) }()
 	defer f.saveTotals(filepath.Join(projects, f.sessionID+".totals"))
 	go f.read(stdin)
 	var request []byte
@@ -131,7 +136,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	for {
 		select {
 		case raw := <-f.users:
-			keep(filepath.Join(projects, f.sessionID+".jsonl"), raw)
+			f.keep(raw)
 			if compact, runs := compactCommand(raw); compact && !runs {
 				f.out([]byte(notACommand))
 				continue
@@ -145,14 +150,16 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-// keep adds a prompt to the session's transcript, unless a test removed that.
-func keep(transcript string, prompt []byte) {
-	file, err := os.OpenFile(transcript, os.O_WRONLY|os.O_APPEND, 0o600)
+// keep adds lines to the session's transcript, unless a test removed that.
+func (f *fake) keep(lines ...[]byte) {
+	file, err := os.OpenFile(f.transcript, os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return
 	}
 	defer file.Close()
-	file.Write(append(bytes.Clone(prompt), '\n'))
+	for _, line := range lines {
+		file.Write(append(bytes.Clone(line), '\n'))
+	}
 }
 
 // totals are a session's running cost and API time. Claude saves them as it exits, and a fork starts from the ones its
@@ -403,6 +410,13 @@ func (f *fake) handshake() error {
 var sessionMember = regexp.MustCompile(`"session_id":"[^"]*"`)
 
 func (f *fake) out(line []byte) {
+	switch {
+	case !bytes.HasPrefix(line, []byte(`{"type":"assistant"`)):
+	case os.Getenv("FAKE_CLAUDE_SAVE_LATE") != "":
+		f.unsaved = append(f.unsaved, line)
+	default:
+		f.keep(line)
+	}
 	f.emit(sessionMember.ReplaceAll(f.counted(line), []byte(`"session_id":"`+f.sessionID+`"`)))
 }
 

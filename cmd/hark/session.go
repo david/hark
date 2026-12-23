@@ -63,6 +63,31 @@ func sessionNew(fs *flag.FlagSet, args []string, out io.Writer) error {
 	return call(out, http.MethodPost, "/sessions", body)
 }
 
+var sessionForkCommand = command{
+	name:    "session fork",
+	args:    "[--title TEXT] ID",
+	summary: `→ {"sessionId","forkedFrom"}. Start a new session that remembers everything session ID knows so far, and goes on separately. Use it to ask several things of one session that has loaded a lot.`,
+	about: `Create a session that knows everything session ID knows up to its latest finished turn, and print {"sessionId":"...","forkedFrom":{"sessionId":"...","position":N}}: the new session, the one it was forked from, and the log position up to which they share their history. The fork does nothing, and costs nothing, until its first message. From then on neither session sees what the other does, whichever gets a message first, and a session can be forked any number of times, and so can a fork.
+
+The fork has the original's system prompt, runtime, model, effort and directory, and none of its title, subagents, subscribers, branches or worktrees. --title TEXT is its title, as in hark session new. Run by a session (with its HARK_SESSION_TOKEN), it makes the fork that session's child, which it is told about as in hark session new; from anywhere else the fork is top-level. The fork's first message goes with a note that tells it its own ID, which session it was forked from, and who created it. Files aren't copied: both sessions work in the same directory. A file that the original loaded and that has changed since is told to the fork with its first message.
+
+Messages waiting for the original's next turn stay with the original alone. The fork's totals start at zero: what the original cost isn't counted again. With the claude-code runtime, both read the shared conversation from the prompt cache while it is warm. The original's next turn after a fork restarts its Claude Code process, once.
+
+hark message read prints a fork's whole conversation, with "inheritedFrom" on the messages from before the fork; --last gives only a reply of its own. hark events prints only the fork's own events.
+
+It is refused for a session whose turn is running (wait for its turn-ended, or interrupt it), so also for a session that forks itself, as the turn that runs the command isn't finished; and for a killed or archived one (hark session unarchive brings that back). A killed or archived session can't fork another.`,
+	run: sessionFork,
+}
+
+func sessionFork(fs *flag.FlagSet, args []string, out io.Writer) error {
+	title := fs.String("title", "", "the fork's title, one line (default: none)")
+	positional, err := parse(fs, args, 1)
+	if err != nil {
+		return err
+	}
+	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(positional[0])+"/fork", map[string]string{"title": *title})
+}
+
 const contextAbout = ` "context" is how full the session's context is, {"used","window","left","added"}. "used" is the tokens the session held at the last request to the model of its latest turn (turn-ended's contextTokens: input and cached tokens, without that request's reply); a turn in which the model answered nothing doesn't change it, and a running turn counts only once it ends. "window" is the model's context window in tokens, as the runtime last reported it. "left" is the percentage of the window still free, 0 to 100. "added" is how much the latest turn added: its "used" less the one of the turn before, so that turn's messages, commands and output and the earlier turn's last reply; it can be negative. What isn't known is "none": "used" before the model has answered a turn, "window" when the runtime never reported one (the scripted one doesn't), "left" without both, and "added" for a first turn, which has no earlier size to compare with (its "used" is all it holds, system prompt included), or one that had to start a new runtime session from hark's history. After a compaction "used" is "compacted", and "left" and "added" are "none", until a turn on the compacted history ends: the old size no longer holds, and a turn that ran beside the compaction doesn't count. That first turn gives "used" again, with "added" "none". In jq a string compares as greater than any number, so test .context.used | numbers.`
 
 var sessionListCommand = command{

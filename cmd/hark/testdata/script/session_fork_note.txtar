@@ -1,0 +1,72 @@
+# A fork's first message goes with a note: its own ID, where the conversation came
+# from, that the original goes on separately, and who created the fork. Its later
+# messages, and the original's, go without.
+claude-script reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+env P=00000000-0000-7000-8000-000000000002
+server start
+exec hark session new
+exec hark session new --runtime scripted --script agent.txt
+exec sh -c 'hark session fork $S | jq -r .sessionId > unused'
+exec hark message send --session $S hi
+await $S turn-ended
+exec sh -c 'hark session fork $S | jq -r .sessionId > mine'
+exec hark message send --session $P 'fork it'
+await $P turn-ended
+exec hark message send --session $S again
+await $S turn-ended 2
+exec sh told.sh mine
+cmpenv stdout mine.told
+exec sh told.sh child
+cmpenv stdout child.told
+exec sh told.sh unused
+cmpenv stdout unused.told
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -c session-forked'
+stdout '^3$'
+
+-- mine.told --
+<session-forked>
+You are hark session FORK, a fork of session $S. The first turn of this conversation happened there; any later ones are yours.
+You and session $S go on separately: neither sees what the other does since the fork.
+Its subagents, branches, worktrees and running commands are its own, not yours.
+You share its files on disk, so edits by one of you change them for both.
+No session created you: the user reads your replies.
+This replaces what you were told before about your session ID and who created you.
+</session-forked>
+---
+hello
+---
+-- child.told --
+<session-forked>
+You are hark session FORK, a fork of session $S. The first turn of this conversation happened there; any later ones are yours.
+You and session $S go on separately: neither sees what the other does since the fork.
+Its subagents, branches, worktrees and running commands are its own, not yours.
+You share its files on disk, so edits by one of you change them for both.
+Session $P created you: it is told when your turns end, and reads your last reply itself. You can't create sessions: if the task needs one, say so in your reply.
+This replaces what you were told before about your session ID and who created you.
+</session-forked>
+---
+hello
+---
+-- unused.told --
+<session-forked>
+You are hark session FORK, a fork of session $S. It had no turns yet.
+You and session $S go on separately: neither sees what the other does since the fork.
+Its subagents, branches, worktrees and running commands are its own, not yours.
+You share its files on disk, so edits by one of you change them for both.
+No session created you: the user reads your replies.
+This replaces what you were told before about your session ID and who created you.
+</session-forked>
+---
+hello
+---
+-- told.sh --
+f=$(cat $1)
+hark message send --session $f hello > sent
+for i in $(seq 300); do hark events $f --type turn-ended | grep -q . && break; sleep 0.05; done
+last=$(ls $FAKE_CLAUDE_DIR/log | sort -n | tail -n 1)
+grep '"type":"user"' $FAKE_CLAUDE_DIR/log/$last/stdin.jsonl | jq -r '.message.content[] | .text, "---"' | sed "s/$f/FORK/g"
+-- agent.txt --
+bash {"command":"hark session fork 00000000-0000-7000-8000-000000000001 | jq -r .sessionId > child","description":"Fork the session"}
+---
+reply-input

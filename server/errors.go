@@ -11,6 +11,7 @@ import (
 	"hark/sessions"
 	"hark/sessions/archive_session"
 	"hark/sessions/create_session"
+	"hark/sessions/fork_session"
 	"hark/sessions/request_compaction"
 	"hark/sessions/subscribe_session"
 	"hark/turns/add_skill"
@@ -43,6 +44,7 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	var archived sessions.ErrArchived
 	var running archive_session.ErrRunning
 	var pending archive_session.ErrPending
+	var forkRunning fork_session.ErrRunning
 	var compacting request_compaction.ErrCompacting
 	var nothing sessions.ErrNothingToCompact
 	var unsupported request_compaction.ErrUnsupported
@@ -57,7 +59,7 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		status = http.StatusNotFound
 	case errors.As(err, &noReply):
 		status = http.StatusNotFound
-	case errors.As(err, &killed), errors.As(err, &archived), errors.As(err, &running), errors.As(err, &pending),
+	case errors.As(err, &killed), errors.As(err, &archived), errors.As(err, &running), errors.As(err, &pending), errors.As(err, &forkRunning),
 		errors.As(err, &compacting), errors.As(err, &nothing), errors.As(err, &unsupported):
 		status = http.StatusConflict
 	case errors.As(err, &unknownSkill):

@@ -1,0 +1,89 @@
+# A fork remembers the conversation: Claude goes on in a copy of the original's
+# Claude session, launched as that was, so it reads the same cache. Three forks
+# asked at the same moment each get only their own question. This claude saves its
+# replies only as it exits, so a fork has to wait for the original's to do so.
+claude-script reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+env F=00000000-0000-7000-8000-000000000006
+env G=00000000-0000-7000-8000-000000000007
+env H=00000000-0000-7000-8000-000000000008
+server start
+exec hark session new --title Birds --effort high
+exec hark message send --session $S 'The word is HERON.'
+await $S turn-ended
+exec hark events $S
+cp stdout before.jsonl
+exec hark session fork $S
+stdout '^\{"sessionId":"'$F'","forkedFrom":\{"sessionId":"'$S'","position":11\}\}$'
+exec hark session fork $S --title 'Second fork'
+stdout $G
+exec hark session fork $S
+stdout $H
+
+# Until its first message a fork does nothing. Its context is as full as the
+# original's, and it has no cost.
+! exists $FAKE_CLAUDE_DIR/log/2
+exec hark session show $G
+stdout '"title":"Second fork","runtime":"claude-code","model":"opus","effort":"high"'
+stdout '"spawnedBy":"none","forkedFrom":\{"sessionId":"'$S'","position":11\},"status":"idle"'
+stdout '"context":\{"used":1145,"window":1000000,"left":100,"added":"none"\},"totals":\{"turns":0,.*"costUsd":0\}'
+exec hark session show $F
+stdout '"title":null'
+exec sh -c 'hark session list | jq -c "map(.context.used)"'
+stdout '^\[1145,1145,1145,1145\]$'
+
+exec sh -c 'hark message send --session $F one & hark message send --session $G two & hark message send --session $H three & wait'
+await $F turn-ended
+await $G turn-ended
+await $H turn-ended
+exec sh chat.sh $F
+cmp stdout one
+exec sh chat.sh $G
+cmp stdout two
+exec sh chat.sh $H
+cmp stdout three
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/[234]/argv | grep -c -- --fork-session'
+stdout '^3$'
+exec sh -c 'cd $FAKE_CLAUDE_DIR/log && head -n -2 1/argv > 1/flags && for n in 2 3 4; do head -n -5 $n/argv > $n/flags && cmp 1/flags $n/flags && cmp 1/system-prompt $n/system-prompt && cmp 1/tools.json $n/tools.json || exit 1; done'
+
+# The original shows no trace of it, and Claude's session of it is as it was.
+exec hark events $S
+cmp stdout before.jsonl
+exec sh chat.sh $S
+cmp stdout original
+
+# A fork's later turns run in the same claude.
+exec hark message send --session $F 'and now?'
+await $F turn-ended 2
+! exists $FAKE_CLAUDE_DIR/log/5
+exec hark events $F --type runtime-session-bound
+stdout -count=1 '"start":"copy","copyOf":"00000000-0000-7000-8000-000000000004"'
+
+# message read has the whole conversation, --last only a reply of its own.
+exec hark message read --session $F
+stdout '"The word is HERON\."'
+exec sh -c 'hark message read --session $G | jq -c "map([.text, .inheritedFrom != null])"'
+stdout '^\[\["The word is HERON.",true\],\["PELICAN",true\],\["two",false\],\["PELICAN",false\]\]$'
+
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_SAVE_LATE = "1" }
+-- original --
+user: The word is HERON.
+assistant: PELICAN
+-- one --
+user: The word is HERON.
+assistant: PELICAN
+user: NOTE | one
+-- two --
+user: The word is HERON.
+assistant: PELICAN
+user: NOTE | two
+-- three --
+user: The word is HERON.
+assistant: PELICAN
+user: NOTE | three
+-- chat.sh --
+# What the Claude session that a hark session is on holds: prompts and replies.
+id=$(hark events $1 --type runtime-session-bound | tail -n 1 | jq -r .data.runtimeSessionId)
+jq -r 'select(.message) | .type + ": " + ([.message.content[] | .text // empty | if startswith("<session-forked>") then "NOTE" else . end] | join(" | ")) | select(endswith(": ") | not)' $FAKE_CLAUDE_DIR/claude-config/projects/w/$id.jsonl

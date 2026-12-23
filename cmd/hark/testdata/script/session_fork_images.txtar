@@ -1,0 +1,25 @@
+# A fork has the pictures of the conversation it inherited, each with its number,
+# its dimensions and the same stored bytes, and numbers its own after them.
+env S=00000000-0000-7000-8000-000000000001
+png 300 7 strip.png
+png 40 30 photo.png
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session $S --image strip.png 'see [image]'
+await $S turn-ended
+exec sh -c 'hark session fork $S | jq -r .sessionId > fork'
+exec sh -c 'hark message send --session $(cat fork) --image photo.png --image strip.png "now [image] and [image]"'
+stdout '"images":\[\{"file":"photo.png","number":2\},\{"file":"strip.png","number":3\}\]'
+exec sh -c 'hark message read --session $(cat fork) | jq -c ".[] | select(.images) | [.inheritedFrom, (.images[] | .number, .dimensions)]"'
+cmp stdout images
+exec sh -c 'hark message read --session $(cat fork) | jq -r "[.[].images[]?.id] | [.[0] == .[2], .[0] == .[1]] | tojson"'
+stdout '^\[true,false\]$'
+exec sh -c 'id=$(hark message read --session $(cat fork) | jq -r ".[0].images[0].id"); curl -s --unix-socket $HARK_SERVER http://hark/images/$id | cmp - strip.png'
+
+-- images --
+["00000000-0000-7000-8000-000000000001",1,{"width":300,"height":7}]
+[null,2,{"width":40,"height":30},3,{"width":300,"height":7}]
+-- turns.txt --
+reply one
+---
+reply two

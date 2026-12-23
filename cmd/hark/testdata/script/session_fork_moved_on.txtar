@@ -1,0 +1,65 @@
+# After a fork the original goes on with its whole conversation, its last reply
+# included, on a copy of its Claude session: once, and with no note. The fork
+# still knows everything up to the fork and nothing after it. This claude saves
+# its replies only as it exits, so the copy has to wait for that.
+claude-script reply reply reply reply reply reply reply reply reply
+env S=00000000-0000-7000-8000-000000000001
+env F=00000000-0000-7000-8000-000000000006
+env N=00000000-0000-7000-8000-000000000015
+server start
+exec hark session new
+exec hark message send --session $S first
+await $S turn-ended
+exec hark session fork $S
+stdout $F
+exec hark message send --session $S second
+await $S turn-ended 2
+exec sh chat.sh $S
+cmp stdout original2
+exec cat $FAKE_CLAUDE_DIR/log/2/argv
+stdout '--resume\n00000000-0000-7000-8000-000000000004\n--fork-session\n--session-id\n'
+
+# The restart comes once, not on each turn, though the fork never got a message.
+exec hark message send --session $S third
+await $S turn-ended 3
+! exists $FAKE_CLAUDE_DIR/log/3
+exec hark events $S --type runtime-session-bound
+stdout -count=2 '"type"'
+
+# A turn on the copy costs what it used, and the next one the total's growth.
+exec sh -c 'hark events $S --type turn-ended | jq -c .data.costUsd'
+cmp stdout costs
+
+# Never forked, a session goes on in its own claude meanwhile.
+exec hark session new
+stdout $N
+exec hark message send --session $N alone
+await $N turn-ended
+exec hark message send --session $F 'what now?'
+await $F turn-ended
+exec sh chat.sh $F
+cmp stdout fork
+exec hark message send --session $N again
+await $N turn-ended 2
+! exists $FAKE_CLAUDE_DIR/log/5
+exec sh -c '! grep -q -e --fork-session -e --resume $FAKE_CLAUDE_DIR/log/3/argv'
+
+-- original2 --
+user: first
+assistant: PELICAN
+user: second
+-- fork --
+user: first
+assistant: PELICAN
+user: NOTE | what now?
+-- costs --
+0.0209866
+0.0010906
+0.0010906
+-- hark.toml --
+[claude]
+env = { FAKE_CLAUDE_SAVE_LATE = "1" }
+-- chat.sh --
+# What the Claude session that a hark session is on holds: prompts and replies.
+id=$(hark events $1 --type runtime-session-bound | tail -n 1 | jq -r .data.runtimeSessionId)
+jq -r 'select(.message) | .type + ": " + ([.message.content[] | .text // empty | if startswith("<session-forked>") then "NOTE" else . end] | join(" | ")) | select(endswith(": ") | not)' $FAKE_CLAUDE_DIR/claude-config/projects/w/$id.jsonl

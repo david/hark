@@ -97,6 +97,9 @@ Next: hark session CMD --help has a command's flags, output and edge cases.
 hark session new [--title TEXT] [--model M] [--effort LEVEL] [--cwd DIR] [--system FILE] [--no-parent]
     → {"sessionId"}. Create a session, optionally titled TEXT, a few words on its task. Run from a session, it is your child and you're told when its turns end; --no-parent makes it top-level.
 
+hark session fork [--title TEXT] ID
+    → {"sessionId","forkedFrom"}. Start a new session that remembers everything session ID knows so far, and goes on separately. Use it to ask several things of one session that has loaded a lot.
+
 hark session list [--cwd DIR] [--children] [--archived | --all] [--spawned-by ID]
     → [{"sessionId","title","status","cwd","spawnedBy","context",...}], oldest first. Find sessions: top-level ones from every directory by default; --cwd DIR only those in DIR or below; --children adds child sessions; --spawned-by lists one session's children; archived ones are hidden unless --archived (only them) or --all (both).
 

@@ -1,0 +1,41 @@
+# A session is forked from its latest finished turn, so not while one runs, nor
+# by itself, as the turn that runs the command isn't finished; and not once it is
+# killed or archived. A refused fork records nothing.
+env S=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session $S 'fork yourself'
+await $S turn-ended
+exec hark message read --session $S --last
+stdout 'error: session '$S' can''t fork itself yet: a fork starts from a finished turn, and the turn running this command isn''t finished'
+
+exec hark message send --session $S wait
+await $S turn-started 2
+! exec hark session fork $S
+stderr '^error: session '$S' is running: a fork starts from a finished turn; wait for its turn to end, or interrupt it first$'
+exec touch go
+await $S turn-ended 2
+exec sh count.sh
+stdout '^1$'
+
+exec hark session archive $S
+! exec hark session fork $S
+stderr '^error: session '$S' is archived$'
+exec hark session unarchive $S
+exec hark session kill $S
+! exec hark session fork $S
+stderr '^error: session '$S' is killed$'
+! exec hark session fork 00000000-0000-7000-8000-000000000099
+stderr '^error: session 00000000-0000-7000-8000-000000000099 .*not'
+! exec hark session fork --title ' ' $S
+stderr '^error: '
+exec sh count.sh
+stdout '^1$'
+
+-- count.sh --
+hark events --all --type session-created | wc -l
+-- turns.txt --
+bash {"command":"hark session fork \"$HARK_SESSION_ID\" 2>&1","description":"Fork this session"}
+reply-stdout
+---
+bash {"command":"while [ ! -e go ]; do sleep 0.01; done","description":"Wait for the file go"}

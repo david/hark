@@ -167,6 +167,7 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 				sum, last = sum.Plus(u), u
 			}
 		case runtimes.SessionBound:
+			m.nowOn(session, event.RuntimeSessionID)
 			if err := m.bind(w, turnID, event); err != nil && !refused(err) {
 				text.errs = append(text.errs, "recording the runtime session failed: "+err.Error())
 			}

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"math"
 
+	"hark/core"
 	"hark/events"
 )
 
@@ -19,6 +20,16 @@ type ContextSize struct {
 	// fork is a compacted fork no turn runs on yet. A turn that ends while there is one ran beside the compaction, in
 	// the old runtime session, so its size is the old context's.
 	fork *events.RuntimeSessionID
+}
+
+// ContextSizeOf is the size as a session's events tell it; the tags are those of the session, or none for a History.
+func ContextSizeOf(tags []core.Tag, value *ContextSize) core.Fact {
+	return core.NewFact(value, tags,
+		core.On(ContextSize.WindowReported),
+		core.On(ContextSize.Compacted),
+		core.On(ContextSize.Bound),
+		core.On(ContextSize.TurnEnded),
+	)
 }
 
 func (c ContextSize) WindowReported(e events.ContextWindowReported) ContextSize {

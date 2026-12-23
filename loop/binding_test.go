@@ -8,6 +8,25 @@ import (
 	"hark/harktest/storetest"
 )
 
+func TestAForksNewRuntimeSessionIsItsOwnOnlyOnceItsNoteWasReceived(t *testing.T) {
+	turn := storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000011"))
+	bound := events.RuntimeSessionBound{SessionID: session, TurnID: turn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("new")), Start: events.StartedNew, CopyOf: events.NoCopy()}
+	original := storetest.Must(events.ParseSessionID("00000000-0000-7000-8000-000000000009"))
+	for prompt, current := range map[events.PromptReceipt]bool{events.PromptReceived: true, events.PromptUnconfirmed: false} {
+		store := storetest.NewStore(t)
+		ended := storetest.TurnEnded(session, turn)
+		ended.Prompt = prompt
+		storetest.Given(t, store, storetest.SessionForked(sessionID, original, 1), bound, ended)
+		var got binding
+		if err := core.Load(t.Context(), store, bindingFact(&got)); err != nil {
+			t.Fatal(err)
+		}
+		if (got.current != nil) != current {
+			t.Errorf("%s: it runs on %+v, want that %v", prompt, got.current, current)
+		}
+	}
+}
+
 func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 	position := func(n int64) events.LogPosition { return storetest.Must(events.NewLogPosition(n)) }
 	turn := storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000011"))
@@ -84,15 +103,18 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 				storetest.Given(t, store, tc.then...)
 			}
 			var got binding
-			if err := core.Load(t.Context(), store, bindingFact(session, &got)); err != nil {
+			if err := core.Load(t.Context(), store, bindingFact(&got)); err != nil {
 				t.Fatal(err)
 			}
-			waiting, covers := none, int64(0)
+			current, waiting, covers := none, none, int64(0)
+			if got.current != nil {
+				current = got.current.id.String()
+			}
 			if got.waiting != nil {
 				waiting, covers = got.waiting.id.String(), got.waiting.coversTo.Int()
 			}
-			if got.current != tc.current || waiting != tc.waiting || covers != tc.coversTo {
-				t.Errorf("on %q with %q covering to %d waiting; want %q, %q, %d", got.current, waiting, covers, tc.current, tc.waiting, tc.coversTo)
+			if current != tc.current || waiting != tc.waiting || covers != tc.coversTo {
+				t.Errorf("on %q with %q covering to %d waiting; want %q, %q, %d", current, waiting, covers, tc.current, tc.waiting, tc.coversTo)
 			}
 		})
 	}
