@@ -15,7 +15,7 @@ import (
 
 func TestAMissingFileMeansTheDefaults(t *testing.T) {
 	cfg, err := Load(filepath.Join(t.TempDir(), "hark.toml"), false)
-	if err != nil || !reflect.DeepEqual(cfg, Default()) || cfg.MaxOutput != 1<<20 {
+	if err != nil || !reflect.DeepEqual(cfg, Default()) || cfg.MaxOutput != 30<<10 {
 		t.Errorf("got %+v, %v", cfg, err)
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "hark.toml"), true); err == nil {

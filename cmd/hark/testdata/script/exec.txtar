@@ -7,7 +7,7 @@ cmp stdout env-stdin.want
 # Without --max-output nothing is cut.
 stdin two-mib.json
 exec hark mw exec
-stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
+stdout '^\{"exitCode":0,"stdout":"BEGINa+END","stderr":""\}$'
 ! stdout truncated
 
 # Up to the limit a stream comes back unchanged.
@@ -17,12 +17,13 @@ stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
 ! stdout truncated
 ! exists $WORK/spill
 
-# Past it, a stream keeps its first part and a pointer to the whole stream.
+# Past it, a stream keeps its start and its end, with a pointer to the whole
+# stream between them.
 stdin two-mib.json
 exec hark mw exec --max-output 1MiB --spill-dir $WORK/spill
-stdout '^\{"exitCode":0,"stdout":"a+\\n\[truncated: 2 MiB total, full output at '$WORK'/spill/stdout-[0-9]+\.txt\]","stderr":""\}$'
+stdout '^\{"exitCode":0,"stdout":"BEGINa+\\n\[truncated: 1 MiB cut of 2 MiB total, full output at '$WORK'/spill/stdout-[0-9]+\.txt\]\\na+END","stderr":""\}$'
 exec sh -c 'cat spill/stdout-*.txt | wc -c; stat -c %a spill/stdout-*.txt'
-stdout '^2097152\n600\n$'
+stdout '^2097160\n600\n$'
 
 # The cut never splits a character; without --spill-dir the marker has no path.
 stdin utf8.json
@@ -61,11 +62,11 @@ stderr '^error: size "0" is not positive$'
 -- one-mib.json --
 {"command":"head -c 1048576 /dev/zero | tr '\\0' a"}
 -- two-mib.json --
-{"command":"head -c 2097152 /dev/zero | tr '\\0' a"}
+{"command":"printf BEGIN; head -c 2097152 /dev/zero | tr '\\0' a; printf END"}
 -- utf8.json --
-{"command":"printf 'abc\u00e9'"}
+{"command":"printf 'a\u00e9bcd\u00e9z'"}
 -- utf8.want --
-{"exitCode":0,"stdout":"abc\n[truncated: 5 B total]","stderr":""}
+{"exitCode":0,"stdout":"a\n[truncated: 7 B cut of 9 B total]\nz","stderr":""}
 -- bad-utf8.json --
 {"command":"printf '\\377\\376 ok'"}
 -- bad-utf8.want --

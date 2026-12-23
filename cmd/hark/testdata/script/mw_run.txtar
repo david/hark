@@ -34,7 +34,7 @@ stderr '^error: nope.toml: open nope.toml: no such file or directory$'
 middleware = [{ sh = '"$@" | sed s/hello/HELLO/' }]
 -- cut.toml --
 [bash]
-max-output = "2"
+max-output = "4"
 middleware = [{ sh = '"$@" | sed s/he/HE/' }]
 -- shout.sh --
 #!/bin/sh
@@ -44,6 +44,6 @@ middleware = [{ sh = '"$@" | sed s/he/HE/' }]
 -- shout.want --
 {"exitCode":0,"stdout":"hello!\n","stderr":""}
 -- cut.want --
-{"exitCode":0,"stdout":"hel\n[truncated: 6 B total]","stderr":""}
+{"exitCode":0,"stdout":"he\n[truncated: 3 B cut of 6 B total]\n\n","stderr":""}
 -- cut-upper.want --
-{"exitCode":0,"stdout":"HE\n[truncated: 6 B total]","stderr":""}
+{"exitCode":0,"stdout":"HE\n[truncated: 2 B cut of 6 B total]\no\n","stderr":""}

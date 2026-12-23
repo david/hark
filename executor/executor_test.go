@@ -33,33 +33,37 @@ func TestSizesFormatWithAtMostOneDecimal(t *testing.T) {
 	}
 }
 
-func TestACutStreamKeepsWholeCharactersAndSpillsEverything(t *testing.T) {
+func TestACutStreamKeepsWholeCharactersAtBothEndsAndSpillsEverything(t *testing.T) {
 	dir := t.TempDir()
-	c := &capture{name: "stdout", limit: 5, dir: dir}
-	for _, chunk := range []string{"ab", "cd€", "xyz"} {
-		c.Write([]byte(chunk))
+	got, err := Exec(Request{Command: "printf 'abcd€-middle-€wxyz'"}, 10, dir)
+	if err != nil {
+		t.Fatal(err)
 	}
-	c.close()
-
-	text := c.text()
-	path := c.spill.Name()
-	if want := "abcd\n[truncated: 10 B total, full output at " + path + "]"; text != want {
-		t.Errorf("got %q, want %q", text, want)
+	spilled, _ := filepath.Glob(filepath.Join(dir, "stdout-*.txt"))
+	if len(spilled) != 1 {
+		t.Fatalf("spill files %q", spilled)
 	}
-	if data, err := os.ReadFile(path); err != nil || string(data) != "abcd€xyz" {
+	if want := "abcd\n[truncated: 14 B cut of 22 B total, full output at " + spilled[0] + "]\nwxyz"; got.Stdout != want {
+		t.Errorf("got %q, want %q", got.Stdout, want)
+	}
+	if data, err := os.ReadFile(spilled[0]); err != nil || string(data) != "abcd€-middle-€wxyz" {
 		t.Errorf("spill file holds %q, %v", data, err)
-	}
-	if filepath.Dir(path) != dir || !strings.HasPrefix(filepath.Base(path), "stdout-") {
-		t.Errorf("spill file at %s", path)
 	}
 }
 
-func TestAStreamAtTheLimitIsUnchanged(t *testing.T) {
-	c := &capture{name: "stdout", limit: 4, dir: t.TempDir()}
-	c.Write([]byte("ab"))
-	c.Write([]byte("cd"))
-	if got := c.text(); got != "abcd" || c.spill != nil {
-		t.Errorf("got %q, spill %v", got, c.spill)
+func TestEachStreamHasItsOwnLimit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "spill")
+	got, err := Exec(Request{Command: "printf abcd; printf 123456 >&2"}, 4, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spilled, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(spilled) != 1 {
+		t.Fatalf("spill files %q", spilled)
+	}
+	want := Response{0, "abcd", "12\n[truncated: 2 B cut of 6 B total, full output at " + spilled[0] + "]\n56"}
+	if got != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 

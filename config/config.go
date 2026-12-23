@@ -22,7 +22,8 @@ import (
 const SystemPromptName = "system-prompt.md"
 
 const (
-	DefaultMaxOutput = 1 << 20
+	// Large results fill contexts and cost money. Errors show at the end, so a cut keeps both ends.
+	DefaultMaxOutput = 30 << 10
 	DefaultTextFlush = 150 * time.Millisecond
 )
 

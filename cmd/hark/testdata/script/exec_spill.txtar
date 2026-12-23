@@ -1,17 +1,20 @@
-# An agent command's output past the limit spills under the session's data
-# directory, next to the database.
+# Without hark.toml, an agent command's output up to 30 KiB comes back whole.
+# Past that it keeps its start and end, and the whole stream spills under the
+# session's data directory, next to the database.
 server start
 exec hark session new --runtime scripted --script turns.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000001 go
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
-stdout '"stdout":"a+\\n\[truncated: 1 MiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]"'
+stdout '"stdout":"BEGIN\\na+\\n\[truncated: 9.1 KiB cut of 39.1 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]\\na+\\nEND\\n"'
 # Binary output, six bytes a byte once JSON-escaped, comes back cut too.
-stdout '"stdout":"(\\u0000)+\\n\[truncated: 1 MiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]"'
-exec sh -c 'for f in sessions/00000000-0000-7000-8000-000000000001/spill/stdout-*.txt; do wc -c < "$f"; done'
-stdout '^1048577\n1048577\n$'
+stdout '"stdout":"(\\u0000)+\\n\[truncated: 1 B cut of 30 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]\\n(\\u0000)+"'
+stdout '"stdout":"b+","stderr":""'
+exec sh -c 'for f in sessions/00000000-0000-7000-8000-000000000001/spill/stdout-*.txt; do wc -c < "$f"; done | sort -n'
+stdout '^30721\n40011\n$'
 
 -- turns.txt --
-bash {"command":"head -c 1048577 /dev/zero | tr '\\0' a","description":"Print just over 1 MiB of a"}
-bash {"command":"head -c 1048577 /dev/zero","description":"Print just over 1 MiB of NUL bytes"}
+bash {"command":"echo BEGIN; head -c 40000 /dev/zero | tr '\\0' a; echo; echo END","description":"Print about 39 KiB"}
+bash {"command":"head -c 30721 /dev/zero","description":"Print just over 30 KiB of NUL bytes"}
+bash {"command":"head -c 30720 /dev/zero | tr '\\0' b","description":"Print 30 KiB of b"}
 reply done

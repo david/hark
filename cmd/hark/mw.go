@@ -24,7 +24,7 @@ var mwRunCommand = command{
 
 func mwRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	configFile := fs.String("config", "", "the hark.toml to read (default as for hark server run)")
-	maxOutput := fs.String("max-output", "", "cut each output stream at this size (default: hark.toml's [bash] max-output, else 1MiB)")
+	maxOutput := fs.String("max-output", "", "cut each output stream to this size, keeping its start and end (default: hark.toml's [bash] max-output, else 30KiB)")
 	spillDir := fs.String("spill-dir", "", "the directory for the full output of a cut stream")
 	programs, err := parse(fs, args, -1)
 	if err != nil {

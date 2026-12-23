@@ -23,5 +23,5 @@ exit 1
 -- relative.txt --
 bash {"command":"hark session list > /dev/null && echo reached","description":"Check that the server is reachable"}
 reply-stdout
-bash {"command":"head -c 1048577 /dev/zero | tr '\\0' a","description":"Print just over 1 MiB of a"}
+bash {"command":"head -c 30721 /dev/zero | tr '\\0' a","description":"Print just over 30 KiB of a"}
 reply done

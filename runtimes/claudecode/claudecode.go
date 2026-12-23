@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"hark/config"
 	"hark/runtimes"
 )
 
@@ -68,7 +69,7 @@ func New(cfg Config) *Runtime {
 		cfg.NewID = uuid.NewV4
 	}
 	if cfg.MaxOutput == 0 {
-		cfg.MaxOutput = 1 << 20
+		cfg.MaxOutput = config.DefaultMaxOutput
 	}
 	return &Runtime{cfg: cfg, tool: tool(cfg.resultLimit())}
 }

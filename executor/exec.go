@@ -69,10 +69,49 @@ func collect(f *os.File, name string, limit int64, spillDir string) (string, err
 	if err != nil {
 		return "", err
 	}
-	c := &capture{name: name, limit: limit, dir: spillDir}
-	_, err = io.Copy(c, io.NewSectionReader(f, 0, info.Size()))
-	c.close()
-	return c.text(), err
+	size := info.Size()
+	read := func(from, n int64) ([]byte, error) { return io.ReadAll(io.NewSectionReader(f, from, n)) }
+	if limit == 0 || size <= limit {
+		whole, err := read(0, size)
+		return valid(whole), err
+	}
+	head, err := read(0, limit-limit/2)
+	if err != nil {
+		return "", err
+	}
+	tail, err := read(size-limit/2, limit/2)
+	if err != nil {
+		return "", err
+	}
+	head, tail = cutAtRune(head), startAtRune(tail)
+	marker := fmt.Sprintf("[truncated: %s cut of %s total", FormatSize(size-int64(len(head)+len(tail))), FormatSize(size))
+	if spillDir != "" {
+		if path, err := spill(io.NewSectionReader(f, 0, size), name, spillDir); err != nil {
+			marker += fmt.Sprintf("; the full output could not be saved: %v", err)
+		} else {
+			marker += ", full output at " + path
+		}
+	}
+	return valid(head) + "\n" + marker + "]\n" + valid(tail), nil
+}
+
+func spill(r io.Reader, name, dir string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, name+"-*.txt")
+	if err != nil {
+		return "", err
+	}
+	_, err = io.Copy(f, r)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	return f.Name(), err
+}
+
+func valid(b []byte) string {
+	return strings.ToValidUTF8(string(b), "�")
 }
 
 func exitCode(err error) (int, error) {
@@ -89,73 +128,6 @@ func exitCode(err error) (int, error) {
 	return 0, err
 }
 
-type capture struct {
-	name  string
-	limit int64
-	dir   string
-
-	head     []byte
-	total    int64
-	spill    *os.File
-	spillErr error
-}
-
-func (c *capture) Write(p []byte) (int, error) {
-	previous := c.total
-	c.total += int64(len(p))
-	if c.limit == 0 || c.total <= c.limit {
-		c.head = append(c.head, p...)
-		return len(p), nil
-	}
-	if previous <= c.limit {
-		c.head = append(c.head, p[:c.limit-previous]...)
-		c.openSpill()
-		c.save(c.head[:previous])
-	}
-	c.save(p)
-	return len(p), nil
-}
-
-func (c *capture) openSpill() {
-	if c.dir == "" {
-		return
-	}
-	if err := os.MkdirAll(c.dir, 0o700); err != nil {
-		c.spillErr = err
-		return
-	}
-	c.spill, c.spillErr = os.CreateTemp(c.dir, c.name+"-*.txt")
-}
-
-func (c *capture) save(p []byte) {
-	if c.spill == nil || c.spillErr != nil {
-		return
-	}
-	_, c.spillErr = c.spill.Write(p)
-}
-
-func (c *capture) close() {
-	if c.spill != nil {
-		if err := c.spill.Close(); c.spillErr == nil {
-			c.spillErr = err
-		}
-	}
-}
-
-func (c *capture) text() string {
-	if c.limit == 0 || c.total <= c.limit {
-		return strings.ToValidUTF8(string(c.head), "�")
-	}
-	marker := fmt.Sprintf("[truncated: %s total]", FormatSize(c.total))
-	switch {
-	case c.spillErr != nil:
-		marker = fmt.Sprintf("[truncated: %s total; the full output could not be saved: %v]", FormatSize(c.total), c.spillErr)
-	case c.spill != nil:
-		marker = fmt.Sprintf("[truncated: %s total, full output at %s]", FormatSize(c.total), c.spill.Name())
-	}
-	return strings.ToValidUTF8(string(cutAtRune(c.head)), "�") + "\n" + marker
-}
-
 func cutAtRune(b []byte) []byte {
 	for i := len(b) - 1; i >= 0 && i >= len(b)-utf8.UTFMax; i-- {
 		if utf8.RuneStart(b[i]) {
@@ -163,6 +135,15 @@ func cutAtRune(b []byte) []byte {
 				return b[:i]
 			}
 			break
+		}
+	}
+	return b
+}
+
+func startAtRune(b []byte) []byte {
+	for i := 0; i < len(b) && i < utf8.UTFMax; i++ {
+		if utf8.RuneStart(b[i]) {
+			return b[i:]
 		}
 	}
 	return b
