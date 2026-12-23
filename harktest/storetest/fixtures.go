@@ -36,5 +36,6 @@ func TurnEnded(session events.SessionID, turn events.TurnID) events.TurnEnded {
 		DurationMs:           Must(events.NewCount(0)),
 		RuntimeAPIDurationMs: events.NoRuntimeDuration(),
 		APIDurationMs:        Must(events.NewCount(0)),
+		Prompt:               events.PromptReceived,
 	}
 }

@@ -66,11 +66,11 @@ func TestANoticeHoldsOnlyWhatAParentActsOn(t *testing.T) {
 		want   string
 	}{
 		{
-			core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + sessionID + `","turnId":"` + parentID + `","reason":"error","errors":["boom"],"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5,"runtimeApiDurationMs":"none","apiDurationMs":0}`)},
+			core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + sessionID + `","turnId":"` + parentID + `","reason":"error","errors":["boom"],"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"received"}`)},
 			`{"type":"turn-ended.v1","reason":"error","errors":["boom"],"durationMs":5,"tokens":"none"}`,
 		},
 		{
-			core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + sessionID + `","turnId":"` + parentID + `","reason":"interrupted","errors":[],"stopReason":"none","usage":{"inputTokens":7000,"outputTokens":1633,"cacheReadTokens":90000,"cacheCreationTokens":797},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":79279,"runtimeApiDurationMs":"none","apiDurationMs":0}`)},
+			core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + sessionID + `","turnId":"` + parentID + `","reason":"interrupted","errors":[],"stopReason":"none","usage":{"inputTokens":7000,"outputTokens":1633,"cacheReadTokens":90000,"cacheCreationTokens":797},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":79279,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"received"}`)},
 			`{"type":"turn-ended.v1","reason":"interrupted","errors":[],"durationMs":79279,"tokens":{"in":7797,"out":1633}}`,
 		},
 		{

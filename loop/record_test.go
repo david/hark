@@ -118,9 +118,10 @@ func TestATurnEndThatCannotBeRecordedIsRecordedAsAFailure(t *testing.T) {
 	for name, tc := range map[string]struct {
 		result runtimes.Event
 		want   string
+		prompt string
 	}{
-		"text that isn't UTF-8": {runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{"bo\xffom"}}, `"reason":"error","errors":["bo�om\nthe turn's end could not be recorded as it was: `},
-		"a cost no turn has":    {runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn", RuntimeCostUSD: &cost}, `"reason":"error","errors":["the turn's end could not be recorded as it was: `},
+		"text that isn't UTF-8": {runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{"bo\xffom"}}, `"reason":"error","errors":["bo�om\nthe turn's end could not be recorded as it was: `, "unconfirmed"},
+		"a cost no turn has":    {runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "end_turn", RuntimeCostUSD: &cost}, `"reason":"error","errors":["the turn's end could not be recorded as it was: `, "received"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := storetest.NewStore(t)
@@ -138,7 +139,7 @@ func TestATurnEndThatCannotBeRecordedIsRecordedAsAFailure(t *testing.T) {
 			message(t, store, 2)
 			second := string(await(t, store, "turn-ended.v1", 2)[1].Data)
 
-			if !strings.Contains(first, tc.want) || !strings.Contains(first, `"runtimeCostUsd":"none"`) {
+			if !strings.Contains(first, tc.want) || !strings.Contains(first, `"runtimeCostUsd":"none"`) || !strings.Contains(first, `"prompt":"`+tc.prompt+`"`) {
 				t.Errorf("the first turn ended with %s", first)
 			}
 			if !strings.Contains(second, `"reason":"completed"`) {

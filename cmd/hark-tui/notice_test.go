@@ -18,7 +18,7 @@ const (
 )
 
 func turnEnded(reason, errors string) core.StoredEvent {
-	return core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + someSession + `","turnId":"` + someTurn + `","reason":"` + reason + `","errors":` + errors + `,"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5,"runtimeApiDurationMs":"none","apiDurationMs":0}`)}
+	return core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + someSession + `","turnId":"` + someTurn + `","reason":"` + reason + `","errors":` + errors + `,"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"received"}`)}
 }
 
 func stoppedBy(eventType, actor string) core.StoredEvent {

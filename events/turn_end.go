@@ -105,3 +105,37 @@ func (l *ErrorList) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	*l = list
 	return err
 }
+
+// PromptReceipt says whether the runtime received the turn's messages: it answered in the turn, or wrote a result for
+// it. PromptUnconfirmed is no proof that it didn't. PromptUnknown is only in turns that ended before this was recorded.
+type PromptReceipt struct {
+	value string
+}
+
+var (
+	PromptReceived    = PromptReceipt{"received"}
+	PromptUnconfirmed = PromptReceipt{"unconfirmed"}
+	PromptUnknown     = PromptReceipt{"unknown"}
+)
+
+func ParsePromptReceipt(raw string) (PromptReceipt, error) {
+	for _, receipt := range []PromptReceipt{PromptReceived, PromptUnconfirmed, PromptUnknown} {
+		if receipt.value == raw {
+			return receipt, nil
+		}
+	}
+	return PromptReceipt{}, fmt.Errorf("invalid prompt receipt %q: want received, unconfirmed or unknown", raw)
+}
+
+func (r PromptReceipt) String() string {
+	return r.value
+}
+
+func (r PromptReceipt) MarshalText() ([]byte, error) {
+	return []byte(r.value), nil
+}
+
+func (r *PromptReceipt) UnmarshalText(raw []byte) (err error) {
+	*r, err = ParsePromptReceipt(string(raw))
+	return err
+}

@@ -131,6 +131,7 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 	text := newCoalescer(m, w, turnID)
 	var sum, last runtimes.Usage
 	var result *runtimes.Event
+	received := false
 	for stream != nil {
 		var event runtimes.Event
 		var open bool
@@ -144,9 +145,16 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 			text.due()
 			continue
 		case call := <-w.calls:
+			received = true
 			id, err := m.requestCall(w, call.call)
 			call.started <- callStarted{id, err}
 			continue
+		}
+		switch event.Type {
+		case runtimes.TextDelta, runtimes.MessageCompleted:
+			received = true
+		case runtimes.TurnResult:
+			received = received || event.Received
 		}
 		switch event.Type {
 		case runtimes.TextDelta:
@@ -185,6 +193,7 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 		Reason:        events.TurnCompleted,
 		StopReason:    events.NoStopReason().String(),
 		ContextTokens: contextTokens(last),
+		Received:      received,
 	}
 	if result == nil {
 		result = &runtimes.Event{}
@@ -280,6 +289,7 @@ func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end
 			Errors:     []string{unsaved("the turn's end could not be recorded as it was", err, outcome.Errors...)},
 			StopReason: events.NoStopReason().String(),
 			Usage:      events.NoUsage(),
+			Received:   outcome.Received,
 		})
 	}
 	if err != nil {

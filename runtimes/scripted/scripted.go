@@ -60,7 +60,7 @@ func (s *session) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runti
 }
 
 func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, events chan<- runtimes.Event) {
-	result := runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}
+	result := runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "end_turn"}
 	var stdout string
 	send := func(e runtimes.Event) bool {
 		select {

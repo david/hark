@@ -116,6 +116,8 @@ const (
 )
 
 // Event is one of the types above. CallID is the runtime's own key for one model call; the loop maps it to a hark message.
+// Received, in a turn-result, says that the model's side wrote the result, so it has the turn's messages; a result the
+// runtime makes up itself, as when its process never started, leaves it false.
 type Event struct {
 	Type                 string         `json:"type"`
 	CallID               string         `json:"callId,omitempty"`
@@ -134,6 +136,7 @@ type Event struct {
 	Usage                Usage          `json:"usage"`
 	RuntimeCostUSD       *float64       `json:"runtimeCostUsd,omitempty"`
 	RuntimeAPIDurationMs *int64         `json:"runtimeApiDurationMs,omitempty"`
+	Received             bool           `json:"received,omitempty"`
 }
 
 // RateLimitInfo is a rate-limit status: allowed, allowed_warning or rejected, the window, its reset in epoch seconds,

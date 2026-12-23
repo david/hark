@@ -91,6 +91,7 @@ type TurnEnded struct {
 	DurationMs           Count           `json:"durationMs"`
 	RuntimeAPIDurationMs RuntimeDuration `json:"runtimeApiDurationMs"`
 	APIDurationMs        Count           `json:"apiDurationMs"`
+	Prompt               PromptReceipt   `json:"prompt"`
 }
 
 func (TurnEnded) Type() string {

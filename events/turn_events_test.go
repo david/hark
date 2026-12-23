@@ -12,8 +12,8 @@ const (
 	textAppended   = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","messageId":"` + replyID + `","text":"done"}`
 	blankAppended  = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","messageId":"` + replyID + `","text":"\n"}`
 	replyCompleted = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","messageId":"` + replyID + `","runtimeMessageId":"scripted-1","model":"opus","usage":` + someUsage + `,"stopReason":"end_turn"}`
-	turnCompleted  = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","reason":"completed","errors":[],"stopReason":"end_turn","usage":` + someUsage + `,"contextTokens":190,"runtimeCostUsd":0.03,"costUsd":0.01,"durationMs":1500,"runtimeApiDurationMs":300,"apiDurationMs":100}`
-	turnFailed     = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","reason":"error","errors":["boom"],"stopReason":"none","usage":` + zeroUsage + `,"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":0,"runtimeApiDurationMs":"none","apiDurationMs":0}`
+	turnCompleted  = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","reason":"completed","errors":[],"stopReason":"end_turn","usage":` + someUsage + `,"contextTokens":190,"runtimeCostUsd":0.03,"costUsd":0.01,"durationMs":1500,"runtimeApiDurationMs":300,"apiDurationMs":100,"prompt":"received"}`
+	turnFailed     = `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","reason":"error","errors":["boom"],"stopReason":"none","usage":` + zeroUsage + `,"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":0,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"unconfirmed"}`
 )
 
 func TestTurnEventsRoundTrip(t *testing.T) {
@@ -68,6 +68,8 @@ func TestTurnEventsRefuseMalformedProperties(t *testing.T) {
 		`,"runtimeApiDurationMs":300`, ``,
 		`"durationMs":1500`, `"durationMs":"1500"`,
 		`,"apiDurationMs":100`, ``,
+		`"prompt":"received"`, `"prompt":"sent"`,
+		`,"prompt":"received"`, ``,
 	)
 }
 
@@ -79,6 +81,7 @@ func TestTurnEventsRefuseZeroProperties(t *testing.T) {
 		func(e *TurnEnded) { e.RuntimeCostUSD = RuntimeCost{} },
 		func(e *TurnEnded) { e.RuntimeAPIDurationMs = RuntimeDuration{} },
 		func(e *TurnEnded) { e.DurationMs = Count{} },
+		func(e *TurnEnded) { e.Prompt = PromptReceipt{} },
 	)
 	assertEncodingRefused(t, textAppended,
 		func(e *AssistantTextAppended) { e.Text = TextPiece{} },

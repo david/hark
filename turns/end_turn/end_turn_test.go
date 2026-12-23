@@ -31,7 +31,7 @@ func TestEndingATurnRecordsItsOutcomeAndDurationSinceItStarted(t *testing.T) {
 	}
 
 	saved := storetest.Saved(t, store)
-	want := `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","reason":"error","errors":["boom"],"stopReason":"none","usage":{"inputTokens":1,"outputTokens":2,"cacheReadTokens":3,"cacheCreationTokens":4},"contextTokens":8,"runtimeCostUsd":0.5,"costUsd":0.5,"durationMs":1500,"runtimeApiDurationMs":7,"apiDurationMs":7}`
+	want := `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","reason":"error","errors":["boom"],"stopReason":"none","usage":{"inputTokens":1,"outputTokens":2,"cacheReadTokens":3,"cacheCreationTokens":4},"contextTokens":8,"runtimeCostUsd":0.5,"costUsd":0.5,"durationMs":1500,"runtimeApiDurationMs":7,"apiDurationMs":7,"prompt":"received"}`
 	if got := saved[len(saved)-1]; got.Type != "turn-ended.v1" || string(got.Data) != want {
 		t.Errorf("got %s %s, want %s", got.Type, got.Data, want)
 	}
@@ -78,6 +78,7 @@ func end(t *testing.T, store *core.EventStore, reason events.TurnEndReason, errs
 		ContextTokens:        8,
 		RuntimeCostUSD:       ptr(0.5),
 		RuntimeAPIDurationMs: ptr[int64](7),
+		Received:             true,
 	}, harktest.Start.Add(1500*1e6))
 	if err != nil {
 		t.Fatal(err)
@@ -203,7 +204,7 @@ func TestACompactedForksFirstTurnCountsFromItsCompactionAndNoMoreAPITimeThanItTo
 			}
 
 			saved := storetest.Saved(t, store)
-			if got := string(saved[len(saved)-1].Data); !strings.Contains(got, `"costUsd":0.25,`) || !strings.Contains(got, `"apiDurationMs":2500}`) {
+			if got := string(saved[len(saved)-1].Data); !strings.Contains(got, `"costUsd":0.25,`) || !strings.Contains(got, `"apiDurationMs":2500,`) {
 				t.Errorf("got %s", got)
 			}
 		})

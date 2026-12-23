@@ -7,6 +7,7 @@ exec hark session new
 exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"prompt":"received"'
 stdout '"reason":"error","errors":\["Not logged in · Run `claude auth login` in a terminal"\],"stopReason":"stop_sequence"'
 exec hark message read --session 00000000-0000-7000-8000-000000000001
 ! stdout '"role":"assistant"'

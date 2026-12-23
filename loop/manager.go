@@ -401,10 +401,29 @@ func (m *Manager) recover(sessions map[events.SessionID]*projection) {
 					Errors:     []string{serverStopped},
 					StopReason: events.NoStopReason().String(),
 					Usage:      events.NoUsage(),
+					Received:   m.answered(id, *turn),
 				}, caller{core.SystemActor(), core.NoClient()})
 			}
 		})
 	}
+}
+
+// answered says whether the runtime answered in a turn, so that it surely received its messages. In doubt it didn't:
+// telling the model something twice is better than losing it.
+func (m *Manager) answered(id events.SessionID, turn events.TurnID) bool {
+	var answered bool
+	err := m.record(m.ctx, func(ctx context.Context) error {
+		return core.Load(ctx, m.cfg.Store, core.NewFact(&answered, []core.Tag{turn.Tag()},
+			core.On(func(bool, events.AssistantTextAppended) bool { return true }),
+			core.On(func(bool, events.AssistantThinkingAppended) bool { return true }),
+			core.On(func(bool, events.AssistantMessageCompleted) bool { return true }),
+			core.On(func(bool, events.ToolCallRequested) bool { return true }),
+		))
+	}, "reading", "turn", "session", id, "turn", turn)
+	if err != nil {
+		m.cfg.Log.Error("reading a cut-off turn failed", "session", id, "turn", turn, "err", err)
+	}
+	return answered && err == nil
 }
 
 func (m *Manager) reconcile(sessions map[events.SessionID]*projection) {

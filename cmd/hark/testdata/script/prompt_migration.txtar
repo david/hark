@@ -1,0 +1,43 @@
+# A database from before turn-ended said whether the runtime received the
+# prompt migrates in place: each stored turn-ended event gains
+# "prompt":"unknown", and nothing else changes. The old database is made by
+# taking the property out of a current one and forgetting its migration.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+server stop
+sqlq 'select json_extract(cast(data as text), ''$.prompt'') from events where type = ''turn-ended.v1'''
+stdout -count=2 '^received$'
+sql 'update events set data = cast(json_remove(cast(data as text), ''$.prompt'') as blob) where type = ''turn-ended.v1''; delete from goose_db_version where version_id >= 13'
+sqlq 'select data from events where type = ''turn-ended.v1'''
+! stdout prompt
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.prompt'') from events order by position'
+cp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+
+server start
+server stop
+sqlq 'select typeof(data), json_extract(cast(data as text), ''$.prompt'') from events where type = ''turn-ended.v1'''
+stdout -count=2 '^blob unknown$'
+sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.prompt'') from events order by position'
+cmp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+
+# The session still works.
+server start
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout -count=1 '"prompt":"received"\}'
+
+-- turns.txt --
+reply one
+---
+reply two
+---
+reply three

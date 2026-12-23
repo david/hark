@@ -276,10 +276,10 @@ func (t *translator) result(raw []byte) []runtimes.Event {
 	}
 	var r resultLine
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return append(events, runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{"claude's result could not be read: " + err.Error()}})
+		return append(events, runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "none", Errors: []string{"claude's result could not be read: " + err.Error()}})
 	}
 	events = append(events, t.contextWindow(r)...)
-	result := runtimes.Event{Type: runtimes.TurnResult, StopReason: r.StopReason, Errors: resultErrors(r)}
+	result := runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: r.StopReason, Errors: resultErrors(r)}
 	if result.Errors != nil && (t.limited || t.rejected != nil && r.APIErrorStatus != nil && *r.APIErrorStatus == 429) {
 		result.Errors = []string{limitError(t.rejected, r.Result)}
 	}

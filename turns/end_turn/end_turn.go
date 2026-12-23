@@ -22,9 +22,11 @@ type Command struct {
 	contextTokens events.Count
 	runtimeCost   events.RuntimeCost
 	runtimeAPI    events.RuntimeDuration
+	prompt        events.PromptReceipt
 	now           time.Time
 }
 
+// Outcome's Received says that the runtime is known to have received the turn's messages.
 type Outcome struct {
 	Reason               events.TurnEndReason
 	Errors               []string
@@ -33,6 +35,7 @@ type Outcome struct {
 	ContextTokens        int64
 	RuntimeCostUSD       *float64
 	RuntimeAPIDurationMs *int64
+	Received             bool
 }
 
 func Parse(sessionID events.SessionID, turnID events.TurnID, outcome Outcome, now time.Time) (Command, error) {
@@ -43,7 +46,11 @@ func Parse(sessionID events.SessionID, turnID events.TurnID, outcome Outcome, no
 		usage:       outcome.Usage,
 		runtimeCost: events.NoRuntimeCost(),
 		runtimeAPI:  events.NoRuntimeDuration(),
+		prompt:      events.PromptUnconfirmed,
 		now:         now,
+	}
+	if outcome.Received {
+		command.prompt = events.PromptReceived
 	}
 	var errs [5]error
 	command.errors, errs[0] = events.NewErrorList(outcome.Errors...)
@@ -159,6 +166,7 @@ func Decide(_ core.Actor, command Command, state turn, base totals) ([]core.Even
 		DurationMs:           duration,
 		RuntimeAPIDurationMs: command.runtimeAPI,
 		APIDurationMs:        api,
+		Prompt:               command.prompt,
 	}}, nil
 }
 

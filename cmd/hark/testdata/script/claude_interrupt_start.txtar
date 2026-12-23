@@ -9,6 +9,7 @@ exec hark session interrupt 00000000-0000-7000-8000-000000000001
 exec touch started
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"prompt":"unconfirmed"'
 stdout '"reason":"interrupted","errors":\[\]'
 exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
 stdout '"subtype":"initialize"'

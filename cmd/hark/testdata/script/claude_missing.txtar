@@ -5,6 +5,7 @@ exec hark session new
 exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"prompt":"unconfirmed"'
 stdout '"reason":"error","errors":\["claude not found at /nonexistent/claude \(set \[claude\] path in hark.toml\)"\]'
 
 exec hark session new --runtime scripted --script turns.txt
