@@ -97,20 +97,25 @@ func (m *Manager) compact(ctx context.Context, id events.SessionID) end_compacti
 	}
 }
 
+// endCompaction records the compaction's end, or a simple failure when it can't be recorded as it is.
 func (m *Manager) endCompaction(id events.SessionID, outcome end_compaction.Outcome) {
-	command, err := end_compaction.Parse(id, outcome)
-	if err != nil {
-		command, err = end_compaction.Parse(id, end_compaction.Outcome{Error: "the runtime reported an invalid compaction: " + err.Error()})
-	}
-	if err == nil {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(m.ctx), endTimeout)
-		defer cancel()
-		for {
-			err = end_compaction.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
-			if !errors.Is(err, core.ErrConflict) {
-				break
-			}
+	end := func(outcome end_compaction.Outcome) error {
+		command, err := end_compaction.Parse(id, outcome)
+		if err != nil {
+			return err
 		}
+		return m.record(m.ctx, func(ctx context.Context) error {
+			return end_compaction.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
+		}, "recording", "compaction end", "session", id)
+	}
+	err := end(outcome)
+	if err != nil && !errors.As(err, &core.StorageError{}) {
+		m.cfg.Log.Error("a compaction's end can't be recorded as it is", "session", id, "err", err)
+		var earlier []string
+		if outcome.Error != "" {
+			earlier = []string{outcome.Error}
+		}
+		err = end(end_compaction.Outcome{Error: unsaved("the compaction's end could not be recorded as it was", err, earlier...)})
 	}
 	if err != nil {
 		m.cfg.Log.Error("ending a compaction failed", "session", id, "err", err)

@@ -1,0 +1,15 @@
+# When the database can't save a turn's start, simulated by a trigger, the
+# server tries again with growing pauses, not nonstop, and the message waits.
+server start
+exec hark session new --runtime scripted --script turns.txt
+sql 'pragma busy_timeout=5000; create trigger fail before insert on events when new.type = ''turn-started.v1'' begin select raise(abort, ''disk is full''); end'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+exec sleep 1
+exec sh -c 'n=$(grep -c "disk is full" .server.log); echo $n; test $n -ge 1 -a $n -le 10'
+sql 'pragma busy_timeout=5000; drop trigger fail'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message read --session 00000000-0000-7000-8000-000000000001 --last
+stdout '"text":"user: one"'
+
+-- turns.txt --
+reply-input

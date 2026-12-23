@@ -13,6 +13,20 @@ import (
 
 var ErrConflict = errors.New("a matching event was appended after the read")
 
+// StorageError is the database failing, as on a full disk: the same read or append may succeed later.
+type StorageError struct{ err error }
+
+func (e StorageError) Error() string { return e.err.Error() }
+
+func (e StorageError) Unwrap() error { return e.err }
+
+func storage(err error) error {
+	if err == nil {
+		return nil
+	}
+	return StorageError{err}
+}
+
 type StoredEvent struct {
 	Position   int64
 	Type       string
@@ -72,7 +86,7 @@ var ErrImageNotFound = errors.New("no such image")
 func (s *EventStore) Append(ctx context.Context, events []StoredEvent, condition Condition, images ...Image) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return 0, storage(err)
 	}
 	defer tx.Rollback()
 	conflicting, err := read(ctx, tx, condition.Query, condition.After, 1)
@@ -85,7 +99,7 @@ func (s *EventStore) Append(ctx context.Context, events []StoredEvent, condition
 	queries := New(tx)
 	for _, image := range images {
 		if err := queries.InsertImage(ctx, InsertImageParams{ID: image.ID, MediaType: image.MediaType, Data: image.Data}); err != nil {
-			return 0, err
+			return 0, storage(err)
 		}
 	}
 	var position int64
@@ -101,16 +115,16 @@ func (s *EventStore) Append(ctx context.Context, events []StoredEvent, condition
 			RecordedAt: recordedAt,
 		})
 		if err != nil {
-			return 0, err
+			return 0, storage(err)
 		}
 		for _, tag := range event.Tags {
 			if err := queries.InsertTag(ctx, InsertTagParams{Tag: tag, Position: position}); err != nil {
-				return 0, err
+				return 0, storage(err)
 			}
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, storage(err)
 	}
 	s.notify.Publish()
 	return position, nil
@@ -153,7 +167,7 @@ func read(ctx context.Context, db querier, query Query, after int64, limit int) 
 	}
 	rows, err := db.QueryContext(ctx, sql, args...)
 	if err != nil {
-		return nil, err
+		return nil, storage(err)
 	}
 	defer rows.Close()
 	var events []StoredEvent
@@ -161,14 +175,14 @@ func read(ctx context.Context, db querier, query Query, after int64, limit int) 
 		var event StoredEvent
 		var tags string
 		if err := rows.Scan(&event.Position, &event.Type, &tags, &event.Data, &event.Metadata, &event.RecordedAt); err != nil {
-			return nil, err
+			return nil, storage(err)
 		}
 		if err := json.Unmarshal([]byte(tags), &event.Tags); err != nil {
 			return nil, err
 		}
 		events = append(events, event)
 	}
-	return events, rows.Err()
+	return events, storage(rows.Err())
 }
 
 func itemSQL(item QueryItem, after int64) (string, []any) {

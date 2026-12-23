@@ -1,0 +1,39 @@
+# When the database can't save a turn's end, simulated by a trigger, the
+# server keeps trying and saves the real one once it can, without a restart.
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark session new --runtime scripted --script turns.txt
+sql 'pragma busy_timeout=5000; create trigger fail before insert on events when new.type = ''turn-ended.v1'' and json_extract(new.data, ''$.sessionId'') like ''%1'' begin select raise(abort, ''disk is full''); end'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 one
+await 00000000-0000-7000-8000-000000000001 assistant-message-completed
+exec timeout 30 sh -c 'until grep -q "disk is full" .server.log; do sleep 0.01; done'
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running"'
+sql 'pragma busy_timeout=5000; drop trigger fail'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"completed","errors":\[\],"stopReason":"end_turn".*"costUsd":0.01,'
+
+# A server stopped before it could save the end shows the turn as failed once
+# it is back. Until that is saved, other sessions go on.
+sql 'create trigger fail before insert on events when new.type = ''turn-ended.v1'' and json_extract(new.data, ''$.sessionId'') like ''%1'' begin select raise(abort, ''disk is full''); end'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 two
+await 00000000-0000-7000-8000-000000000001 assistant-message-completed 2
+server restart
+exec hark message send --session 00000000-0000-7000-8000-000000000002 one
+await 00000000-0000-7000-8000-000000000002 turn-ended
+exec hark session show 00000000-0000-7000-8000-000000000001
+stdout '"status":"running"'
+sql 'pragma busy_timeout=5000; drop trigger fail'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout -count=1 '"reason":"error","errors":\["the server stopped during the turn"\]'
+exec hark message send --session 00000000-0000-7000-8000-000000000001 three
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+
+-- turns.txt --
+reply first
+---
+reply second
+---
+reply third

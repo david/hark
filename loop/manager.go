@@ -380,22 +380,30 @@ func (s *state) apply(batch []core.StoredEvent) error {
 	return nil
 }
 
+// recover ends what the last server left open. Each session's ends are recorded on their own, so a failing database
+// holds up only their session: no turn starts in it until the projection has read them.
 func (m *Manager) recover(sessions map[events.SessionID]*projection) {
 	for id, p := range sessions {
-		if p.compaction != nil && p.compaction.started {
-			m.endCompaction(id, end_compaction.Outcome{Error: compactionServerStopped})
+		compacting, turn := p.compaction != nil && p.compaction.started, p.openTurn
+		if compacting {
 			p.compaction = nil
 		}
-		if p.openTurn == nil {
+		if !compacting && turn == nil {
 			continue
 		}
-		w := &worker{sessionID: id, ctx: m.ctx}
-		m.endTurn(w, *p.openTurn, end_turn.Outcome{
-			Reason:     events.TurnFailed,
-			Errors:     []string{serverStopped},
-			StopReason: events.NoStopReason().String(),
-			Usage:      events.NoUsage(),
-		}, caller{core.SystemActor(), core.NoClient()})
+		m.wg.Go(func() {
+			if compacting {
+				m.endCompaction(id, end_compaction.Outcome{Error: compactionServerStopped})
+			}
+			if turn != nil {
+				m.endTurn(id, *turn, end_turn.Outcome{
+					Reason:     events.TurnFailed,
+					Errors:     []string{serverStopped},
+					StopReason: events.NoStopReason().String(),
+					Usage:      events.NoUsage(),
+				}, caller{core.SystemActor(), core.NoClient()})
+			}
+		})
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"log/slog"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -69,6 +70,7 @@ type testServer struct {
 	effort  string
 }
 
+// setup's server logs to $WORK/.server.log.
 func setup(env *testscript.Env) error {
 	socket := filepath.Join(env.WorkDir, "hark.sock")
 	if len(socket) > 100 {
@@ -123,6 +125,9 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	}
 	cfg := servertest.Config(ts.Getenv("WORK"), s.newID, s.now)
 	cfg.Env = agentEnv(ts)
+	log, err := os.OpenFile(filepath.Join(ts.Getenv("WORK"), ".server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	ts.Check(err)
+	cfg.Log = slog.New(slog.NewTextHandler(log, nil))
 	if s.effort != "" {
 		cfg.DefaultEffort, _ = events.ParseEffort(s.effort)
 	}
@@ -154,6 +159,7 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	s.stop, s.stopped = cancel, stopped
 	go func() {
 		s.err = server.Run(ctx, cfg)
+		log.Close()
 		close(stopped)
 	}()
 	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {

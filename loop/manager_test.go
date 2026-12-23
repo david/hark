@@ -65,7 +65,7 @@ func start(t *testing.T, store *core.EventStore, turn func(context.Context, runt
 	return startWith(t, store, fakeRuntime{turn: turn})
 }
 
-func startWith(t *testing.T, store *core.EventStore, runtime fakeRuntime) *Manager {
+func startWith(t *testing.T, store *core.EventStore, runtime runtimes.Runtime) *Manager {
 	t.Helper()
 	m := Start(t.Context(), Config{
 		Store:    store,

@@ -22,22 +22,22 @@ func (m *Manager) runTurn(w *worker) {
 	turnID := w.turn
 	command, err := start_turn.Parse(w.sessionID, turnID.String())
 	if err != nil {
-		m.cfg.Log.Error("starting a turn failed", "session", w.sessionID, "err", err)
+		m.cannotStart(w, err)
 		return
 	}
 	m.sendContextChanges(w)
 	var started start_turn.Started
-	for {
+	err = m.record(w.ctx, func(context.Context) (err error) {
+		// With the turn's own context, so that a stop or a kill can't start it.
 		started, err = start_turn.Handle(w.ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
-		if !errors.Is(err, core.ErrConflict) {
-			break
-		}
-	}
+		return err
+	}, "recording", "turn start", "session", w.sessionID)
 	switch {
+	case err == nil:
 	case errors.Is(err, start_turn.ErrTurnOpen), errors.Is(err, start_turn.ErrNothingPending), errors.As(err, &sessions.ErrKilled{}), errors.As(err, &sessions.ErrArchived{}), w.ctx.Err() != nil:
 		return
-	case err != nil:
-		m.cfg.Log.Error("starting a turn failed", "session", w.sessionID, "err", err)
+	default:
+		m.cannotStart(w, err)
 		return
 	}
 	m.mu.Lock()
@@ -57,7 +57,13 @@ func (m *Manager) runTurn(w *worker) {
 	case w.ctx.Err() != nil:
 		outcome.Reason, outcome.Errors = events.TurnFailed, []string{serverStopped}
 	}
-	m.endTurn(w, turnID, outcome, by)
+	m.endTurn(w.sessionID, turnID, outcome, by)
+}
+
+// cannotStart holds the worker for a while: the message still waits, so the next turn is tried as soon as it is gone.
+func (m *Manager) cannotStart(w *worker, err error) {
+	m.cfg.Log.Error("starting a turn failed", "session", w.sessionID, "err", err)
+	wait(w.ctx, longPause)
 }
 
 // sendContextChanges adds what changed in the session's loaded files to the messages that start its turn, so a change
@@ -253,25 +259,31 @@ func (m *Manager) failed(w *worker, err error) end_turn.Outcome {
 	}
 }
 
-func (m *Manager) endTurn(w *worker, turnID events.TurnID, outcome end_turn.Outcome, by caller) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
-	defer cancel()
-	command, err := end_turn.Parse(w.sessionID, turnID, outcome, m.cfg.Now())
-	if err != nil {
-		m.cfg.Log.Error("the runtime reported an invalid turn end", "session", w.sessionID, "err", err)
-		outcome = end_turn.Outcome{
+// endTurn records the turn's end, or a simpler one when it can't be recorded as it is: without an end the session would
+// never start another turn.
+func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end_turn.Outcome, by caller) {
+	now := m.cfg.Now()
+	end := func(outcome end_turn.Outcome) error {
+		command, err := end_turn.Parse(id, turnID, outcome, now)
+		if err != nil {
+			return err
+		}
+		return m.record(m.ctx, func(ctx context.Context) error {
+			return end_turn.Handle(ctx, m.cfg.Store, by.actor, by.client, command)
+		}, "recording", "turn end", "session", id, "turn", turnID)
+	}
+	err := end(outcome)
+	if err != nil && !errors.As(err, &core.StorageError{}) {
+		m.cfg.Log.Error("a turn's end can't be recorded as it is", "session", id, "turn", turnID, "err", err)
+		err = end(end_turn.Outcome{
 			Reason:     events.TurnFailed,
-			Errors:     append(outcome.Errors, "the runtime reported an invalid turn end: "+err.Error()),
+			Errors:     []string{unsaved("the turn's end could not be recorded as it was", err, outcome.Errors...)},
 			StopReason: events.NoStopReason().String(),
 			Usage:      events.NoUsage(),
-		}
-		if command, err = end_turn.Parse(w.sessionID, turnID, outcome, m.cfg.Now()); err != nil {
-			m.cfg.Log.Error("ending a turn failed", "session", w.sessionID, "err", err)
-			return
-		}
+		})
 	}
-	if err := end_turn.Handle(ctx, m.cfg.Store, by.actor, by.client, command); err != nil {
-		m.cfg.Log.Error("ending a turn failed", "session", w.sessionID, "turn", turnID, "err", err)
+	if err != nil {
+		m.cfg.Log.Error("ending a turn failed", "session", id, "turn", turnID, "err", err)
 	}
 }
 
