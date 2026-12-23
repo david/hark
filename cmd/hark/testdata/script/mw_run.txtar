@@ -44,6 +44,6 @@ middleware = [{ sh = '"$@" | sed s/he/HE/' }]
 -- shout.want --
 {"exitCode":0,"stdout":"hello!\n","stderr":""}
 -- cut.want --
-{"exitCode":0,"stdout":"he\n[truncated: 3 B cut of 6 B total]\n\n","stderr":""}
+{"exitCode":0,"stdout":"he\n[truncated: 3 B cut of 6 B total. Narrow the command.]\n\n","stderr":""}
 -- cut-upper.want --
-{"exitCode":0,"stdout":"HE\n[truncated: 2 B cut of 6 B total]\no\n","stderr":""}
+{"exitCode":0,"stdout":"HE\n[truncated: 2 B cut of 6 B total. Narrow the command.]\no\n","stderr":""}

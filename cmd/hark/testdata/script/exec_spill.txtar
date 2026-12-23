@@ -6,9 +6,9 @@ exec hark session new --runtime scripted --script turns.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000001 go
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
-stdout '"stdout":"BEGIN\\na+\\n\[truncated: 9.1 KiB cut of 39.1 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]\\na+\\nEND\\n"'
+stdout '"stdout":"BEGIN\\na+\\n\[truncated: 9.1 KiB cut of 39.1 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\na+\\nEND\\n"'
 # Binary output, six bytes a byte once JSON-escaped, comes back cut too.
-stdout '"stdout":"(\\u0000)+\\n\[truncated: 1 B cut of 30 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\]\\n(\\u0000)+"'
+stdout '"stdout":"(\\u0000)+\\n\[truncated: 1 B cut of 30 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\n(\\u0000)+"'
 stdout '"stdout":"b+","stderr":""'
 exec sh -c 'for f in sessions/00000000-0000-7000-8000-000000000001/spill/stdout-*.txt; do wc -c < "$f"; done | sort -n'
 stdout '^30721\n40011\n$'

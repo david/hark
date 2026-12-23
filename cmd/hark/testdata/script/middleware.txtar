@@ -24,7 +24,7 @@ grep '^\{"command":"echo hello","description":"Say hello","env":\{\},"stdin":"",
 exec hark events 00000000-0000-7000-8000-000000000002 --type tool-call-completed,assistant-text-appended,assistant-message-completed
 stdout '"type":"tool-call-completed.v1".*"stdout":"HELLO\\n"'
 stdout '"type":"assistant-text-appended.v1".*"text":"HELLO\\n"'
-stdout '"stdout":"a+\\n\[truncated: 904 B cut of 4.9 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill/stdout-[0-9]+\.txt\]\\na+"'
+stdout '"stdout":"a+\\n\[truncated: 904 B cut of 4.9 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\na+"'
 exec cat args.txt
 stdout '^/[^ ]*/hark mw exec --max-output 4096 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill$'
 

@@ -43,7 +43,7 @@ func TestACutStreamKeepsWholeCharactersAtBothEndsAndSpillsEverything(t *testing.
 	if len(spilled) != 1 {
 		t.Fatalf("spill files %q", spilled)
 	}
-	if want := "abcd\n[truncated: 14 B cut of 22 B total, full output at " + spilled[0] + "]\nwxyz"; got.Stdout != want {
+	if want := "abcd\n[truncated: 14 B cut of 22 B total, full output at " + spilled[0] + ". Narrow the command or read only the part you need from the file.]\nwxyz"; got.Stdout != want {
 		t.Errorf("got %q, want %q", got.Stdout, want)
 	}
 	if data, err := os.ReadFile(spilled[0]); err != nil || string(data) != "abcd€-middle-€wxyz" {
@@ -61,9 +61,24 @@ func TestEachStreamHasItsOwnLimit(t *testing.T) {
 	if len(spilled) != 1 {
 		t.Fatalf("spill files %q", spilled)
 	}
-	want := Response{0, "abcd", "12\n[truncated: 2 B cut of 6 B total, full output at " + spilled[0] + "]\n56"}
+	want := Response{0, "abcd", "12\n[truncated: 2 B cut of 6 B total, full output at " + spilled[0] + ". Narrow the command or read only the part you need from the file.]\n56"}
 	if got != want {
 		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestACutStreamThatCannotBeSavedNamesNoFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Exec(Request{Command: "printf 123456"}, 4, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "12\n[truncated: 2 B cut of 6 B total; the full output could not be saved: mkdir " + file + ": not a directory. Narrow the command.]\n56"
+	if got.Stdout != want {
+		t.Errorf("got %q, want %q", got.Stdout, want)
 	}
 }
 

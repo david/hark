@@ -21,7 +21,7 @@ stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
 # stream between them.
 stdin two-mib.json
 exec hark mw exec --max-output 1MiB --spill-dir $WORK/spill
-stdout '^\{"exitCode":0,"stdout":"BEGINa+\\n\[truncated: 1 MiB cut of 2 MiB total, full output at '$WORK'/spill/stdout-[0-9]+\.txt\]\\na+END","stderr":""\}$'
+stdout '^\{"exitCode":0,"stdout":"BEGINa+\\n\[truncated: 1 MiB cut of 2 MiB total, full output at '$WORK'/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\na+END","stderr":""\}$'
 exec sh -c 'cat spill/stdout-*.txt | wc -c; stat -c %a spill/stdout-*.txt'
 stdout '^2097160\n600\n$'
 
@@ -66,7 +66,7 @@ stderr '^error: size "0" is not positive$'
 -- utf8.json --
 {"command":"printf 'a\u00e9bcd\u00e9z'"}
 -- utf8.want --
-{"exitCode":0,"stdout":"a\n[truncated: 7 B cut of 9 B total]\nz","stderr":""}
+{"exitCode":0,"stdout":"a\n[truncated: 7 B cut of 9 B total. Narrow the command.]\nz","stderr":""}
 -- bad-utf8.json --
 {"command":"printf '\\377\\376 ok'"}
 -- bad-utf8.want --

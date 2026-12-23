@@ -85,14 +85,16 @@ func collect(f *os.File, name string, limit int64, spillDir string) (string, err
 	}
 	head, tail = cutAtRune(head), startAtRune(tail)
 	marker := fmt.Sprintf("[truncated: %s cut of %s total", FormatSize(size-int64(len(head)+len(tail))), FormatSize(size))
+	advice := "Narrow the command."
 	if spillDir != "" {
 		if path, err := spill(io.NewSectionReader(f, 0, size), name, spillDir); err != nil {
 			marker += fmt.Sprintf("; the full output could not be saved: %v", err)
 		} else {
 			marker += ", full output at " + path
+			advice = "Narrow the command or read only the part you need from the file."
 		}
 	}
-	return valid(head) + "\n" + marker + "]\n" + valid(tail), nil
+	return valid(head) + "\n" + marker + ". " + advice + "]\n" + valid(tail), nil
 }
 
 func spill(r io.Reader, name, dir string) (string, error) {
