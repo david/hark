@@ -220,7 +220,7 @@ var sessionInterruptCommand = command{
 	inSystemPrompt: true,
 	args:           "ID",
 	summary:        `→ {"interrupted"}. Stop a session's running turn; its queued messages start the next one.`,
-	about:          `Interrupt a session's running turn and print {"sessionId":"...","interrupted":true}: its command is killed and the turn ends as interrupted. Pending messages stay and start the next turn. On an idle session it changes nothing and prints "interrupted":false.`,
+	about:          `Interrupt a session's running turn and print {"sessionId":"...","interrupted":true}: its command is killed and the turn ends as interrupted. Pending messages stay and start the next turn. If Claude may not have received the interrupted turn's messages, it is told them with the next message, marked as stopped and not to be carried out unless the new messages ask for it. On an idle session it changes nothing and prints "interrupted":false.`,
 	run:            sessionInterrupt,
 }
 
