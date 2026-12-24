@@ -19,16 +19,12 @@ func windowTitle(session client.Session) string {
 		title = untitled
 	}
 	// The renderer puts the title in an escape sequence as it is, which a control character would end.
-	return printable("[" + projectOf(session.Cwd) + "] " + title)
-}
-
-func printable(text string) string {
 	return strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return ' '
 		}
 		return r
-	}, text)
+	}, "["+projectOf(session.Cwd)+"] "+title)
 }
 
 // projectOf reads the cwd as text only: the server may be on another machine.

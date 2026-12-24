@@ -89,7 +89,7 @@ func TestTheSpinnerTurnsWhileAMessageIsBeingSentAndThenStops(t *testing.T) {
 	if got := inside(band[1]); got != workingFrames[1]+"  "+workingFrames[0] || next == nil {
 		t.Errorf("after a tick, the icon and the text are %q", got)
 	}
-	m.Update(sentMsg{attachment: m.attachment, send: m.pending[0], err: errors.New("boom")})
+	m.Update(sentMsg{send: m.pending[0], err: errors.New("boom")})
 	if _, next := m.Update(m.spin.Tick()); next != nil {
 		t.Error("the tick goes on once the send failed")
 	}

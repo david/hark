@@ -8,7 +8,7 @@ import (
 	"uuid"
 )
 
-// WindowID names one window of a client, such as a hark tui, for as long as it is open. It is never stored: it means
+// WindowID names one window of a client, for as long as it is open. It is never stored: it means
 // nothing once the window closes. The zero value is no window.
 type WindowID struct {
 	value string

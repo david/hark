@@ -98,7 +98,7 @@ func TestTheContextSegmentTurnsAmberBelow30AndRedBelow10(t *testing.T) {
 func TestTheModelAndTheContextSitAtTheRightAndANarrowBarDropsThemFirst(t *testing.T) {
 	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1", Model: "claude-opus-4-7"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
-	m.Update(streamMsg{feed: m.feed, state: client.Live})
+	m.Update(streamMsg{state: client.Live})
 	const notice = "copied 1234 characters to the clipboard"
 	right := "claude-opus-4-7 · " + battery100 + " 100%"
 	gauge := battery100 + " 100%"

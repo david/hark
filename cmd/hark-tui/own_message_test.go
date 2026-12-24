@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"image/color"
@@ -322,7 +321,7 @@ func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
 		m.Update(result(create))
 		checkColours(t, "sending", m.newestBand(t), 80, defaultTheme.youQueued)
 		m.events(fromYou(1, "m1", text))
-		m.Update(sentMsg{attachment: m.attachment, send: m.queue[0], messageID: "m1"})
+		m.Update(sentMsg{send: m.queue[0], messageID: "m1"})
 		arrived := m.newestBand(t)
 		checkColours(t, "arrived", arrived, 80, defaultTheme.you)
 		words := func(band []string) []string {
@@ -339,47 +338,5 @@ func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
 		if len(m.pending) != 0 || len(arrived) != len(sending) || !slices.Equal(words(arrived), words(sending)) {
 			t.Errorf("sending %q, arrived %q", words(sending), words(arrived))
 		}
-	}
-}
-
-func TestASwitchedWindowDrawsEachSessionsBands(t *testing.T) {
-	m := testModel(t, &fakeAPI{titles: map[string]string{"s1": "First", "s2": "Second", "abc": "planner"}})
-	m.events(fromYou(1, "m1", "**in the first**"), fromSession(2, "m2", "# Plan\n\nfor the `first`"))
-	m.Update(titleMsg{"abc", "planner"})
-	first := slices.Clone(m.lines)
-
-	m.ask("s2")
-	m.shows(t, "asked for the second", "s2")
-	theirs := fromSession(1, "m3", "")
-	theirs.Data = jsontext.Value(`{"messageId":"m3","from":"session:s1","text":"**from** the first\n- one"}`)
-	m.events(theirs, fromYou(2, "m4", "**in the second**"))
-	m.Update(titleMsg{"s1", "First"})
-	view := ansi.Strip(strings.Join(m.lines, "\n"))
-	for _, want := range []string{`█Session "First"`, "█from the first", "█· one", "█" + bandIcon + "  in the second"} {
-		if !strings.Contains(view, want) {
-			t.Errorf("no %q in:\n%s", want, view)
-		}
-	}
-	if strings.Contains(view, "in the first") || strings.Contains(view, "planner") {
-		t.Errorf("the first session still shows:\n%s", view)
-	}
-	checkTitledColours(t, "the second", m.lines[m.starts[0]:m.ends[0]], 80, defaultTheme.other)
-	checkColours(t, "the second", m.newestBand(t), 80, defaultTheme.you)
-	m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
-
-	m.ask("s1")
-	m.shows(t, "back", "s1")
-	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	if !slices.Equal(m.lines, first) {
-		t.Errorf("back, got\n%q\nwant\n%q", m.lines, first)
-	}
-	var copied []string
-	m.copier = func(s string) error {
-		copied = append(copied, s)
-		return nil
-	}
-	drag(t, m, 0, 0, 79, len(m.lines)-1)
-	if len(copied) != 1 || !strings.HasPrefix(copied[0], "**in the first**\n\nPlan\n\nfor the first\n") {
-		t.Errorf("back, copied %q", copied)
 	}
 }

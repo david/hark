@@ -170,29 +170,24 @@ type draftImage struct {
 }
 
 type clipboardMsg struct {
-	attachment *attachment
-	key        tea.KeyPressMsg
-	data       []byte
-	thumb      image.Image
-	err        error
+	key   tea.KeyPressMsg
+	data  []byte
+	thumb image.Image
+	err   error
 }
 
 // A clipboard with no image, or none that can be read, pastes its text as the textarea always did.
 func (m *model) paste(key tea.KeyPressMsg) tea.Cmd {
-	if m.paster == nil {
-		return m.pasteText(key)
-	}
-	m.pasting++
-	paster, a := m.paster, m.attachment
+	paster := m.paster
 	return func() tea.Msg {
 		data, err := paster()
 		if err != nil || len(data) == 0 {
-			return clipboardMsg{attachment: a, key: key}
+			return clipboardMsg{key: key}
 		}
 		if data, err = client.PrepareImage(data); err != nil {
-			return clipboardMsg{attachment: a, key: key, err: err}
+			return clipboardMsg{key: key, err: err}
 		}
-		return clipboardMsg{attachment: a, key: key, data: data, thumb: thumbnail(data)}
+		return clipboardMsg{key: key, data: data, thumb: thumbnail(data)}
 	}
 }
 
@@ -201,7 +196,9 @@ func (m *model) pasted(msg clipboardMsg) tea.Cmd {
 		return m.say("the image wasn't pasted: " + msg.err.Error())
 	}
 	if len(msg.data) == 0 {
-		return m.pasteText(msg.key)
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg.key)
+		return cmd
 	}
 	d := draftImage{number: m.allocate(), id: imageID(msg.data), data: msg.data, dimensions: dimensions(msg.data)}
 	m.draft = append(m.draft, d)

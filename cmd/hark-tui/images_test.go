@@ -291,7 +291,7 @@ func TestARetryResendsTheImages(t *testing.T) {
 	m.live = true
 	a.err = nil
 
-	_, cmd = m.Update(headMsg{attachment: m.attachment})
+	_, cmd = m.Update(headMsg{})
 	m.Update(result(cmd))
 
 	if len(a.images) != 2 || len(a.images[1]) != 1 || a.images[1][0].Number != 1 {
@@ -313,7 +313,7 @@ func TestASentMessagesThumbnailsShowBelowItsTextFetchedOnce(t *testing.T) {
 	a := &fakeAPI{stored: map[string][]byte{id: data}}
 	m := testModel(t, a)
 
-	_, cmd := m.Update(streamMsg{feed: m.feed, events: []client.Event{receivedWithImages(1, "m1", "look at [image 1]", id)}})
+	_, cmd := m.Update(streamMsg{events: []client.Event{receivedWithImages(1, "m1", "look at [image 1]", id)}})
 	if cmd == nil {
 		t.Fatal("the thumbnail wasn't fetched")
 	}
@@ -327,7 +327,7 @@ func TestASentMessagesThumbnailsShowBelowItsTextFetchedOnce(t *testing.T) {
 	if images[0].X != 1 {
 		t.Errorf("the thumbnail is in column %d, not the second", images[0].X+1)
 	}
-	m.Update(streamMsg{feed: m.feed, events: []client.Event{received(2, "m2", "more")}})
+	m.Update(streamMsg{events: []client.Event{received(2, "m2", "more")}})
 	if len(a.fetches) != 1 {
 		t.Errorf("fetched %v", a.fetches)
 	}
@@ -341,7 +341,7 @@ func TestAnImageYouPastedIsntFetchedOnceSent(t *testing.T) {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m.Update(result(cmd))
 
-	m.Update(streamMsg{feed: m.feed, events: []client.Event{receivedWithImages(1, "m1", "[image 1]", imageID(data))}})
+	m.Update(streamMsg{events: []client.Event{receivedWithImages(1, "m1", "[image 1]", imageID(data))}})
 
 	if len(a.fetches) != 0 || len(m.View().Images) != 1 {
 		t.Errorf("fetched %v, showing %d", a.fetches, len(m.View().Images))
@@ -352,13 +352,13 @@ func TestAThumbnailScrolledOutOfTheConversationIsntShown(t *testing.T) {
 	data := picture(t, 20, 10, color.White)
 	id := imageID(data)
 	m := testModel(t, &fakeAPI{stored: map[string][]byte{id: data}})
-	_, cmd := m.Update(streamMsg{feed: m.feed, events: []client.Event{receivedWithImages(1, "m1", "look", id)}})
+	_, cmd := m.Update(streamMsg{events: []client.Event{receivedWithImages(1, "m1", "look", id)}})
 	m.Update(result(cmd))
 	var more []client.Event
 	for i := range 30 {
 		more = append(more, received(int64(i+2), fmt.Sprintf("n%d", i), fmt.Sprintf("message %d", i)))
 	}
-	m.Update(streamMsg{feed: m.feed, events: more})
+	m.Update(streamMsg{events: more})
 
 	if got := m.View().Images; len(got) != 0 {
 		var clipped []string
@@ -549,7 +549,7 @@ func TestARefusedImageNumberIsRenumberedWhenSentAgain(t *testing.T) {
 	m.events(receivedWithImages(1, "other", "theirs [image 1]", "x"))
 	m.live, a.err, a.id = true, nil, "m2"
 
-	_, cmd = m.Update(headMsg{attachment: m.attachment, head: 1})
+	_, cmd = m.Update(headMsg{head: 1})
 	m.Update(result(cmd))
 
 	if len(a.sent) != 2 || a.sent[1] != "see [image 2]" || a.images[1][0].Number != 2 {

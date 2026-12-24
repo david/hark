@@ -10,18 +10,16 @@ import (
 	"os/exec"
 	"time"
 	"unicode/utf8"
-	"uuid"
 
 	"github.com/charmbracelet/x/term"
 
 	"hark/client"
 )
 
-const usage = `hark tui: a terminal UI for one hark session, for the user; agents run only hark tui switch ID, which shows session ID in the user's window.
+const usage = `hark tui: a terminal UI for one hark session, for the user; agents don't run it.
 
 Usage: hark tui [--title TEXT] [--runtime R] [--model M] [--effort LEVEL] [--cwd DIR] [--system FILE] [--script FILE]
        hark tui ID
-       hark tui switch ID
 
 A terminal UI for one hark session. Without ID it opens a new session, with the
 flags of hark session new; the session is created when the first message is
@@ -32,37 +30,6 @@ The terminal window's title is [project] session title, and follows a rename.
 The project is the folder before the first main, master, repo or worktrees in
 the session's cwd, else the cwd's last folder. An untitled session shows as
 "New session".
-
-hark tui switch ID, for agents, has the window the user is typing in show
-session ID: run it when the user asks to see or go to another session. Every
-other form of hark tui is for the user.
-  - It switches $HARK_WINDOW_ID, which is set in the bash calls of a turn that
-    a message typed in hark tui started, and is that message's window. In a
-    turn started by anything else, such as hark message send or a subagent's
-    notice, it isn't set, and the command fails.
-  - To switch later, such as when a subagent is done, note the ID when the
-    user asks, and run HARK_WINDOW_ID=<that ID> hark tui switch ID then.
-  - It prints {"sessionId":ID,"delivered":true}. Delivered doesn't mean
-    switched: the window waits while the user has something in the input, and
-    the latest switch counts. A machine that just went to sleep may still
-    count as connected.
-  - It fails with error: ... and exit status 1 when session ID doesn't exist,
-    and at once when the window was closed, already shows another session, or
-    is reconnecting; only the last is worth trying again, after a few seconds.
-  - It refuses a killed or archived session, also to go back to one, as its
-    agent couldn't switch the window back. To read one, the user can run
-    hark tui ID in another window. If the session is killed or archived while
-    the switch waits, the window stays and tells the user.
-  - Only the agent of the session the window shows can switch it. The window
-    keeps its ID, so to go back the user asks the agent of the session shown
-    then. The session that was left keeps running.
-
-With text or images in the input the window stays, and the status bar says
-which session is waiting, until the input is empty; a message sent with Enter
-then still goes to the session on screen. Messages to a session the window no
-longer shows are still sent to it. While one that failed is left there, the
-status bar says unsent message in "TITLE"; Ctrl-R sends it again once the window
-is back there.
 
 Keys:
   Enter                         send the message, and go back to the end; the
@@ -103,8 +70,7 @@ repository has the one key:
 
 It talks to HARK_SERVER as the user, with HARK_SERVER_TOKEN over TCP, and
 labels its events with HARK_CLIENT, else hark-tui. It ignores
-HARK_SESSION_TOKEN, so a session it creates has no spawner. Only hark tui
-switch calls as the session, with HARK_SESSION_ID and HARK_SESSION_TOKEN.
+HARK_SESSION_TOKEN, so a session it creates has no spawner.
 `
 
 type environment struct {
@@ -143,9 +109,6 @@ func processEnvironment(grace time.Duration) environment {
 }
 
 func run(args []string, env environment) int {
-	if len(args) > 0 && args[0] == "switch" {
-		return runSwitch(args[1:], env)
-	}
 	opts, err := parse(args)
 	var usageErr usageError
 	switch {
@@ -173,9 +136,6 @@ func run(args []string, env environment) int {
 		fmt.Fprintf(env.stderr, "session %s is archived; bring it back with: hark session unarchive %s\n", m.session.SessionID, m.session.SessionID)
 	case !m.killed():
 		fmt.Fprintf(env.stderr, "session %s keeps running; reattach with: hark tui %s\n", m.session.SessionID, m.session.SessionID)
-	}
-	for _, line := range m.unsentElsewhere() {
-		fmt.Fprintln(env.stderr, line)
 	}
 	if err != nil {
 		fmt.Fprintf(env.stderr, "error: %v\n", err)
@@ -241,7 +201,7 @@ func open(ctx context.Context, env environment, opts options) (*model, error) {
 	if label == "" {
 		label = "hark-tui"
 	}
-	c, err := client.New(server, label, "", env.getenv("HARK_SERVER_TOKEN"), client.WithWindow(uuid.New().String()))
+	c, err := client.New(server, label, "", env.getenv("HARK_SERVER_TOKEN"))
 	if err != nil {
 		return nil, err
 	}

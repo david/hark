@@ -24,15 +24,15 @@ const (
 )
 
 // windowServer's every bash call waits for dir/go, saves its session's token in dir and prints the window it was given.
-func windowServer(t *testing.T) (srv *testServer, dir string) {
+func windowServer(t *testing.T, configure ...func(*server.Config)) (srv *testServer, dir string) {
 	t.Helper()
 	dir = t.TempDir()
-	srv = startServer(t, func(cfg *server.Config) {
+	srv = startServer(t, append([]func(*server.Config){func(cfg *server.Config) {
 		cfg.Env = []string{"PATH=" + os.Getenv("PATH"), "HARK_WINDOW_ID=" + windowV}
 		cfg.Middleware = []executor.Entry{{Sh: `until [ -e '` + dir + `/go' ]; do sleep 0.01; done
 printf %s "$HARK_SESSION_TOKEN" > '` + dir + `'/$HARK_SESSION_ID
 printf '{"exitCode":0,"stdout":"%s","stderr":""}' "${HARK_WINDOW_ID-unset}"`}}
-	})
+	}}, configure...)...)
 	return srv, dir
 }
 
@@ -158,10 +158,10 @@ func TestABadWindowIDIsRefused(t *testing.T) {
 }
 
 // showing follows a session as the window does, and sends each frame's data that has no position.
-func (s *testServer) showing(t *testing.T, session, window string) (frames <-chan string, stop func()) {
+func (s *testServer) showing(t *testing.T, session, window string, params ...string) (frames <-chan string, stop func()) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	req, err := http.NewRequestWithContext(ctx, "GET", "http://hark/sessions/"+session+"/events?follow=1", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://hark/sessions/"+session+"/events?"+strings.Join(append(params, "follow=1"), "&"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,9 +220,14 @@ func (s *testServer) awaitGone(t *testing.T, session, window string) {
 
 func expectNote(t *testing.T, frames <-chan string) {
 	t.Helper()
+	expectNoteOf(t, sessionA, frames)
+}
+
+func expectNoteOf(t *testing.T, session string, frames <-chan string) {
+	t.Helper()
 	select {
 	case got := <-frames:
-		if !strings.HasPrefix(got, `{"type":"client:note","tags":["session:`+sessionA+`"],"data":{"sessionId":"`+sessionA+`","payload":{}},`) {
+		if !strings.HasPrefix(got, `{"type":"client:note","tags":["session:`+session+`"],"data":{"sessionId":"`+session+`","payload":{}},`) {
 			t.Errorf("got %s", got)
 		}
 	case <-time.After(30 * time.Second):
@@ -315,4 +320,67 @@ func TestOnlyTheSessionAWindowShowsMaySendToIt(t *testing.T) {
 	srv.expectDelivery(t, sessionA, windowV, "Hark-Session-Token", string(token))
 	expectNote(t, inA)
 	srv.expectDelivery(t, sessionB, windowW)
+}
+
+func TestAForkInheritsNoWindowAndIsReachedOnAStreamWithItsHistory(t *testing.T) {
+	srv, dir := windowServer(t)
+	open(t, dir)
+	srv.newScripted(t, 3)
+	inOriginal, _ := srv.showing(t, sessionA, windowV, "history=1")
+	srv.say(t, sessionA, "Hark-Window", windowV)
+	srv.expectWindow(t, sessionA, 1, windowV)
+	status, created := srv.request(t, "POST", "/sessions/"+sessionA+"/fork", `{}`)
+	if status != http.StatusCreated {
+		t.Fatalf("forking: %d %s", status, created)
+	}
+	fork := strings.Split(created, `"`)[3]
+
+	srv.expectNotShown(t, fork, windowV)
+	srv.say(t, fork)
+	srv.expectWindow(t, fork, 1, "unset")
+	srv.say(t, fork, "Hark-Window", windowW)
+	srv.expectWindow(t, fork, 2, windowW)
+
+	inFork, _ := srv.showing(t, fork, windowW, "history=1")
+	srv.expectDelivery(t, fork, windowW)
+	expectNoteOf(t, fork, inFork)
+	expectNothing(t, inOriginal)
+	srv.expectNotShown(t, sessionA, windowW)
+	srv.expectDelivery(t, sessionA, windowV)
+	expectNote(t, inOriginal)
+	expectNothing(t, inFork)
+	later, _ := srv.showing(t, fork, windowW, "history=1")
+	expectNothing(t, later)
+}
+
+func TestAStreamOfSomeTypesGetsOnlyThoseEventsForItsWindow(t *testing.T) {
+	srv := startServer(t)
+	srv.createSession(t)
+	other, _ := srv.showing(t, sessionA, windowV, "type=turn-ended")
+	srv.expectNotShown(t, sessionA, windowV)
+	expectNothing(t, other)
+	named, _ := srv.showing(t, sessionA, windowV, "type=turn-ended,client:note")
+	srv.expectDelivery(t, sessionA, windowV)
+	expectNote(t, named)
+}
+
+func TestAWindowKeepsItsIDWhenTheServerRestarts(t *testing.T) {
+	var first server.Config
+	srv, dir := windowServer(t, func(cfg *server.Config) { first = *cfg })
+	open(t, dir)
+	srv.newScripted(t, 2)
+	srv.showing(t, sessionA, windowV)
+	srv.say(t, sessionA, "Hark-Window", windowV)
+	srv.expectWindow(t, sessionA, 1, windowV)
+	if err := srv.stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	srv = startServer(t, func(cfg *server.Config) { *cfg = first })
+	srv.expectNotShown(t, sessionA, windowV)
+	again, _ := srv.showing(t, sessionA, windowV)
+	srv.say(t, sessionA, "Hark-Window", windowV)
+	srv.expectWindow(t, sessionA, 2, windowV)
+	srv.expectDelivery(t, sessionA, windowV)
+	expectNote(t, again)
 }

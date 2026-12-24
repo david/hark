@@ -45,9 +45,8 @@ type titleMsg struct {
 }
 
 type headMsg struct {
-	attachment *attachment
-	head       int64
-	err        error
+	head int64
+	err  error
 }
 
 // notSent is where a message is until it is sent: after everything else.
@@ -66,10 +65,9 @@ type pendingSend struct {
 }
 
 type sentMsg struct {
-	attachment *attachment
-	send       *pendingSend
-	messageID  string
-	err        error
+	send      *pendingSend
+	messageID string
+	err       error
 }
 
 type createdMsg struct {
@@ -78,12 +76,11 @@ type createdMsg struct {
 }
 
 type interruptedMsg struct {
-	attachment  *attachment
 	interrupted bool
 	err         error
 }
 
-// attachment is what belongs to one session, or to a new one the server doesn't have yet. The rest of the model belongs to the window, whatever session it shows.
+// attachment is what belongs to the session, which the server may not have yet. The rest of the model belongs to the window.
 type attachment struct {
 	session   client.Session
 	conv      *conversation.Conversation
@@ -148,12 +145,6 @@ type model struct {
 	styles     styles
 	thumbs     map[string]*thumb
 	placed     []placement
-	// left is the sessions shown before, by ID. due is the session to show once the input is empty, and switches
-	// numbers the requests, so that only the latest counts. pasting is how many reads of the clipboard are under way.
-	left     map[string]*attachment
-	due      *client.Session
-	switches int
-	pasting  int
 }
 
 type drawn struct {
@@ -211,41 +202,37 @@ func newModel(ctx context.Context, a api, label string, session client.Session) 
 	input.SetStyles(defaultTheme.input(styles))
 	input.Focus()
 	m := &model{
-		api:       a,
-		label:     label,
-		timeout:   requestTimeout,
-		ctx:       ctx,
-		cancel:    cancel,
-		changes:   make(chan change, 64),
-		tally:     tally{},
-		now:       time.Now,
-		input:     input,
-		view:      viewport.New(),
-		spin:      spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: workingFrames, FPS: 115 * time.Millisecond})),
-		noticeFor: noticeFor,
-		titles:    map[string]string{},
-		asked:     map[string]bool{},
-		thumbs:    map[string]*thumb{},
-		left:      map[string]*attachment{},
-		styles:    colored,
+		attachment: newAttachment(session),
+		feed:       newFeed(ctx),
+		api:        a,
+		label:      label,
+		timeout:    requestTimeout,
+		ctx:        ctx,
+		cancel:     cancel,
+		changes:    make(chan change, 64),
+		tally:      tally{},
+		now:        time.Now,
+		input:      input,
+		view:       viewport.New(),
+		spin:       spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: workingFrames, FPS: 115 * time.Millisecond})),
+		noticeFor:  noticeFor,
+		titles:     map[string]string{},
+		asked:      map[string]bool{},
+		thumbs:     map[string]*thumb{},
+		styles:     colored,
 	}
-	m.attach(newAttachment(session))
+	m.attach()
 	return m
 }
 
-// attach shows a's session in place of the one shown, if any, and follows it from the last event a has. Messages from
-// commands of the one before may still arrive: each names its feed or attachment, so update can tell.
-func (m *model) attach(a *attachment) tea.Cmd {
-	if m.feed != nil {
-		m.feed.cancel()
-	}
-	m.attachment, m.feed = a, newFeed(m.ctx)
+// attach shows the session from its start and follows it: when the window opens, and again once a new one is created.
+func (m *model) attach() tea.Cmd {
 	m.live, m.conn, m.alertText = false, "connecting…", ""
 	if m.isNew() {
 		m.conn = ""
 	}
 	m.holdNotice("")
-	m.workers, m.sessions = m.tally.count(a.session.SessionID)
+	m.workers, m.sessions = m.tally.count(m.session.SessionID)
 	m.sel, m.atEnd, m.seen, m.still = selection{}, true, 0, ""
 	m.lines, m.parts, m.starts, m.ends, m.placed = nil, nil, nil, nil, nil
 	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
@@ -263,10 +250,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, tick := msg.(spinner.TickMsg); !tick {
 		m.stale = true
 	}
-	was, noticeID := m.spinning(), m.noticeID
+	was := m.spinning()
 	cmd := m.update(msg)
 	m.prune()
-	cmd = tea.Batch(cmd, m.switchIfDue(noticeID))
 	if m.spinning() && !was {
 		cmd = tea.Batch(cmd, m.spin.Tick)
 	}
@@ -310,9 +296,6 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.say("copied")
 	case streamMsg:
-		if msg.feed != m.feed {
-			return nil
-		}
 		return tea.Batch(append(m.received(msg), m.feed.next)...)
 	case changesMsg:
 		return m.counted(msg)
@@ -322,34 +305,18 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.titles[msg.id] = msg.title
 		return nil
 	case sentMsg:
-		return tea.Batch(m.sent(msg), m.dequeue(msg.attachment, msg))
+		return tea.Batch(m.sent(msg), m.dequeue(msg))
 	case createdMsg:
 		return m.created(msg)
-	case targetMsg:
-		return m.targeted(msg)
-	case clipboardTextMsg:
-		m.pasting--
-		var cmd tea.Cmd
-		m.input, cmd = m.input.Update(msg.msg)
-		return cmd
 	case clipboardMsg:
-		m.pasting--
-		if msg.attachment != m.attachment {
-			return nil
-		}
 		return m.pasted(msg)
 	case thumbMsg:
 		m.fetched(msg)
 		return nil
 	case headMsg:
-		if msg.attachment != m.attachment {
-			return nil
-		}
 		return m.retry(msg)
 	case interruptedMsg:
 		switch {
-		case msg.attachment != m.attachment:
-			return nil
 		case msg.err != nil:
 			return m.say("interrupt failed: " + msg.err.Error())
 		case !msg.interrupted:
@@ -379,7 +346,9 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return m.submit()
 	case "ctrl+v":
-		return m.paste(msg)
+		if m.paster != nil {
+			return m.paste(msg)
+		}
 	case "ctrl+r":
 		return m.checkRetry()
 	case "esc":
@@ -462,25 +431,25 @@ func (m *model) created(msg createdMsg) tea.Cmd {
 		return nil
 	}
 	m.setSession(msg.session)
-	follow := m.attach(m.attachment)
+	follow := m.attach()
 	m.queue = slices.Clone(m.pending)
-	return tea.Batch(follow, m.deliver(m.attachment, m.queue[0]))
+	return tea.Batch(follow, m.deliver(m.queue[0]))
 }
 
-// dequeue sends a's next queued message once the one before is answered, whatever session shows by then.
-func (m *model) dequeue(a *attachment, answered sentMsg) tea.Cmd {
-	if len(a.queue) == 0 || a.queue[0] != answered.send {
+// dequeue sends the next queued message once the one before is answered.
+func (m *model) dequeue(answered sentMsg) tea.Cmd {
+	if len(m.queue) == 0 || m.queue[0] != answered.send {
 		return nil
 	}
 	if answered.err == nil {
-		a.queueSent = answered.messageID
+		m.queueSent = answered.messageID
 	}
-	a.queue = a.queue[1:]
-	if len(a.queue) == 0 {
+	m.queue = m.queue[1:]
+	if len(m.queue) == 0 {
 		return nil
 	}
-	a.queue[0].after = a.queueSent
-	return m.deliver(a, a.queue[0])
+	m.queue[0].after = m.queueSent
+	return m.deliver(m.queue[0])
 }
 
 // takeBack puts the messages of a session that wasn't created back into the input, before what was typed since, and
@@ -510,9 +479,9 @@ func (m *model) takeBack() {
 	m.input.SetCursorColumn(col)
 }
 
-func (a *attachment) failed() int {
-	i := len(a.pending) - 1
-	for i >= 0 && a.pending[i].err == nil {
+func (m *model) failed() int {
+	i := len(m.pending) - 1
+	for i >= 0 && m.pending[i].err == nil {
 		i--
 	}
 	return i
@@ -529,12 +498,12 @@ func (m *model) checkRetry() tea.Cmd {
 	case !m.live:
 		return m.say("can't retry until the connection is back")
 	}
-	a, id, since := m.attachment, m.session.SessionID, m.conv.Last()
+	id, since := m.session.SessionID, m.conv.Last()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
 		head, err := m.api.Head(ctx, "/sessions/"+id+"/events", since)
-		return headMsg{a, head, requestError(ctx, err)}
+		return headMsg{head, requestError(ctx, err)}
 	}
 }
 
@@ -571,17 +540,17 @@ func (m *model) send(text string, images []client.Image) tea.Cmd {
 		m.queue = append(m.queue, p)
 		return nil
 	}
-	return m.deliver(m.attachment, p)
+	return m.deliver(p)
 }
 
-func (m *model) deliver(a *attachment, p *pendingSend) tea.Cmd {
-	p.at = len(a.conv.Items())
-	id, text, images := a.session.SessionID, p.text, p.images
+func (m *model) deliver(p *pendingSend) tea.Cmd {
+	p.at = len(m.conv.Items())
+	id, text, images := m.session.SessionID, p.text, p.images
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
 		messageID, err := m.api.Send(ctx, id, text, images...)
-		return sentMsg{attachment: a, send: p, messageID: messageID, err: requestError(ctx, err)}
+		return sentMsg{send: p, messageID: messageID, err: requestError(ctx, err)}
 	}
 }
 
@@ -593,32 +562,25 @@ func (m *model) interrupt() tea.Cmd {
 		return m.say("nothing to interrupt: the session is " + string(m.conv.Status()))
 	}
 	m.holdNotice("interrupting…")
-	a, id := m.attachment, m.session.SessionID
+	id := m.session.SessionID
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
 		interrupted, err := m.api.Interrupt(ctx, id)
-		return interruptedMsg{a, interrupted, requestError(ctx, err)}
+		return interruptedMsg{interrupted, requestError(ctx, err)}
 	}
 }
 
 func (m *model) sent(msg sentMsg) tea.Cmd {
-	// The session's events already showed that the server has it.
-	if !slices.Contains(msg.attachment.pending, msg.send) {
-		return nil
-	}
 	if msg.err != nil {
 		msg.send.err = msg.err
-		if msg.attachment != m.attachment {
-			return m.say("not sent to " + shortNames([]client.Session{msg.attachment.session}, longestName/2) + ": " + msg.err.Error())
-		}
 		if numbersTaken(msg.err) {
 			return m.say("Ctrl-R sends it again with new image numbers")
 		}
 		return nil
 	}
-	if msg.attachment.conv.Received(msg.messageID) {
-		msg.attachment.dropPending(msg.send)
+	if m.conv.Received(msg.messageID) {
+		m.dropPending(msg.send)
 		return nil
 	}
 	msg.send.messageID = msg.messageID
@@ -639,10 +601,6 @@ func (a *attachment) dropPending(send *pendingSend) {
 func (m *model) received(msg streamMsg) []tea.Cmd {
 	var lookups []tea.Cmd
 	for _, e := range msg.events {
-		if lookUp, ok := m.switchAsked(e); ok {
-			lookups = append(lookups, lookUp)
-			continue
-		}
 		m.conv.Apply(e)
 		m.retitle(e)
 		if id, ok := otherSession(e); ok && !m.asked[id] {

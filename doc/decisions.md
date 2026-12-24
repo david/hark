@@ -373,6 +373,8 @@ by accident.
   reconnect, so an agent soon knows that its user closed the window. Only the
   session a window shows may send to it: any other could take the window from
   under a user who is talking to someone else.
+- `hark tui` names no window, as it acts on no event sent to one: an agent would
+  be told that an event was delivered, and nothing would happen.
 - The base prompt is embedded in the binary, so it matches its version.
   hark has no skill for agents outside it: only its own sessions are taught
   the CLI.
@@ -381,18 +383,7 @@ by accident.
 
 - `hark tui` decodes events leniently, by unversioned type name, so a
   slightly newer server doesn't break it. It is always the user: it ignores
-  `HARK_SESSION_TOKEN`. The exception is `hark tui switch`, which a session's
-  agent runs: the server needs its token to tell that the window shows that
-  session. It is part of `hark tui`, not of `hark`, as the event is the TUI's
-  own.
-- `hark tui` switches to another session on a `client:tui-switch` event sent
-  to the window, and ignores a stored one: anyone can append one, and every
-  window that replays the history would switch. A draft holds the switch back,
-  as its text and images were written for the session on screen, and so does a
-  clipboard that is still being read. The sessions a window showed before stay
-  in its memory, because their messages that weren't sent are nowhere else.
-  It refuses a killed or archived session: only the agent of the session shown
-  can switch the window, so it would be stuck there.
+  `HARK_SESSION_TOKEN`.
 - It renders Markdown with goldmark and a renderer of its own, not Glamour
   (+1.2 MB instead of +19 MB, about 20× faster, and no fixed 256-colour
   styles), in the terminal's 16 colours only, so light and dark terminals

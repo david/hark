@@ -433,10 +433,9 @@ func queueing(t *testing.T, f *fakeAPI) (*model, func(id string, err error)) {
 	m.enter("two")
 	m.enter("three")
 	m.Update(result(create))
-	a := m.attachment
 	return m, func(id string, err error) {
 		t.Helper()
-		m.Update(sentMsg{attachment: a, send: a.queue[0], messageID: id, err: err})
+		m.Update(sentMsg{send: m.queue[0], messageID: id, err: err})
 	}
 }
 
@@ -503,33 +502,36 @@ func TestAQueuedMessageWithTheTextOfOneThatWasRecordedIsStillShownWhenItFails(t 
 	create := m.enter("yes")
 	m.enter("yes")
 	m.Update(result(create))
-	a := m.attachment
-	m.Update(sentMsg{attachment: a, send: a.queue[0], messageID: "m1"})
+	m.Update(sentMsg{send: m.queue[0], messageID: "m1"})
 	mine := received(1, "m1", "yes")
 	mine.Metadata = jsontext.Value(`{"actor":"user","client":"hark-tui"}`)
 	m.events(mine)
-	m.Update(sentMsg{attachment: a, send: a.queue[0], err: errors.New("boom")})
+	m.Update(sentMsg{send: m.queue[0], err: errors.New("boom")})
 	m.checkOrder(t, "the second failed", "you: yes\n", "you: yes (not sent: boom)")
 }
 
-func TestTheRestOfTheQueueGoesToItsOwnSessionAfterASwitch(t *testing.T) {
-	f := &addressedAPI{}
-	f.newID = "s1"
+type addressedAPI struct {
+	fakeAPI
+	sentTo []string
+}
+
+func (f *addressedAPI) Send(ctx context.Context, id, text string, images ...client.Image) (string, error) {
+	f.sentTo = append(f.sentTo, id)
+	return f.fakeAPI.Send(ctx, id, text, images...)
+}
+
+func TestTheWholeQueueGoesToTheCreatedSession(t *testing.T) {
+	f := &addressedAPI{fakeAPI: fakeAPI{newID: "s1"}}
 	m := newSessionModel(t, f)
 	create := m.enter("one")
 	m.enter("two")
 	m.enter("three")
 	_, cmd := m.Update(result(create))
-	a := m.attachment
-	m.attach(other())
-	for len(a.queue) > 0 {
+	for len(m.queue) > 0 {
 		_, cmd = m.Update(result(cmd))
 	}
-	if want := []string{"send s1", "send s1", "send s1"}; !slices.Equal(f.asked, want) {
-		t.Errorf("asked %q, want %q", f.asked, want)
-	}
-	if strings.Contains(m.snapshot, "you: ") || len(m.queue) != 0 {
-		t.Errorf("the queue shows in the other session:\n%s", m.snapshot)
+	if !slices.Equal(f.sentTo, []string{"s1", "s1", "s1"}) || !slices.Equal(f.sent, []string{"one", "two", "three"}) {
+		t.Errorf("sent %q to %q", f.sent, f.sentTo)
 	}
 }
 

@@ -1,4 +1,4 @@
-# Only a message typed in a window, such as hark tui, gives its turn a
+# Only a message from a client that names its window gives its turn a
 # HARK_WINDOW_ID. One sent with hark message send has none, even from a shell
 # that has the variable, and neither has the turn that a subagent's notice
 # starts.
@@ -17,7 +17,7 @@ env W=11111111-1111-4111-8111-111111111111
 ! exec hark events append --session $S --window $W --type client:note --payload '{}'
 stderr '^error: window '$W' isn''t showing session '$S': it was closed, shows another session, or is reconnecting; try again in a few seconds$'
 ! exec hark events append --session $S --window '' --type client:note --payload '{}'
-stderr '^error: --window is empty: HARK_WINDOW_ID is set only in a turn that a message typed in hark tui started$'
+stderr '^error: --window is empty: HARK_WINDOW_ID is set only in a turn whose message came from a client that named its window$'
 ! exec hark events append --session $S --window nope --type client:note --payload '{}'
 stderr '^error: invalid window ID "nope"$'
 ! exec hark events append --session 00000000-0000-7000-8000-000000000099 --window $W --type client:note --payload '{}'

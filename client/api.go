@@ -96,17 +96,6 @@ func (c *Client) Send(ctx context.Context, id, text string, images ...Image) (st
 	return sent.MessageID, err
 }
 
-// SendToWindow sends a client event about a session to one window that shows it, and doesn't store it.
-func (c *Client) SendToWindow(ctx context.Context, window, session, eventType string, payload any) error {
-	body := struct {
-		Type    string `json:"type"`
-		Payload any    `json:"payload"`
-		Window  string `json:"window"`
-	}{eventType, payload, window}
-	_, err := c.Call(ctx, http.MethodPost, "/sessions/"+url.PathEscape(session)+"/events", body)
-	return err
-}
-
 // NextImage is the number the session's next image takes, n in its [image n] tag: tags are numbered per session.
 func (c *Client) NextImage(ctx context.Context, id string) (int, error) {
 	var next struct {

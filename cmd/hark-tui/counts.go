@@ -224,5 +224,5 @@ func (m *model) counted(msg changesMsg) tea.Cmd {
 		m.tally.apply(c)
 	}
 	m.workers, m.sessions = m.tally.count(m.session.SessionID)
-	return tea.Batch(append(cmds, m.dueStopped())...)
+	return tea.Batch(cmds...)
 }
