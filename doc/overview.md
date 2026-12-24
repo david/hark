@@ -75,7 +75,7 @@ planned.
 | Event store, transient events, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*` |
-| Turns, the process manager, queued messages, session tokens, checkpoints, compactions | `loop` |
+| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, compactions | `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
 | Raw stream-json archive | `rawlog` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
@@ -282,6 +282,10 @@ live`).
   parses, decides and appends.
 - A **transient event** is one the server passes to whoever follows and never
   stores; every other event is stored in the log.
+- A **window** is one running client the user types in, such as a `hark tui`.
+  It makes a UUID at start and sends it with every request in the
+  `Hark-Window` header. The bash calls of a turn that a message from it
+  started get it as `HARK_WINDOW_ID`. It is never stored.
 - A **feature** is a change to what hark does that a user or an agent can
   see.
 - A **fork** is a hark session made from another one's history, with

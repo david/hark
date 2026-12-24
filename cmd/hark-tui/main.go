@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"time"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/charmbracelet/x/term"
 
@@ -201,7 +202,7 @@ func open(ctx context.Context, env environment, opts options) (*model, error) {
 	if label == "" {
 		label = "hark-tui"
 	}
-	c, err := client.New(server, label, "", env.getenv("HARK_SERVER_TOKEN"))
+	c, err := client.New(server, label, "", env.getenv("HARK_SERVER_TOKEN"), client.WithWindow(uuid.New().String()))
 	if err != nil {
 		return nil, err
 	}

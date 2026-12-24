@@ -56,6 +56,7 @@ type Manager struct {
 	exiting map[string]chan struct{}
 	tokens  tokens
 	groups  map[events.SessionID][]int
+	windows map[events.MessageID]sentFrom
 	// compactions holds what stops each running compaction.
 	compactions map[events.SessionID]context.CancelFunc
 }
@@ -67,6 +68,7 @@ type worker struct {
 	tools       context.Context
 	cancelTools context.CancelFunc
 	turn        events.TurnID
+	window      core.WindowID
 	calls       chan callRequest
 	idle        chan struct{}
 	stoppedBy   *caller
@@ -184,6 +186,7 @@ func Start(ctx context.Context, cfg Config) *Manager {
 		exiting:     map[string]chan struct{}{},
 		tokens:      tokens{bySum: map[[32]byte]events.SessionID{}},
 		groups:      map[events.SessionID][]int{},
+		windows:     map[events.MessageID]sentFrom{},
 		compactions: map[events.SessionID]context.CancelFunc{},
 	}
 	m.wg.Go(m.supervise)
@@ -485,6 +488,7 @@ func (m *Manager) newWorker(id events.SessionID) (*worker, error) {
 func (m *Manager) killed(id events.SessionID, by caller) {
 	m.mu.Lock()
 	m.tokens.revoke(id)
+	m.forgetWindows(id)
 	groups := m.groups[id]
 	delete(m.groups, id)
 	if len(groups) > 0 {

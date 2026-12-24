@@ -58,7 +58,7 @@ func (t tools) Bash(ctx context.Context, call runtimes.BashCall) (runtimes.BashR
 	run, stop := context.WithCancel(w.tools)
 	defer stop()
 	defer context.AfterFunc(ctx, stop)()
-	response := t.chain(started.id).Run(run, executor.Request{Command: call.Command, Description: call.Description, Env: call.Env, Stdin: call.Stdin, Session: t.session.String()})
+	response := t.chain(started.id, w.window).Run(run, executor.Request{Command: call.Command, Description: call.Description, Env: call.Env, Stdin: call.Stdin, Session: t.session.String()})
 	completed, err := complete_tool_call.Parse(t.session, w.turn, started.id, response.ExitCode, response.Stdout, response.Stderr)
 	if err != nil {
 		return runtimes.BashResult{}, err
@@ -85,19 +85,23 @@ func (m *Manager) requestCall(w *worker, call runtimes.BashCall) (events.ToolCal
 	return id, request_tool_call.Handle(record, m.cfg.Store, core.SystemActor(), core.NoClient(), requested)
 }
 
-func (t tools) chain(call events.ToolCallID) executor.Chain {
+func (t tools) chain(call events.ToolCallID, window core.WindowID) executor.Chain {
 	cfg := t.m.cfg
+	env := append(t.env(), "HARK_TOOL_CALL_ID="+call.String())
+	if !window.IsNone() {
+		env = append(env, "HARK_WINDOW_ID="+window.String())
+	}
 	spill := filepath.Join(cfg.DataDir, "sessions", t.session.String(), "spill")
 	return executor.Chain{
 		Argv:      executor.ChainArgv(cfg.Middleware, executor.ExecArgv(cfg.HarkPath, cfg.MaxOutput, spill)),
 		Dir:       t.cwd,
-		Env:       append(t.env(), "HARK_TOOL_CALL_ID="+call.String()),
+		Env:       env,
 		MaxOutput: cfg.MaxOutput,
 		Started:   func(pgid int) { t.m.addGroup(t.session, pgid) },
 	}
 }
 
-var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN"}
+var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN"}
 
 func (t tools) env() []string {
 	base := t.m.cfg.Env

@@ -40,6 +40,7 @@ func (m *Manager) runTurn(w *worker) {
 		m.cannotStart(w, err)
 		return
 	}
+	w.window = m.takeWindow(started.Messages)
 	m.mu.Lock()
 	w.turnStarted = true
 	m.mu.Unlock()

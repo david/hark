@@ -82,6 +82,7 @@ type caller struct {
 	actor   core.Actor
 	client  core.ClientLabel
 	spawner events.Spawner
+	window  core.WindowID
 }
 
 func (a *api) handle(h func(http.ResponseWriter, *http.Request, caller) error) http.HandlerFunc {
@@ -103,17 +104,21 @@ func (a *api) resolveCaller(r *http.Request) (caller, error) {
 		if !ok {
 			return caller{}, httpError{http.StatusUnauthorized, errors.New("invalid HARK_SESSION_TOKEN")}
 		}
-		return caller{session.Actor(), core.NoClient(), events.SpawnedBy(session)}, nil
+		return caller{actor: session.Actor(), client: core.NoClient(), spawner: events.SpawnedBy(session)}, nil
 	}
-	raw := r.Header.Get("Hark-Client")
-	if raw == "" {
-		return caller{core.UserActor(), core.NoClient(), events.NoSpawner()}, nil
+	c := caller{actor: core.UserActor(), client: core.NoClient(), spawner: events.NoSpawner()}
+	var err error
+	if raw := r.Header.Get("Hark-Client"); raw != "" {
+		if c.client, err = core.ParseClientLabel(raw); err != nil {
+			return caller{}, badRequest(err)
+		}
 	}
-	client, err := core.ParseClientLabel(raw)
-	if err != nil {
-		return caller{}, badRequest(err)
+	if raw := r.Header.Get("Hark-Window"); raw != "" {
+		if c.window, err = core.ParseWindowID(raw); err != nil {
+			return caller{}, badRequest(err)
+		}
 	}
-	return caller{core.UserActor(), client, events.NoSpawner()}, nil
+	return c, nil
 }
 
 func pathSession(r *http.Request) (events.SessionID, error) {
@@ -412,15 +417,20 @@ func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, c caller) erro
 	for _, image := range body.Images {
 		uploads = append(uploads, send_message.Upload{Number: image.Number, Data: image.Data})
 	}
-	messageID := a.cfg.NewID().String()
-	command, err := send_message.Parse(id, messageID, body.Text, uploads)
+	messageID, err := events.NewMessageID(a.cfg.NewID())
+	if err != nil {
+		return err
+	}
+	command, err := send_message.Parse(id, messageID.String(), body.Text, uploads)
 	if err != nil {
 		return badRequest(err)
 	}
-	if err := send_message.Handle(r.Context(), a.store, c.actor, c.client, command); err != nil {
+	if err := a.manager.SendFrom(c.window, id, messageID, func() error {
+		return send_message.Handle(r.Context(), a.store, c.actor, c.client, command)
+	}); err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusCreated, map[string]string{"messageId": messageID})
+	writeJSON(w, http.StatusCreated, map[string]string{"messageId": messageID.String()})
 	return nil
 }
 

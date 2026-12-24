@@ -22,6 +22,7 @@ type Client struct {
 	label        string
 	sessionToken string
 	serverToken  string
+	window       string
 	http         *http.Client
 	dial         Dial
 	idle         time.Duration
@@ -39,6 +40,12 @@ func WithDial(dial Dial) Option {
 // Keepalives count as activity, so only a dead or silent link hits the idle timeout.
 func WithIdleTimeout(d time.Duration) Option {
 	return func(c *Client) { c.idle = d }
+}
+
+// WithWindow names the window that every request comes from, streams included, by a UUID. The turn that a message from it
+// starts can then act on that window.
+func WithWindow(id string) Option {
+	return func(c *Client) { c.window = id }
 }
 
 func New(server, label, sessionToken, serverToken string, options ...Option) (*Client, error) {
@@ -131,6 +138,9 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	}
 	if c.sessionToken != "" {
 		req.Header.Set("Hark-Session-Token", c.sessionToken)
+	}
+	if c.window != "" {
+		req.Header.Set("Hark-Window", c.window)
 	}
 	if c.tcp && c.serverToken != "" {
 		req.Header.Set("Authorization", "Bearer "+c.serverToken)

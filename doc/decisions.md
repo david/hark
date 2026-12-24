@@ -335,6 +335,15 @@ by accident.
 - Each bash call gets `HARK_TOOL_CALL_ID`, so a hark command it runs can
   record an event naming that call (`skill-added`), and a client can draw the
   event in place of the call without parsing the command.
+- `HARK_WINDOW_ID` is the window of the last of a turn's messages that has one,
+  so an agent asked for something in one window acts on that one, even if the
+  user then types in another. The server keeps it in memory only: it means
+  nothing once the window closes, and recording it would mean rewriting every
+  stored event. The cost: a message that waited through a server restart
+  starts its turn without it. A session's own messages never carry one, so a
+  turn that a subagent's message or notice starts has none. The window sends
+  it as a header, not in the message's body, because an older server refuses
+  members it doesn't know.
 - The base prompt is embedded in the binary, so it matches its version.
   hark has no skill for agents outside it: only its own sessions are taught
   the CLI.
