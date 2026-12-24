@@ -144,6 +144,22 @@ func TestACompactionShowsWhenItStartsAndWhenItEnds(t *testing.T) {
 	}
 }
 
+func TestAContextReplacedDuringATurnShowsAfterItAndOtherwiseAtOnce(t *testing.T) {
+	e := (&events{}).
+		add("turn-started.v1", `{"messageIds":[]}`).
+		add("context-replaced.v1", `{"upTo":1,"text":"SUMMARY"}`).
+		add("assistant-text-appended.v1", `{"messageId":"a1","text":"done"}`).
+		add("turn-ended.v1", `{"reason":"completed","errors":[]}`)
+	want := []string{"done", "completed", "context replaced"}
+	if got := items(project(e)); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	e.add("context-replaced.v1", `{"upTo":4,"text":"SUMMARY"}`)
+	if got := items(project(e)); !slices.Equal(got, append(want, "context replaced")) {
+		t.Errorf("between turns: got %q", got)
+	}
+}
+
 func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing.T) {
 	for name, end := range map[string]struct{ event, data, line string }{
 		"done":   {"session-compacted.v1", `{"turnId":"none"}`, "context compacted"},

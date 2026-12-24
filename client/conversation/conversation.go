@@ -123,7 +123,7 @@ type Conversation struct {
 	cwd, home string
 	skills    map[string]string
 
-	// beside holds the lines of compactions that ended beside the running turn: they wait for the turn's end, since the
+	// beside holds the lines of compactions that ended, and contexts replaced, beside the running turn: they wait for the turn's end, since the
 	// turn keeps its context and a line among its replies would cut one in two.
 	beside []string
 
@@ -143,7 +143,7 @@ func New() *Conversation {
 }
 
 // ContextLeft is the percentage of the context window the last turn left free, 100 until a turn and a window are
-// known. A compaction shows only when the next turn ends.
+// known. A compaction or a replaced context shows only when the next turn ends.
 func (c *Conversation) ContextLeft() int {
 	if c.contextUsed <= 0 || c.contextWindow <= 0 {
 		return 100
@@ -321,6 +321,12 @@ func (c *Conversation) Apply(e client.Event) {
 			return
 		}
 		c.add(&Item{Kind: Notice, Text: "context compacted"})
+	case "context-replaced":
+		if c.status == Running {
+			c.beside = append(c.beside, "context replaced")
+			return
+		}
+		c.add(&Item{Kind: Notice, Text: "context replaced"})
 	case "compaction-failed":
 		c.compacting = nil
 		var d struct {

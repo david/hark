@@ -1,6 +1,7 @@
 package main
 
 import (
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,6 +73,45 @@ func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 			if strings.Contains(shown, hidden) {
 				t.Fatalf("%q was shown:\n%s", hidden, shown)
 			}
+		}
+	}
+}
+
+func TestTheWindowShowsAReplacedContextAndNoneOfTheTextsTheModelGets(t *testing.T) {
+	s := startServer(t, false)
+	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
+	reply, err := os.ReadFile("../hark/testdata/claude/reply.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dir, "script.jsonl"), append(reply, reply...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := s.client()
+	id, err := c.NewSession(t.Context(), client.NewSession{Cwd: s.dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := attach(t, s.env(), id)
+	a.waitFor(t, "sessions 1")
+	a.typeLine("first question")
+	s.await(id, "turn-ended", 1)
+	if _, err := c.Call(t.Context(), http.MethodPost, "/sessions/"+id+"/context", map[string]any{"upTo": 1, "text": "SUMMARY"}); err != nil {
+		t.Fatal(err)
+	}
+	a.waitFor(t, "· context replaced")
+	a.typeLine("second question")
+	s.await(id, "turn-ended", 2)
+	a.wait(t, "second reply", func(text string) bool {
+		_, after, found := strings.Cut(text, "you: second question")
+		return found && strings.Contains(after, "● PELICAN")
+	})
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, shown := range a.shown {
+		if strings.Contains(shown, "SUMMARY") || strings.Contains(shown, "conversation-") {
+			t.Fatalf("what the model gets was shown:\n%s", shown)
 		}
 	}
 }
