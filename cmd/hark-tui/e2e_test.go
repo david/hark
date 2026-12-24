@@ -491,6 +491,9 @@ func TestAttachReconnectsAfterARestartWithoutLosingOrRepeatingEvents(t *testing.
 	a.waitFor(t, "✗ Wait for the gate file\n", "✗ failed · ", "s\n  the server stopped during the turn", "status: sessions 1   scripted · context 100%")
 	a.typeLine("three")
 	text := a.waitFor(t, "you: three\n", "user: three\n· ")
+	if strings.Contains(text, "never") {
+		t.Errorf("the turn went on after the server stopped:\n%s", text)
+	}
 	for _, once := range []string{"you: one", "first reply", "you: two", "Wait for the gate file", "failed"} {
 		if n := strings.Count(text, once); n != 1 {
 			t.Errorf("%q is shown %d times:\n%s", once, n, text)

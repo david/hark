@@ -87,6 +87,9 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, ev
 		send(s.totals(result))
 	}
 	for _, st := range steps {
+		if ctx.Err() != nil {
+			return
+		}
 		if s.wasInterrupted() {
 			result.StopReason = "interrupted"
 			break

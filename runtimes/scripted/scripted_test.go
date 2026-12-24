@@ -76,7 +76,12 @@ func open(t *testing.T, script string) runtimes.Session {
 
 func collect(t *testing.T, session runtimes.Session, turn int) []runtimes.Event {
 	t.Helper()
-	stream, err := session.Turn(t.Context(), runtimes.TurnInput{TurnNumber: turn})
+	return collectWith(t.Context(), t, session, turn)
+}
+
+func collectWith(ctx context.Context, t *testing.T, session runtimes.Session, turn int) []runtimes.Event {
+	t.Helper()
+	stream, err := session.Turn(ctx, runtimes.TurnInput{TurnNumber: turn})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,4 +95,40 @@ func collect(t *testing.T, session runtimes.Session, turn int) []runtimes.Event 
 func quote(s string) string {
 	data, _ := json.Marshal(s)
 	return string(data)
+}
+
+// stoppingTools stops the turn during its bash call, as a server that stops does.
+type stoppingTools struct {
+	stop  context.CancelFunc
+	calls int
+}
+
+func (s *stoppingTools) Bash(context.Context, runtimes.BashCall) (runtimes.BashResult, error) {
+	s.calls++
+	s.stop()
+	return runtimes.BashResult{ExitCode: 130}, nil
+}
+
+func TestATurnStoppedDuringABashCallDoesNothingMore(t *testing.T) {
+	const bash = `bash {"command":"true","description":"Do nothing"}` + "\n"
+	for name, script := range map[string]string{
+		"a reply is next":       bash + "reply never\n",
+		"another call is next":  bash + bash,
+		"the call was the last": bash,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Often, because an event that select may send gets through only now and then.
+			for range 50 {
+				ctx, stop := context.WithCancel(t.Context())
+				tools := &stoppingTools{stop: stop}
+				session, err := Runtime{}.Open(ctx, runtimes.SessionSpec{Model: "scripted", Options: []byte(`{"script":` + quote(script) + `}`)}, tools)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := collectWith(ctx, t, session, 1); len(got) > 0 || tools.calls != 1 {
+					t.Fatalf("got %+v and %d bash calls, want no event and 1 call", got, tools.calls)
+				}
+			}
+		})
+	}
 }
