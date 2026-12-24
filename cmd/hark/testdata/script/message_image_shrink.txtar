@@ -1,7 +1,8 @@
 # hark message send --image first makes an image what Claude sees: a long
 # side over 1568 pixels is scaled down to it, keeping its shape and format,
 # and an image still over 3.75 MB, 5 MB in base64, becomes a JPEG. What's
-# stored, and what the agent gets, is that image.
+# stored, and what the agent gets, is that image, and the event has its
+# dimensions.
 png 3136 1000 wide.png
 png 1300 1300 noise noisy.png
 server start
@@ -9,7 +10,7 @@ exec hark session new --runtime scripted --script turns.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000001 --image wide.png 'how wide is [image]?'
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
-stdout '"images":\[\{"number":1,"id":"[0-9a-f]{64}","mediaType":"image/png","size":\d+\}\]'
+stdout '"images":\[\{"number":1,"id":"[0-9a-f]{64}","mediaType":"image/png","size":\d+,"dimensions":\{"width":1568,"height":500\}\}\]'
 # A PNG's width and height are bytes 17 to 24.
 sqlq 'select hex(substr(data, 17, 8)) from images'
 stdout '^00000620000001F4$'

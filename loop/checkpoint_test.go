@@ -75,10 +75,11 @@ func TestTheCheckpointIsTheHistoryBeforeTheTurnWithCutOffRepliesMarked(t *testin
 
 func withImage(m events.MessageReceived, number int) events.MessageReceived {
 	m.Images = storetest.Must(events.NewImageList([]events.Image{{
-		Number:    storetest.Must(events.NewImageNumber(number)),
-		ID:        events.ImageIDOf([]byte("png")),
-		MediaType: storetest.Must(events.ParseImageMediaType("image/png")),
-		Size:      storetest.Must(events.NewImageSize(3)),
+		Number:     storetest.Must(events.NewImageNumber(number)),
+		ID:         events.ImageIDOf([]byte("png")),
+		MediaType:  storetest.Must(events.ParseImageMediaType("image/png")),
+		Size:       storetest.Must(events.NewImageSize(3)),
+		Dimensions: events.UnknownImageDimensions(),
 	}}))
 	return m
 }

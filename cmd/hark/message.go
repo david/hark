@@ -30,7 +30,7 @@ var messageReadCommand = command{
 	inSystemPrompt: true,
 	args:           "--session ID [--last]",
 	summary:        `→ [{"role","text",...}], oldest first. Read what a session said; --last for only its latest reply, or its error.`,
-	about:          `Print a session's messages as a JSON array, oldest first: the ones it received and its replies, each {"messageId","role":"user"|"assistant","from" (received only),"text","images" (received ones with images only: each {"number","id","mediaType","size"}, never the bytes),"stopReason" (replies only; "none" for a reply cut off before it finished),"recordedAt"}, and its failed turns, each {"role":"error","text" (the turn's errors, one per line),"recordedAt"}. A reply's text is everything it streamed, so a cut-off reply shows what arrived. With --last, print only its latest reply, or the error if its latest turn failed.`,
+	about:          `Print a session's messages as a JSON array, oldest first: the ones it received and its replies, each {"messageId","role":"user"|"assistant","from" (received only),"text","images" (received ones with images only: each {"number","id","mediaType","size","dimensions"}, "dimensions" being {"width","height"} in pixels, or "unknown" for a WebP or an image whose header can't be read; never the bytes),"stopReason" (replies only; "none" for a reply cut off before it finished),"recordedAt"}, and its failed turns, each {"role":"error","text" (the turn's errors, one per line),"recordedAt"}. A reply's text is everything it streamed, so a cut-off reply shows what arrived. With --last, print only its latest reply, or the error if its latest turn failed.`,
 	run:            messageRead,
 }
 

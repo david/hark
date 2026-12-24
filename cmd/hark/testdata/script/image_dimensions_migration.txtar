@@ -1,0 +1,54 @@
+# A database from before images had dimensions migrates in place: each image
+# of a stored message gains its width and height, read from its stored bytes,
+# or "unknown" when they can't be read or are gone, and nothing else changes.
+# The old database is made by taking the dimensions out of a current one and
+# forgetting its migration.
+png 300 7 strip.png
+png 40 30 photo.png
+png 50 60 gone.png
+exec sh -c 'printf ''\211PNG\r\n\032\nabc'' > broken.png; printf ''RIFF\000\000\000\000WEBPVP8 '' > shot.webp'
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image strip.png --image broken.png --image photo.png 'three "é\u00e9" <[image]> [image] [image]'
+await 00000000-0000-7000-8000-000000000001 turn-ended
+exec hark message send --session 00000000-0000-7000-8000-000000000001 --image gone.png --image shot.webp --image strip.png '[image] [image] [image]'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'no pictures'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+server stop
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cp stdout new.events
+sql 'update events set data = cast(json_remove(cast(data as text), ''$.images[0].dimensions'', ''$.images[1].dimensions'', ''$.images[2].dimensions'') as blob) where type = ''message-received.v1''; delete from images where id = (select json_extract(cast(data as text), ''$.images[0].id'') from events where cast(data as text) like ''%"number":4,%''); delete from goose_db_version where version_id >= 15'
+sqlq 'select data from events'
+! stdout '"dimensions"'
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cp stdout old.events
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+
+server start
+exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
+stdout '"number":1,[^}]*"dimensions":\{"width":300,"height":7\}\},\{"number":2,[^}]*"dimensions":"unknown"\},\{"number":3,[^}]*"dimensions":\{"width":40,"height":30\}\}\]\}'
+stdout '"number":4,[^}]*"dimensions":"unknown"\},\{"number":5,[^}]*"dimensions":"unknown"\},\{"number":6,[^}]*"dimensions":\{"width":300,"height":7\}\}\]\}'
+stdout '"text":"no pictures","images":\[\]'
+server stop
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+sqlq 'select count(*) from events where typeof(data) <> ''blob'''
+stdout '^0$'
+
+# But for the image whose bytes are gone, the events are what the server
+# wrote; without the dimensions, they are what they were before.
+sql 'update events set data = cast(json_set(cast(data as text), ''$.images[0].dimensions'', json(''{"width":50,"height":60}'')) as blob) where cast(data as text) like ''%"number":4,%'''
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cmp stdout new.events
+sql 'update events set data = cast(json_remove(cast(data as text), ''$.images[0].dimensions'', ''$.images[1].dimensions'', ''$.images[2].dimensions'') as blob) where type = ''message-received.v1'''
+sqlq 'select position, type, data, metadata, recorded_at from events order by position'
+cmp stdout old.events
+
+-- turns.txt --
+reply one
+---
+reply two
+---
+reply three

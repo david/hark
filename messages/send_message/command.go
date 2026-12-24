@@ -77,7 +77,7 @@ func parseUpload(upload Upload) (events.Image, error) {
 	if err != nil {
 		return events.Image{}, fmt.Errorf("image %d is %w", upload.Number, err)
 	}
-	return events.Image{Number: number, ID: events.ImageIDOf(upload.Data), MediaType: mediaType, Size: size}, nil
+	return events.Image{Number: number, ID: events.ImageIDOf(upload.Data), MediaType: mediaType, Size: size, Dimensions: events.ReadImageDimensions(upload.Data)}, nil
 }
 
 // Handle records the message. A message with images reads every message of its session, to refuse a number already

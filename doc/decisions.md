@@ -79,12 +79,15 @@ by accident.
   table, `images`, keyed by the sha256 of their bytes, and are written in the
   same transaction as the `message-received` event that refers to them. The
   event holds only each image's number (n in its `[image n]` tag), ID, media
-  type and size. Why: histories are loaded by folding events, and `hark
-  events`, `message read` and every client's stream carry them, so megabytes
-  of base64 in an event would slow all of them; one transaction means an
+  type, size and dimensions. Why: histories are loaded by folding events, and
+  `hark events`, `message read` and every client's stream carry them, so
+  megabytes of base64 in an event would slow all of them; one transaction means an
   event never refers to an image that wasn't stored. The table is not a
   projection: it can't be rebuilt from the events, so it is kept like them.
-  Clients fetch an image by ID, `GET /images/{id}`.
+  Clients fetch an image by ID, `GET /images/{id}`. The dimensions are in the
+  event so that a client can lay out a conversation before it has the images:
+  the text would jump as they load otherwise. They are read from the image's
+  header, and one that can't be read never refuses the image.
 - Image tags are numbered per session, never per message, and the server
   refuses a number the session already used, so `[image n]` names one
   picture for the whole conversation; gaps from images deleted in a draft

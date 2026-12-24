@@ -141,10 +141,11 @@ func (s *ImageSize) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 // Image is a reference to an image a message carries; its bytes are stored apart from the events, by ID.
 type Image struct {
-	Number    ImageNumber    `json:"number"`
-	ID        ImageID        `json:"id"`
-	MediaType ImageMediaType `json:"mediaType"`
-	Size      ImageSize      `json:"size"`
+	Number     ImageNumber     `json:"number"`
+	ID         ImageID         `json:"id"`
+	MediaType  ImageMediaType  `json:"mediaType"`
+	Size       ImageSize       `json:"size"`
+	Dimensions ImageDimensions `json:"dimensions"`
 }
 
 // ImageList may be empty; the set flag keeps its Go zero value invalid.
@@ -160,7 +161,7 @@ func NoImages() ImageList {
 func NewImageList(images []Image) (ImageList, error) {
 	var numbers []int
 	for _, image := range images {
-		if image.Number == (ImageNumber{}) || image.ID == (ImageID{}) || image.MediaType == (ImageMediaType{}) || image.Size == (ImageSize{}) {
+		if image.Number == (ImageNumber{}) || image.ID == (ImageID{}) || image.MediaType == (ImageMediaType{}) || image.Size == (ImageSize{}) || image.Dimensions == (ImageDimensions{}) {
 			return ImageList{}, errors.New("an image reference is incomplete")
 		}
 		if slices.Contains(numbers, image.Number.Int()) {

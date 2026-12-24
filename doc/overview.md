@@ -187,8 +187,9 @@ storage. The details of defining events are in the `event-modeling` skill.
   may not report use it too, as a value rather than a reference, such as
   `turn-ended`'s `runtimeCostUsd`. So does what was never recorded:
   `context-loaded`'s `unknown` lists, hashes and skill descriptions, for
-  past sessions, and `turn-ended`'s `prompt` for past turns; and
-  `context-loaded`'s `"skills":"none"` marks a load that isn't a skill
+  past sessions, and `turn-ended`'s `prompt` for past turns. An image's
+  `dimensions` are `unknown` when its bytes don't tell them.
+  A `context-loaded`'s `"skills":"none"` marks a load that isn't a skill
   catalog. `session-compacted` has either a `turnId`, when the runtime
   compacted itself in a turn, or a `fork`, when hark had a fork compacted. The Go zero value stays invalid, so "every field required, zero
   rejected" still holds.

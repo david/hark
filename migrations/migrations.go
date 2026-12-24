@@ -31,7 +31,7 @@ func Open(ctx context.Context, log *slog.Logger, path string, now func() time.Ti
 	if err != nil {
 		return nil, err
 	}
-	if err := up(ctx, log, db, path, files, now, pastContext(now), skillDescriptions(), pastTitles(now)); err != nil {
+	if err := up(ctx, log, db, path, files, now, pastContext(now), skillDescriptions(), pastTitles(now), imageDimensions()); err != nil {
 		db.Close()
 		return nil, err
 	}

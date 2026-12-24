@@ -78,7 +78,7 @@ func TestLostImagesComeNewestFirstWhileThereIsRoomAndTheOthersAreNamed(t *testin
 		var refs []events.Image
 		for i, size := range sizes {
 			data := bytes.Repeat([]byte{byte(number*10 + i)}, size)
-			refs = append(refs, events.Image{Number: storetest.Must(events.NewImageNumber(number*10 + i)), ID: events.ImageIDOf(data), MediaType: storetest.Must(events.ParseImageMediaType("image/png")), Size: storetest.Must(events.NewImageSize(int64(size)))})
+			refs = append(refs, events.Image{Number: storetest.Must(events.NewImageNumber(number*10 + i)), ID: events.ImageIDOf(data), MediaType: storetest.Must(events.ParseImageMediaType("image/png")), Size: storetest.Must(events.NewImageSize(int64(size))), Dimensions: events.UnknownImageDimensions()})
 			if number != 4 {
 				_, err := store.Append(t.Context(), nil, core.Condition{}, core.Image{ID: events.ImageIDOf(data).String(), MediaType: "image/png", Data: data})
 				if err != nil {
