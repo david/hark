@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"image/color"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -405,6 +407,30 @@ func TestAttachShowsAPastRunOfCallsAsOneLine(t *testing.T) {
 	a := attach(t, s.env(), id)
 	if text := a.waitFor(t, "you: go\n≡ Ran 3 commands\n● done\n· 11s · 2.5 tok/s · ↑ 110 · ↓ 20\n", "status: sessions 1   scripted · context 100%"); strings.Contains(text, "Do ") {
 		t.Errorf("a folded call still shows:\n%s", text)
+	}
+}
+
+func TestARenameWhileAttachedRetitlesTheWindow(t *testing.T) {
+	t.Parallel()
+	s := startServer(t, false)
+	cwd := filepath.Join(s.dir, "acme", "main")
+	if err := os.MkdirAll(cwd, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("reply hi\n"), "--cwd", cwd)
+	var output bytes.Buffer
+	waitForTitle := func(title string) {
+		t.Helper()
+		teatest.WaitFor(t, io.TeeReader(a.tm.Output(), &output), func([]byte) bool {
+			return bytes.Contains(output.Bytes(), []byte(ansi.SetWindowTitle(title)))
+		}, teatest.WithDuration(waitTimeout))
+	}
+	waitForTitle("[acme] New session")
+	for _, title := range []string{"Fix login", "Fix logout"} {
+		if _, err := s.client().Call(t.Context(), "POST", "/sessions/"+a.id()+"/title", map[string]string{"title": title}); err != nil {
+			t.Fatal(err)
+		}
+		waitForTitle("[acme] " + title)
 	}
 }
 

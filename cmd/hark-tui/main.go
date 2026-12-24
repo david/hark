@@ -24,6 +24,11 @@ A terminal UI for one hark session. Without ID it creates a session, with the
 flags of hark session new; with ID it attaches to that session and replays its
 history first.
 
+The terminal window's title is [project] session title, and follows a rename.
+The project is the folder before the first main, master, repo or worktrees in
+the session's cwd, else the cwd's last folder. An untitled session shows as
+"New session".
+
 Keys:
   Enter                         send the message, and go back to the end
   Shift-Enter, Alt-Enter, Ctrl-J

@@ -447,6 +447,7 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 	var lookups []tea.Cmd
 	for _, e := range msg.events {
 		m.conv.Apply(e)
+		m.retitle(e)
 		if id, ok := otherSession(e); ok && !m.asked[id] {
 			m.asked[id] = true
 			lookups = append(lookups, m.lookUp(id))
@@ -809,6 +810,7 @@ func (m *model) View() tea.View {
 		v.Images = m.images()
 	}
 	v.AltScreen = true
+	v.WindowTitle = windowTitle(m.session)
 	v.MouseMode = tea.MouseModeCellMotion
 	return v
 }

@@ -1,0 +1,53 @@
+package main
+
+import (
+	"encoding/json/jsontext"
+	"testing"
+
+	"hark/client"
+)
+
+func TestTheWindowTitleNamesTheProjectFromTheCwd(t *testing.T) {
+	for cwd, want := range map[string]string{
+		"/home/you/Projects/acme/main":               "acme",
+		"/home/you/Projects/acme/master":             "acme",
+		"/home/you/Projects/acme/repo":               "acme",
+		"/home/you/Projects/acme/worktrees/fix-logs": "acme",
+		"/home/you/Projects/acme/worktrees/main":     "acme",
+		"/home/you/Projects/acme/main/cmd/x":         "acme",
+		"/home/you/Projects/acme/main/":              "acme",
+		"/home/you/notes":                            "notes",
+		"/home/you/domain":                           "domain",
+		"/main":                                      "main",
+		"/worktrees/x":                               "x",
+		"/":                                          "/",
+	} {
+		if got := windowTitle(client.Session{Cwd: cwd, Title: "Fix login"}); got != "["+want+"] Fix login" {
+			t.Errorf("%s: got %q, want project %q", cwd, got, want)
+		}
+	}
+}
+
+func TestTheWindowTitleHoldsNoControlCharacters(t *testing.T) {
+	got := windowTitle(client.Session{Cwd: "/w/a\x07b/main", Title: "one\ntwo\x1b]0;x\x07\u009c"})
+	if want := "[a b] one two ]0;x  "; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestTheWindowTitleFollowsTheSessionsTitle(t *testing.T) {
+	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1", Cwd: "/home/you/Projects/acme/main"})
+	m.observe = func(string) {}
+	for i, step := range []struct{ title, want string }{
+		{"", "[acme] New session"},
+		{"Fix login", "[acme] Fix login"},
+		{"Fix logout", "[acme] Fix logout"},
+	} {
+		if step.title != "" {
+			m.events(client.Event{Position: int64(i), Type: "session-titled.v1", Data: jsontext.Value(`{"sessionId":"s1","title":"` + step.title + `"}`)})
+		}
+		if got := m.View().WindowTitle; got != step.want {
+			t.Errorf("got %q, want %q", got, step.want)
+		}
+	}
+}
