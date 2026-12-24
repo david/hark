@@ -360,7 +360,10 @@ by accident.
 
 - `hark tui` decodes events leniently, by unversioned type name, so a
   slightly newer server doesn't break it. It is always the user: it ignores
-  `HARK_SESSION_TOKEN`.
+  `HARK_SESSION_TOKEN`. The exception is `hark tui switch`, which a session's
+  agent runs: the server needs its token to tell that the window shows that
+  session. It is part of `hark tui`, not of `hark`, as the event is the TUI's
+  own.
 - `hark tui` switches to another session on a `client:tui-switch` event sent
   to the window, and ignores a stored one: anyone can append one, and every
   window that replays the history would switch. A draft holds the switch back,

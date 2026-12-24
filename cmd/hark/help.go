@@ -71,7 +71,7 @@ Env: HARK_SERVER         socket (default $XDG_RUNTIME_DIR/hark.sock) or http://h
      HARK_SERVER_TOKEN   bearer token, sent only to an http:// HARK_SERVER
      HARK_CLIENT         label for callers outside sessions, recorded with their events
      HARK_SESSION_ID, HARK_SESSION_TOKEN   set in a session; never print the token
-     HARK_WINDOW_ID      set in a turn the user started from hark tui: the window they typed in
+     HARK_WINDOW_ID      set in a turn the user started from hark tui: the window they typed in (hark tui --help)
 `)
 	return b.String()
 }

@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -223,4 +225,60 @@ func (m *model) pasteText(key tea.KeyPressMsg) tea.Cmd {
 	}
 	m.pasting++
 	return func() tea.Msg { return clipboardTextMsg{read()} }
+}
+
+// runSwitch is hark tui switch, for a session's agent.
+func runSwitch(args []string, env environment) int {
+	if slices.ContainsFunc(args, func(arg string) bool { return arg == "-h" || arg == "-help" || arg == "--help" }) {
+		io.WriteString(env.stdout, usage)
+		return 0
+	}
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		fmt.Fprintf(env.stderr, "error: hark tui switch wants one session ID\n\n%s", usage)
+		return 2
+	}
+	shown, err := switchWindow(env, args[0])
+	if err != nil {
+		fmt.Fprintf(env.stderr, "error: %v\n", err)
+		return 1
+	}
+	out, _ := json.Marshal(struct {
+		SessionID string `json:"sessionId"`
+		Delivered bool   `json:"delivered"`
+	}{shown, true})
+	fmt.Fprintf(env.stdout, "%s\n", out)
+	return 0
+}
+
+// switchWindow has the caller's window show session id. Unlike the rest of hark tui it calls as the session, since only
+// the session a window shows may switch it.
+func switchWindow(env environment, id string) (string, error) {
+	window, from := env.getenv("HARK_WINDOW_ID"), env.getenv("HARK_SESSION_ID")
+	switch {
+	case from == "":
+		return "", errors.New("only a session's agent can switch a window: HARK_SESSION_ID isn't set")
+	case window == "":
+		return "", errors.New("no window to switch: HARK_WINDOW_ID is set only in a turn that a message typed in hark tui started")
+	}
+	server, err := client.ServerAddress(env.getenv)
+	if err != nil {
+		return "", err
+	}
+	c, err := client.New(server, "", env.getenv("HARK_SESSION_TOKEN"), env.getenv("HARK_SERVER_TOKEN"))
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), env.timeout)
+	defer cancel()
+	target, err := c.Session(ctx, id)
+	if err != nil {
+		return "", requestError(ctx, err)
+	}
+	if err := cantShow(target); err != nil {
+		return "", err
+	}
+	if err := c.SendToWindow(ctx, window, from, switchEvent, switchPayload{target.SessionID}); err != nil {
+		return "", requestError(ctx, err)
+	}
+	return target.SessionID, nil
 }

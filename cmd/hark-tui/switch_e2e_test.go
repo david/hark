@@ -18,8 +18,7 @@ func (s *testServer) windowOf(t *testing.T, a *attached, id string, turn int) st
 }
 
 func (s *testServer) switchWindow(window, from, to string) error {
-	_, err := s.client().Call(s.t.Context(), "POST", "/sessions/"+from+"/events", map[string]any{"type": switchEvent, "payload": switchPayload{to}, "window": window})
-	return err
+	return s.client().SendToWindow(s.t.Context(), window, from, switchEvent, switchPayload{to})
 }
 
 func gateLine(path string) string {
