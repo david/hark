@@ -24,15 +24,15 @@ type segment struct {
 	right bool
 }
 
-// Segments are placed in rank order, so a narrow bar drops the session count first, then the worker count, the limits,
+// Segments are placed in rank order, so a narrow bar drops the limits first, then the session count, the worker count,
 // the model and the context gauge, and only then cuts a notice, which answers what the user just did.
 const (
 	noticeRank   = 3
 	contextRank  = 4
 	modelRank    = 5
-	limitsRank   = 6
-	workersRank  = 7
-	sessionsRank = 8
+	workersRank  = 6
+	sessionsRank = 7
+	limitsRank   = 8
 	minCut       = 8
 	groupGap     = 3
 )
@@ -63,7 +63,8 @@ func (m *model) expire(msg noticeExpired) {
 
 func (m *model) segments(drawn bool) []segment {
 	segments := []segment{
-		tallySegment(m.workers, "workers", workersIcon, workersRank, drawn),
+		m.limitSegment("five_hour", "5h", fiveHourIcon, drawn),
+		m.limitSegment("seven_day", "week", weekIcon, drawn),
 		tallySegment(m.sessions, "sessions", sessionsIcon, sessionsRank, drawn),
 	}
 	// Idle and running show nothing: idle is the usual state, and the Working… row shows a turn is live.
@@ -79,23 +80,23 @@ func (m *model) segments(drawn bool) []segment {
 	if m.notice != "" {
 		segments = append(segments, segment{text: m.notice, rank: noticeRank})
 	}
+	workers := tallySegment(m.workers, "workers", workersIcon, workersRank, drawn)
+	workers.right = true
 	return append(segments,
-		m.limitSegment("five_hour", "5h", fiveHourIcon, drawn),
-		m.limitSegment("seven_day", "week", weekIcon, drawn),
+		workers,
 		segment{text: m.session.Model, rank: modelRank, right: true},
 		m.context(drawn))
 }
 
-// tallySegment shows how many of a count are active, out of its total, or only the total when none are, and nothing
-// when there are none. The plain status names it instead of drawing its icon. The counts lead the left group, so a
-// notice comes and goes after them.
+// tallySegment shows a count's total, with how many of it are active in brackets when any are, and nothing when there
+// are none. The plain status names it instead of drawing its icon.
 func tallySegment(c count, name, icon string, rank int, drawn bool) segment {
 	if c.total == 0 {
 		return segment{rank: rank}
 	}
 	number := fmt.Sprint(c.total)
 	if c.active > 0 {
-		number = fmt.Sprintf("%d/%d", c.active, c.total)
+		number = fmt.Sprintf("%d (%d)", c.total, c.active)
 	}
 	if !drawn {
 		return segment{text: name + " " + number, rank: rank}
@@ -177,7 +178,7 @@ func (m *model) statusLine(width int) string {
 			}
 		}
 	}
-	for rank := contextRank; rank <= sessionsRank; rank++ {
+	for rank := contextRank; rank <= limitsRank; rank++ {
 		before := slices.Clone(shown)
 		for i, s := range segments {
 			if s.rank == rank {

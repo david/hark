@@ -345,7 +345,7 @@ func TestAttachReplaysHistoryThenFollowsAndQueuesWhileBusy(t *testing.T) {
 	env["HARK_CLIENT"] = "my-terminal"
 	env["HARK_SESSION_TOKEN"] = "not-a-token"
 	a := attach(t, env, id)
-	a.waitFor(t, "you: one\n● first reply\n· 5s · 4 tok/s · ↑ 110 · ↓ 20\nyou: two\n⠋ Wait for the gate file\n", "status: sessions 1/1   scripted · context 100%")
+	a.waitFor(t, "you: one\n● first reply\n· 5s · 4 tok/s · ↑ 110 · ↓ 20\nyou: two\n⠋ Wait for the gate file\n", "status: sessions 1 (1)   scripted · context 100%")
 
 	a.typeLine("three")
 	a.waitFor(t, "you: three (queued)")
@@ -442,7 +442,7 @@ func TestEscInterruptsTheRunningTurn(t *testing.T) {
 	a.key("esc")
 	a.waitFor(t, "status: sessions 1 · nothing to interrupt: the session is idle")
 	a.typeLine("sleep")
-	if text := a.waitFor(t, "⠋ Sleep for 30 seconds\n", "status: sessions 1/1   scripted · context 100%"); strings.Contains(text, "running…") {
+	if text := a.waitFor(t, "⠋ Sleep for 30 seconds\n", "status: sessions 1 (1)   scripted · context 100%"); strings.Contains(text, "running…") {
 		t.Errorf("a running call shows running…:\n%s", text)
 	}
 	a.key("esc")
@@ -465,7 +465,7 @@ func TestAttachReconnectsAfterARestartWithoutLosingOrRepeatingEvents(t *testing.
 	a.waitFor(t, "⠋ Wait for the gate file\n")
 
 	s.shutdown()
-	a.waitFor(t, "sessions 1/1 · offline   scripted", "alert: reconnecting: ")
+	a.waitFor(t, "sessions 1 (1) · offline   scripted", "alert: reconnecting: ")
 	s.start()
 	a.waitFor(t, "✗ Wait for the gate file\n", "✗ failed · ", "s\n  the server stopped during the turn", "status: sessions 1   scripted · context 100%")
 	a.typeLine("three")

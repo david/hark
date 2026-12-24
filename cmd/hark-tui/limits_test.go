@@ -49,29 +49,34 @@ func limitsModel(t *testing.T) *model {
 	return m
 }
 
-func (m *model) assertRight(t *testing.T, when, plain, drawn string) {
+func (m *model) assertLimits(t *testing.T, when, plain, drawn string) {
 	t.Helper()
-	if status := m.statusText(); status != plain+"opus · context 100%" {
-		t.Errorf("%s: the plain status is %q", when, status)
+	wantPlain, right := "opus · context 100%", "opus · "+battery100+" 100%"
+	if plain != "" {
+		wantPlain = plain + strings.Repeat(" ", groupGap) + wantPlain
 	}
-	if line, want := ansi.Strip(m.statusLine(80)), drawn+"opus · "+battery100+" 100%"; strings.TrimLeft(line, " ") != want || ansi.StringWidth(line) != 80 {
-		t.Errorf("%s: the drawn bar is %q, want %q at its right", when, line, want)
+	if status := m.statusText(); status != wantPlain {
+		t.Errorf("%s: the plain status is %q, want %q", when, status, wantPlain)
+	}
+	want := drawn + strings.Repeat(" ", 80-ansi.StringWidth(drawn)-ansi.StringWidth(right)) + right
+	if line := ansi.Strip(m.statusLine(80)); line != want {
+		t.Errorf("%s: the drawn bar is %q, want %q", when, line, want)
 	}
 }
 
 func TestTheStatusBarShowsHowMuchOfEachLimitTheLatestReportSaysIsUsed(t *testing.T) {
 	m := limitsModel(t)
-	m.assertRight(t, "before any report", "", "")
+	m.assertLimits(t, "before any report", "", "")
 	m.reports(t, fiveHours(0.42), week(0.18))
-	m.assertRight(t, "both limits", "5h 42% · week 18% · ", clockIcon+" 42% · "+calendarIcon+" 18% · ")
+	m.assertLimits(t, "both limits", "5h 42% · week 18%", clockIcon+" 42% · "+calendarIcon+" 18%")
 	m.reports(t, week(0.186), limitWindow("seven_day_opus", 0.9, limitsNow.Add(time.Hour)))
-	m.assertRight(t, "only the weekly one", "week 19% · ", calendarIcon+" 19% · ")
+	m.assertLimits(t, "only the weekly one", "week 19%", calendarIcon+" 19%")
 	m.reports(t, fiveHours(0))
-	m.assertRight(t, "only the 5-hour one, unused", "5h 0% · ", clockIcon+" 0% · ")
+	m.assertLimits(t, "only the 5-hour one, unused", "5h 0%", clockIcon+" 0%")
 	m.reports(t, fiveHours(`"none"`), `{"name":"seven_day","utilization":0.5,"resetsAt":"none"}`)
-	m.assertRight(t, "a utilization and a reset that weren't given", "week 50% · ", calendarIcon+" 50% · ")
+	m.assertLimits(t, "a utilization and a reset that weren't given", "week 50%", calendarIcon+" 50%")
 	m.reports(t)
-	m.assertRight(t, "no limits", "", "")
+	m.assertLimits(t, "no limits", "", "")
 	if len(m.tally) != 0 {
 		t.Errorf("a report counted as a session: %v", m.tally)
 	}
@@ -105,7 +110,7 @@ func TestALimitIsHiddenOnceItsResetPassesWithNothingElseHappening(t *testing.T) 
 	if _, cmd := m.Update(limitsTick(m.limitsID)); cmd == nil {
 		t.Error("nothing waits for the weekly reset")
 	}
-	if want := "status: week 18% · opus"; !strings.Contains(m.snapshot, want) {
+	if want := "status: week 18%   opus"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("the screen after the 5-hour reset lacks %q:\n%s", want, m.snapshot)
 	}
 	now = limitsNow.Add(24 * time.Hour)
@@ -115,7 +120,18 @@ func TestALimitIsHiddenOnceItsResetPassesWithNothingElseHappening(t *testing.T) 
 	}
 }
 
-func TestANarrowStatusBarDropsSessionsWorkersLimitsModelThenContext(t *testing.T) {
+func TestTheStatusBarsPassingTextsComeAfterTheLimitsAndTheSessionCount(t *testing.T) {
+	m := limitsModel(t)
+	m.lifecycle(created("s1", ""), created("c1", "s1"))
+	m.reports(t, fiveHours(0.42), week(0.18))
+	m.conn, m.atEnd, m.seen = "offline", false, m.conv.Revision()+1
+	m.holdNotice("copied")
+	if status, want := m.statusText(), "5h 42% · week 18% · sessions 1 · offline · ↓ new messages (End) · copied   workers 1 · opus · context 100%"; status != want {
+		t.Errorf("got  %q\nwant %q", status, want)
+	}
+}
+
+func TestANarrowStatusBarDropsLimitsSessionsWorkersModelThenContext(t *testing.T) {
 	m := limitsModel(t)
 	m.session.Model = "claude-opus-4-7"
 	m.lifecycle(created("s1", ""), created("c1", "s1"))
@@ -125,8 +141,8 @@ func TestANarrowStatusBarDropsSessionsWorkersLimitsModelThenContext(t *testing.T
 		"model": "claude-opus-4-7", "context": battery100 + " 100%",
 	}
 	stages := [][]string{
-		{"sessions", "workers", "5h", "week", "model", "context"}, {"workers", "5h", "week", "model", "context"},
-		{"5h", "week", "model", "context"}, {"model", "context"}, {"context"}, {},
+		{"5h", "week", "sessions", "workers", "model", "context"}, {"sessions", "workers", "model", "context"},
+		{"workers", "model", "context"}, {"model", "context"}, {"context"}, {},
 	}
 	stage := 0
 	for width := 80; width >= 0; width-- {
@@ -201,10 +217,10 @@ func TestEveryOpenWindowShowsTheLimitsAnySessionReports(t *testing.T) {
 	open := attach(t, s.env(), idle)
 	open.waitFor(t, "status: sessions 2   scripted · context 100%")
 	turn()
-	open.waitFor(t, "status: sessions 2   5h 42% · week 18% · scripted · context 100%")
-	attach(t, s.env(), idle).waitFor(t, "5h 42% · week 18% · scripted")
+	open.waitFor(t, "status: 5h 42% · week 18% · sessions 2   scripted · context 100%")
+	attach(t, s.env(), idle).waitFor(t, "5h 42% · week 18% · sessions 2   scripted")
 	turn()
-	open.waitFor(t, "status: sessions 2   week 19% · scripted · context 100%")
+	open.waitFor(t, "status: week 19% · sessions 2   scripted · context 100%")
 	s.await(reporting, "turn-ended", 2)
 
 	s.shutdown()
@@ -213,7 +229,7 @@ func TestEveryOpenWindowShowsTheLimitsAnySessionReports(t *testing.T) {
 	fresh := attach(t, s.env(), idle)
 	fresh.waitFor(t, "status: sessions 2   scripted · context 100%")
 	turn()
-	fresh.waitFor(t, "status: sessions 2   5h 43% · week 20% · scripted · context 100%")
+	fresh.waitFor(t, "status: 5h 43% · week 20% · sessions 2   scripted · context 100%")
 	open.waitFor(t, "5h 43% · week 20%")
 	fresh.mu.Lock()
 	defer fresh.mu.Unlock()
@@ -238,5 +254,5 @@ func TestAnIdleWindowHidesALimitWhenItResets(t *testing.T) {
 	}
 	a.waitFor(t, "5h 42% · week 18%")
 	s.await(id, "turn-ended", 1)
-	a.waitFor(t, "status: sessions 1   week 18% · opus")
+	a.waitFor(t, "status: week 18% · sessions 1   opus")
 }

@@ -81,19 +81,19 @@ func TestTheStatusBarCountsWorkersAndSessionsLive(t *testing.T) {
 	s.post(c, "/sessions/"+s.newSession(c, "reply hi\n")+"/archive")
 
 	a := attach(t, s.env(), root)
-	a.waitFor(t, "status: workers 1/3 · sessions 3/5   scripted · context 100%")
+	a.waitFor(t, "status: sessions 5 (3)   workers 3 (1) · scripted · context 100%")
 
 	open("busy")
 	s.await(busy, "turn-ended", 1)
-	a.waitFor(t, "status: workers 3 · sessions 2/5   scripted · context 100%")
+	a.waitFor(t, "status: sessions 5 (2)   workers 3 · scripted · context 100%")
 
 	open("running")
 	s.post(c, "/sessions/"+running2+"/kill")
-	a.waitFor(t, "status: workers 3 · sessions 5   scripted · context 100%")
+	a.waitFor(t, "status: sessions 5   workers 3 · scripted · context 100%")
 
 	s.post(c, "/sessions/"+worker+"/archive")
 	s.post(c, "/sessions/"+idle+"/archive")
-	a.waitFor(t, "status: workers 1 · sessions 4   scripted · context 100%")
+	a.waitFor(t, "status: sessions 4   workers 1 · scripted · context 100%")
 }
 
 func TestTheCountsAppearOnceAlreadyRight(t *testing.T) {
@@ -119,21 +119,21 @@ func TestTheCountsAppearOnceAlreadyRight(t *testing.T) {
 	idle := s.newSession(c, "reply hi\n")
 
 	a := attach(t, s.env(), idle)
-	const want = "status: sessions 1/2   scripted · context 100%"
+	const want = "status: sessions 2 (1)   scripted · context 100%"
 	a.waitFor(t, want)
 	a.mu.Lock()
 	shown := a.shown
 	a.mu.Unlock()
 	// Only the counts: the conversation's own stream may still say it's connecting when the session list answers.
-	counts := regexp.MustCompile(`(workers|sessions) [0-9/]+`)
+	counts := regexp.MustCompile(`(workers|sessions) [0-9]+( \([0-9]+\))?`)
 	for _, text := range shown {
 		for line := range strings.Lines(text) {
 			if !strings.HasPrefix(line, "status: ") {
 				continue
 			}
 			for _, got := range counts.FindAllString(line, -1) {
-				if got != "sessions 1/2" {
-					t.Errorf("the counts showed %q before \"sessions 1/2\"", got)
+				if got != "sessions 2 (1)" {
+					t.Errorf("the counts showed %q before \"sessions 2 (1)\"", got)
 				}
 			}
 		}

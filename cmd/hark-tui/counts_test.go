@@ -39,39 +39,39 @@ func TestTheStatusBarCountsTheSessionsWorkersAndTheTopLevelSessions(t *testing.T
 		started("other"), archived("gone"), archived("old"),
 	)
 	m.conn = ""
-	if status := m.statusText(); status != "workers 1/3 · sessions 3/5   opus · context 100%" {
+	if status := m.statusText(); status != "sessions 5 (3)   workers 3 (1) · opus · context 100%" {
 		t.Errorf("3 workers, 1 running, and 5 sessions, 3 active: %q", status)
 	}
-	if line := ansi.Strip(m.statusLine(80)); !strings.HasPrefix(line, workersIcon+" 1/3 · "+sessionsIcon+" 3/5   ") || !strings.HasSuffix(line, "   opus · "+battery100+" 100%") {
+	if line := ansi.Strip(m.statusLine(80)); !strings.HasPrefix(line, sessionsIcon+" 5 (3)   ") || !strings.HasSuffix(line, "   "+workersIcon+" 3 (1) · opus · "+battery100+" 100%") {
 		t.Errorf("the drawn bar: %q", line)
 	}
 	m.holdNotice("copied")
-	if status := m.statusText(); status != "workers 1/3 · sessions 3/5 · copied   opus · context 100%" {
+	if status := m.statusText(); status != "sessions 5 (3) · copied   workers 3 (1) · opus · context 100%" {
 		t.Errorf("with a notice: %q", status)
 	}
 	m.holdNotice("")
 	m.lifecycle(ended("g1"))
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 3 · sessions 2/5   ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (2)   workers 3 · ") {
 		t.Errorf("after the grandchild's turn ended: %q", status)
 	}
 	m.lifecycle(queued("c1", "m1"), queued("c1", "m2"), queued("t4", "m3"))
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 1/3 · sessions 4/5   ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (4)   workers 3 (1) · ") {
 		t.Errorf("with messages queued: %q", status)
 	}
 	m.lifecycle(started("c1", "m1"), ended("c1"))
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 1/3 · sessions 4/5   ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (4)   workers 3 (1) · ") {
 		t.Errorf("with a message still queued after a turn: %q", status)
 	}
 	m.lifecycle(started("c1", "m2"), ended("c1"), started("t4", "m3"), ended("t4"))
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 3 · sessions 2/5   ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (2)   workers 3 · ") {
 		t.Errorf("once every queued message was taken: %q", status)
 	}
 	m.lifecycle(started("c1"), killedSession("c1"), queued("t2", "m4"), killedSession("t2"))
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 3 · sessions 1/5   ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (1)   workers 3 · ") {
 		t.Errorf("killed sessions aren't active: %q", status)
 	}
 	m.lifecycle(archived("c1"), archived("g1"), archived("c2"), unarchived("old"))
-	if status := m.statusText(); status != "sessions 1/6   opus · context 100%" {
+	if status := m.statusText(); status != "sessions 6 (1)   opus · context 100%" {
 		t.Errorf("with every worker archived: %q", status)
 	}
 }
@@ -82,35 +82,38 @@ func TestATopLevelSessionIsActiveWhenADescendantIs(t *testing.T) {
 	check := func(when, counts string, changes ...change) {
 		t.Helper()
 		m.lifecycle(changes...)
-		if status := m.statusText(); status != counts+"   opus · context 100%" {
+		if status := m.statusText(); status != counts+" · opus · context 100%" {
 			t.Errorf("%s: %q, want the counts %q", when, status, counts)
 		}
 	}
-	check("a running child", "workers 1/1 · sessions 1/2",
+	check("a running child", "sessions 2 (1)   workers 1 (1)",
 		created("s1", ""), created("c1", "s1"), created("t1", ""), started("c1"))
-	check("its turn ended", "workers 1 · sessions 2", ended("c1"))
-	check("only a grandchild running", "workers 1/2 · sessions 1/2", created("g1", "c1"), started("g1"))
-	check("several running descendants", "workers 3/3 · sessions 1/2", created("c2", "s1"), started("c1"), started("c2"))
-	check("killed and archived children", "workers 2 · sessions 2",
+	check("its turn ended", "sessions 2   workers 1", ended("c1"))
+	check("only a grandchild running", "sessions 2 (1)   workers 2 (1)", created("g1", "c1"), started("g1"))
+	check("several running descendants", "sessions 2 (1)   workers 3 (3)", created("c2", "s1"), started("c1"), started("c2"))
+	check("killed and archived children", "sessions 2   workers 2",
 		ended("g1"), killedSession("c1"), archived("c2"))
+	check("another session's child running", "sessions 2 (1)   workers 2", created("o1", "t1"), started("o1"))
 }
 
-func TestANarrowStatusBarDropsTheCountsFirst(t *testing.T) {
+func TestANarrowStatusBarDropsTheSessionCountBeforeTheWorkerCount(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.lifecycle(created("s1", ""), created("c1", "s1"), started("c1"), created("t1", ""), started("t1"))
 	m.conn = ""
-	workers, sessions := workersIcon+" 1/1", sessionsIcon+" 2/2"
+	workers, sessions := workersIcon+" 1 (1)", sessionsIcon+" 2 (2)"
 	const notice = "copied"
 	tail := "opus · " + battery100 + " 100%"
+	right := workers + " · " + tail
+	left := sessions + " · " + notice
 	gap := strings.Repeat(" ", groupGap)
-	all := workers + " · " + sessions + " · " + notice + gap + tail
+	all := left + gap + right
 	for _, c := range []struct {
 		width int
 		want  string
 	}{
 		{ansi.StringWidth(all), all},
-		{ansi.StringWidth(all) - 1, workers + " · " + notice + strings.Repeat(" ", ansi.StringWidth(sessions+" · ")-1) + gap + tail},
-		{ansi.StringWidth(workers+" · "+notice+gap+tail) - 1, notice + strings.Repeat(" ", ansi.StringWidth(workers+" · ")-1) + gap + tail},
+		{ansi.StringWidth(all) - 1, notice + strings.Repeat(" ", ansi.StringWidth(sessions+" · ")-1) + gap + right},
+		{ansi.StringWidth(notice+gap+right) - 1, notice + strings.Repeat(" ", ansi.StringWidth(workers+" · ")-1) + gap + tail},
 		{ansi.StringWidth(notice + gap + tail), notice + gap + tail},
 	} {
 		m.holdNotice(notice)
@@ -147,7 +150,7 @@ func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T)
 	m.conn = ""
 	go m.followSessions()
 	m.Update(m.nextChanges())
-	if status := m.statusText(); status != "workers 2/2 · sessions 2/4   opus · context 100%" {
+	if status := m.statusText(); status != "sessions 4 (2)   workers 2 (2) · opus · context 100%" {
 		t.Errorf("from the list alone: %q", status)
 	}
 	if got := <-since; got != 42 {
@@ -155,12 +158,12 @@ func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T)
 	}
 	close(release)
 	for range 4 {
-		if strings.HasPrefix(m.statusText(), "workers 1/3 · sessions 3/4   ") {
+		if strings.HasPrefix(m.statusText(), "sessions 4 (3)   workers 3 (1) · ") {
 			return
 		}
 		m.Update(m.nextChanges())
 	}
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 1/3 · sessions 3/4   ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "sessions 4 (3)   workers 3 (1) · ") {
 		t.Errorf("after the events that followed the list: %q", status)
 	}
 }

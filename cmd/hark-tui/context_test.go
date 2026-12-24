@@ -193,8 +193,8 @@ func TestTheStatusBarIsGreyButAPaintedSegmentKeepsItsColour(t *testing.T) {
 	line := m.statusLine(80)
 	gauge := m.context(true)
 	for _, want := range []string{
-		colored.status(workersIcon + " 1/1"),
-		colored.status(sessionsIcon + " 1/1"),
+		colored.status(workersIcon + " 1 (1)"),
+		colored.status(sessionsIcon + " 1 (1)"),
 		colored.status("opus"),
 		colored.status(" · "),
 		colored.warning(gauge.text),
@@ -206,7 +206,7 @@ func TestTheStatusBarIsGreyButAPaintedSegmentKeepsItsColour(t *testing.T) {
 	if colored.status("opus") == "opus" || strings.Contains(line, "\x1b[2m") {
 		t.Errorf("the bar isn't grey, or is faint: %q", line)
 	}
-	if status := m.statusText(); status != "workers 1/1 · sessions 1/1   opus · context 25%" {
+	if status := m.statusText(); status != "sessions 1 (1)   workers 1 (1) · opus · context 25%" {
 		t.Errorf("the plain view: %q", status)
 	}
 }

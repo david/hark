@@ -93,7 +93,7 @@ func (m *model) limitsDue(msg limitsTick) tea.Cmd {
 // limitSegment is how much of a limit is used, unlike the context, which shows what is left: amber from 70%, red from
 // 90%, and nothing when there is no such limit. The plain status names it instead of drawing its icon.
 func (m *model) limitSegment(window, name, icon string, drawn bool) segment {
-	s := segment{rank: limitsRank, right: true}
+	s := segment{rank: limitsRank}
 	l, ok := m.limits[window]
 	if !ok || !l.current(m.now()) {
 		return s
