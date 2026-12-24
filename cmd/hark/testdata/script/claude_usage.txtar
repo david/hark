@@ -29,4 +29,4 @@ await 00000000-0000-7000-8000-000000000001 turn-ended 4
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
 stdout '"errors":\["the server stopped during the turn"\],"stopReason":"none","usage":\{"inputTokens":0,'
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"totals":\{"turns":4,"usage":\{"inputTokens":3328,"outputTokens":633,"cacheReadTokens":2813,"cacheCreationTokens":0\},"cacheHitRate":0.4581,"costUsd":0.0210484\}\}$'
+stdout '"totals":\{"turns":4,"usage":\{"inputTokens":3328,"outputTokens":633,"cacheReadTokens":2813,"cacheCreationTokens":0\},"cacheHitRate":0.4581,"costUsd":0.0210484\},"home":"[^"]+"\}$'

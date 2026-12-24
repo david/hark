@@ -27,6 +27,7 @@ type Session struct {
 	Cwd       string `json:"cwd"`
 	SpawnedBy string `json:"spawnedBy"`
 	Status    string `json:"status"`
+	Home      string `json:"home"`
 }
 
 // Listed is one row of the session list. Position is where the list was read in the event log, the same on every row.

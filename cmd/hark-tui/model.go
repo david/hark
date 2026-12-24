@@ -155,9 +155,12 @@ func newModel(ctx context.Context, a api, label string, session client.Session) 
 	input.SetStyles(defaultTheme.input(styles))
 	input.Focus()
 	conv := conversation.New()
-	if home, err := os.UserHomeDir(); err == nil {
-		conv.SetHome(home)
+	home := session.Home
+	if home == "" {
+		// An older server sends none, and is most likely on this machine.
+		home, _ = os.UserHomeDir()
 	}
+	conv.SetHome(home)
 	return &model{
 		api:       a,
 		label:     label,

@@ -429,7 +429,7 @@ func (c *Conversation) told(messageID string, change func(*ContextChange)) bool 
 	return true
 }
 
-// SetHome sets the home folder of the machine showing the conversation, so a file under it is named from "~".
+// SetHome sets the home folder of the machine the session's paths are on, the server's, so a file under it is named from "~".
 func (c *Conversation) SetHome(home string) {
 	c.home = home
 }

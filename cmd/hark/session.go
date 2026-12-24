@@ -118,7 +118,7 @@ var sessionShowCommand = command{
 	inSystemPrompt: true,
 	args:           "ID",
 	summary:        `→ one session: title, status, model, effort, context size, pending messages, totals, system prompt. Check on a session.`,
-	about:          "Print one session as JSON: its title, its model and effort, its system prompt and the rest of what session list shows, its pending messages, its context and its totals." + contextAbout,
+	about:          "Print one session as JSON: its title, its model and effort, its system prompt and the rest of what session list shows, its pending messages, its context and its totals, and \"home\", the server's home folder." + contextAbout,
 	run:            sessionShow,
 }
 

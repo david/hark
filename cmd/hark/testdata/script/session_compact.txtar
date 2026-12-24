@@ -50,7 +50,7 @@ exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
 stdout '"runtimeCostUsd":0.00265065,"costUsd":0.0017012,'
 exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type turn-ended | tail -1 | jq -e ".data | .runtimeApiDurationMs == 16425 and .apiDurationMs <= .durationMs"'
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"totals":\{"turns":2,.*"costUsd":0.02363725\}\}$'
+stdout '"totals":\{"turns":2,.*"costUsd":0.02363725\},"home":"[^"]+"\}$'
 
 # Later turns stay in the same claude, also after a restart.
 server restart

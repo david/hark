@@ -339,7 +339,11 @@ func (a *api) showSession(w http.ResponseWriter, r *http.Request, _ caller) erro
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, session)
+	// Clients, maybe on another machine, shorten the session's paths with it.
+	writeJSON(w, http.StatusOK, struct {
+		show_session.Session
+		Home string `json:"home"`
+	}{session, a.cfg.Home})
 	return nil
 }
 
