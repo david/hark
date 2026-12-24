@@ -64,7 +64,8 @@ idle, however long it takes. The context's size is that turn's contextTokens.
 A session is compacted at most once until another turn ends, whether the
 compaction worked, failed or was refused. A turn that was already running when
 a compaction finished doesn't count, since it kept the old context. A
-compaction anyone else asked for counts like its own. Killed and archived
+compaction anyone else asked for counts like its own, and so does a context
+replaced with hark session replace-context. Killed and archived
 sessions, and runtimes other than claude-code, are skipped.
 
 It keeps no state: at each start it reads the log again and compares its times

@@ -422,6 +422,39 @@ func TestARestartCompactsOnTimeAndNeverTwice(t *testing.T) {
 	h.wantQuiet()
 }
 
+func TestAReplacedContextIsNotCompactedForItsOldSize(t *testing.T) {
+	h := newHarness(t, answer(t, 100_000), answerThenWait(t, 700_000, "go"), answer(t, 3_000), answer(t, 700_000), fixture(t, "compact_manual"))
+	h.start()
+	id := h.session()
+	h.turn(id, 1)
+	h.wantRequests(id, 0)
+	h.replaceContext(id)
+	h.clock.advance(55 * time.Minute)
+	h.wantRequests(id, 0)
+
+	h.send(id, "message 2")
+	h.await(id, "assistant-message-completed", 2)
+	h.replaceContext(id)
+	h.write("go", "")
+	h.await(id, "turn-ended", 2)
+	h.wantRequests(id, 0)
+	h.turn(id, 3)
+	h.wantRequests(id, 0)
+	h.turn(id, 4)
+	h.wantRequests(id, 1)
+	h.wantQuiet()
+}
+
+// replaceContext replaces the session's context up to its last finished turn.
+func (h *harness) replaceContext(id string) {
+	h.t.Helper()
+	ended := h.events(id, "turn-ended")
+	body := map[string]any{"upTo": ended[len(ended)-1].Position, "text": "SUMMARY"}
+	if _, err := h.c.Call(h.t.Context(), http.MethodPost, "/sessions/"+id+"/context", body); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
 func TestAFailedCompactionWaitsForAnotherTurn(t *testing.T) {
 	h := newHarness(t, answer(t, 700_000), fixture(t, "compact_nothing"), answer(t, 700_000), fixture(t, "compact_manual"))
 	h.start()

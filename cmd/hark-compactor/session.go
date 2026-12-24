@@ -8,19 +8,20 @@ import (
 	"hark/client"
 )
 
-const eventTypes = "turn-started,turn-ended,context-window-reported,compaction-requested,compaction-failed,session-compacted"
+const eventTypes = "turn-started,turn-ended,context-window-reported,compaction-requested,compaction-failed,session-compacted,context-replaced"
 
 // session is what the log says of one session.
 type session struct {
 	running     bool
 	turnStarted int64
-	// outdated is set when a compaction finishes during a turn: the turn keeps the old context, the next one doesn't.
+	// outdated is set when a compaction finishes, or the context is replaced, during a turn: the turn keeps the old
+	// context, the next one doesn't.
 	outdated bool
 	// compacting is from a compaction's request to its end.
 	compacting bool
 	window     int64
 	// context is the size a compaction would shrink, or 0 when none is due before another turn ends: after a
-	// compaction, done or failed, the last turn's size says nothing any more.
+	// compaction, done or failed, or a replaced context, the last turn's size says nothing any more.
 	context int64
 	// answered is the log position the turn that context comes from started at, and ended is when it ended.
 	answered int64
@@ -61,6 +62,8 @@ func (s *session) apply(e client.Event) error {
 		s.compacting = true
 	case "compaction-failed":
 		s.compacting, s.context = false, 0
+	case "context-replaced":
+		s.context, s.outdated = 0, s.running
 	case "session-compacted":
 		var data struct {
 			Fork jsontext.Value `json:"fork"`
