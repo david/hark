@@ -285,6 +285,20 @@ func (a *api) showContext(w http.ResponseWriter, r *http.Request, c caller) erro
 	if err != nil {
 		return err
 	}
+	if err := checkCwd(resolved.cwd); err != nil {
+		return badRequest(err)
+	}
+	if _, err := events.ParseModelName(resolved.model); err != nil {
+		return badRequest(err)
+	}
+	if _, err := events.ParseEffort(resolved.effort); err != nil {
+		return badRequest(err)
+	}
+	if title := query.Get("title"); title != "" {
+		if _, err := events.ParseSessionTitle(title); err != nil {
+			return badRequest(err)
+		}
+	}
 	loaded := a.resolveContext(resolved.cwd)
 	text, template, err := a.renderPrompt(resolved, loaded, c.spawner, noParent)
 	if err != nil {

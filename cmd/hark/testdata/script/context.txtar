@@ -12,8 +12,21 @@ exec hark session show 00000000-0000-7000-8000-000000000001
 cmpenv stdout show.json
 
 # A cwd inside $HOME visits $HOME once.
+mkdir home/inside
 exec hark context --cwd home/inside
 stdout '"files":\["'$WORK'/home/AGENTS.md"\]'
+
+# What session new would refuse, context refuses the same way.
+! exec hark context --cwd missing
+stderr '^error: cwd '${WORK@R}'/missing does not exist$'
+! exec hark context --cwd extra.md
+stderr '^error: cwd '${WORK@R}'/extra.md is not a directory$'
+! exec hark context --model ' '
+stderr '^error: invalid model name " "'
+! exec hark context --model 'two words'
+stderr '^error: invalid model name "two words"'
+! exec hark context --effort turbo
+stderr '^error: invalid effort "turbo": want one of default, low, medium, high, xhigh, max$'
 
 # Editing a file changes new sessions only.
 cp edited.md proj/AGENTS.md
