@@ -316,7 +316,11 @@ by accident.
   doesn't load every picture. How many cells they take follows from the
   dimensions in the message, the window's width and the size of the terminal's
   cells, which it asks for at start, never from a loaded picture, so loading
-  moves no text.
+  moves no text. Pictures that don't fit side by side wrap, as one cut off
+  at the edge would be hidden with nothing to say so. An empty row parts
+  their rows, or the pictures would run together. The draft's take at most a
+  third of the window, so that the input stays on screen, and a line tells how
+  many are left out.
 - `hark worktree` keeps ownership in git config
   (`branch.<name>.harkSession`) and never asks hark about a session. One
   owner per branch, unowned branches are denied, and nothing is ever handed

@@ -356,8 +356,8 @@ func band(text []string, foot string, problem []string, width int, c bandLook, t
 	return strings.Join(append(lines, row(icon, footer), edge(strings.Repeat("▀", width))), "\n")
 }
 
-// thumbsAt is where a message's thumbnails are in its text drawn at width: their first row, below the empty one, and
-// each one's box. A band's are above its empty row and footer.
+// thumbsAt is where a message's thumbnails are in its text drawn at width: the first one's row, below the empty
+// one, and each one's box, its rows counted from there. A band's are above its empty row and footer.
 func (s styles) thumbsAt(it *conversation.Item, text string, width int) (row int, boxes []image.Rectangle, ok bool) {
 	if !s.ansi || it.Kind != conversation.UserMessage || len(it.Images) == 0 {
 		return 0, nil, false

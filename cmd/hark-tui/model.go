@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -621,7 +622,7 @@ func (m *model) rebuild() {
 		if it, ok := part.(*conversation.Item); ok {
 			if row, boxes, ok := m.styles.thumbsAt(it, text, m.width); ok {
 				for i, image := range it.Images {
-					m.placed = append(m.placed, placement{line: line + row, x: boxes[i].Min.X, cols: boxes[i].Dx(), rows: boxes[i].Dy(), number: image.Number, id: image.ID})
+					m.placed = append(m.placed, placement{line: line + row + boxes[i].Min.Y, x: boxes[i].Min.X, cols: boxes[i].Dx(), rows: boxes[i].Dy(), above: min(thumbGap, boxes[i].Min.Y), number: image.Number, id: image.ID})
 				}
 			}
 		}
@@ -825,6 +826,7 @@ func (m *model) edges() int {
 func (m *model) box() []string {
 	fill := lipgloss.NewStyle().Foreground(defaultTheme.box.fill).Render
 	back := lipgloss.NewStyle().Background(defaultTheme.box.fill).Render
+	faint := lipgloss.NewStyle().Foreground(defaultTheme.box.placeholder).Background(defaultTheme.box.fill).Render
 	var rows []string
 	if m.edges() > 0 {
 		rows = append(rows, fill(strings.Repeat("▄", m.width)))
@@ -832,8 +834,13 @@ func (m *model) box() []string {
 	for _, row := range strings.Split(m.input.View(), "\n") {
 		rows = append(rows, row+back(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(row)))))
 	}
-	for range m.draftBand() {
-		rows = append(rows, back(strings.Repeat(" ", m.width)))
+	boxes, band := m.draftBoxes()
+	for i := range band {
+		text := ""
+		if hidden := len(m.draft) - len(boxes); i == 0 && hidden > 0 {
+			text = ansi.Truncate(fmt.Sprintf(" + %d more not shown here", hidden), m.width, "…")
+		}
+		rows = append(rows, faint(text)+back(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(text)))))
 	}
 	if m.edges() > 0 {
 		rows = append(rows, fill(strings.Repeat("▀", m.width)))

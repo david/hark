@@ -33,7 +33,8 @@ const (
 	thumbCols = 30
 	// What one of unknown dimensions takes in columns, and how wide a picture may be enlarged to.
 	thumbSmallCols = 10
-	// One empty row parts the text from its pictures, and one empty column a picture from the next.
+	// One empty row parts the text from its pictures, and each row of them from the next. One empty column parts a
+	// picture from the one beside it.
 	thumbGap = 1
 	// The pixels a kept thumbnail needs to fill thumbCols by thumbRows sharply, in cells of up to 20x50 pixels.
 	thumbWidth  = thumbCols * 20
@@ -64,18 +65,26 @@ func (c cellSize) box(d conversation.Dimensions, room int) (cols, rows int) {
 	return cells(scale/perCol, room), cells(scale/perRow, thumbRows)
 }
 
-// boxes are where pictures go in a block width columns wide, side by side from its left edge, their rows counted from
-// the first one's top, and how many rows the block keeps for them below its text: the empty row, then the tallest
-// picture's. Without pictures that is 0. Each fits the block by itself; those that don't fit beside it are cut off.
+// boxes are where pictures go in a block width columns wide, and how many rows the block keeps for them below its text:
+// an empty one, then the pictures' own. Without pictures that is 0. They fill a row from the left, an empty column
+// apart, and one that doesn't fit beside the others starts the next row, an empty one below the tallest of the row before.
+// Rows are counted from the first picture's top.
 func (c cellSize) boxes(pictures []conversation.Dimensions, width int) (boxes []image.Rectangle, band int) {
-	x := bandEdge
+	inner := bandInner(width)
+	x, y, bottom := bandEdge, 0, 0
 	for _, d := range pictures {
-		cols, rows := c.box(d, bandInner(width))
-		boxes = append(boxes, image.Rect(x, 0, x+cols, rows))
+		cols, rows := c.box(d, inner)
+		if x+cols > bandEdge+inner {
+			x, y = bandEdge, bottom+thumbGap
+		}
+		boxes = append(boxes, image.Rect(x, y, x+cols, y+rows))
 		x += cols + 1
-		band = max(band, thumbGap+rows)
+		bottom = max(bottom, y+rows)
 	}
-	return boxes, band
+	if len(boxes) == 0 {
+		return nil, 0
+	}
+	return boxes, thumbGap + bottom
 }
 
 func shapes(images []conversation.Image) []conversation.Dimensions {
@@ -370,8 +379,10 @@ func (m *model) uploads() ([]client.Image, string) {
 
 func megabytes(n int) float64 { return float64(n) / (1 << 20) }
 
-// draftBoxes are where the draft's thumbnails go in the input's box and the rows they take there; a short terminal
-// keeps the rows for the conversation.
+// draftBoxes are where the draft's thumbnails go in the input's box, and the rows they take there: at most a third of
+// the window, or one row of pictures when that is more, so the input and the conversation keep the rest. Rows of
+// pictures that don't fit are left out whole, the last ones first, so there may be fewer boxes than images. A short
+// terminal shows none.
 func (m *model) draftBoxes() ([]image.Rectangle, int) {
 	if m.height < 16 {
 		return nil, 0
@@ -380,7 +391,16 @@ func (m *model) draftBoxes() ([]image.Rectangle, int) {
 	for _, d := range m.draft {
 		pictures = append(pictures, d.dimensions)
 	}
-	return m.styles.cell.boxes(pictures, m.width)
+	boxes, band := m.styles.cell.boxes(pictures, m.width)
+	most := max(thumbGap+thumbRows, m.height/3)
+	over := slices.IndexFunc(boxes, func(b image.Rectangle) bool { return thumbGap+b.Max.Y > most })
+	if over < 0 {
+		return boxes, band
+	}
+	row := boxes[over].Min.Y
+	shown := slices.IndexFunc(boxes, func(b image.Rectangle) bool { return b.Min.Y == row })
+	// The empty row above the first one left out goes with it.
+	return boxes[:shown], row
 }
 
 func (m *model) draftBand() int {
@@ -402,9 +422,10 @@ type thumbMsg struct {
 }
 
 // placement is where a thumbnail of the conversation goes: its row in the content, its column and its size.
+// above is how many empty rows part it from the row of pictures before.
 type placement struct {
-	line, x, cols, rows, number int
-	id                          string
+	line, x, cols, rows, above, number int
+	id                                 string
 }
 
 // fetch asks for the thumbnails of the conversation that show, or nearly, and aren't cached.
@@ -460,12 +481,13 @@ func (m *model) images() []tea.Image {
 	if boxes, band := m.draftBoxes(); band > 0 {
 		y := height + min(1, len(m.alert())) + min(1, m.edges()) + m.input.Height() + thumbGap
 		box := image.Rect(0, y, m.width, y+band-thumbGap)
-		for i, d := range m.draft {
+		for i, at := range boxes {
+			d := m.draft[i]
 			t := m.thumbs[d.id]
 			if t == nil || t.img == nil {
 				continue
 			}
-			images = append(images, tea.Image{Image: t.img, Key: d.id, X: boxes[i].Min.X, Y: y, Width: boxes[i].Dx(), Height: boxes[i].Dy(), Clip: &box})
+			images = append(images, tea.Image{Image: t.img, Key: d.id, X: at.Min.X, Y: y + at.Min.Y, Width: at.Dx(), Height: at.Dy(), Clip: &box})
 		}
 	}
 	return images

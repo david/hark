@@ -792,3 +792,115 @@ func TestTheTerminalsCellSizeSetsThePicturesRows(t *testing.T) {
 		assertBelowText(t, m, images[1], "[image 1]", "▀")
 	}
 }
+
+// rectangles are the pictures on screen, moved so that the first starts at row 0.
+func (m *model) rectangles() []image.Rectangle {
+	var all []image.Rectangle
+	for _, im := range m.View().Images {
+		all = append(all, image.Rect(im.X, im.Y, im.X+im.Width, im.Y+im.Height))
+	}
+	for i := len(all) - 1; i >= 0; i-- {
+		all[i] = all[i].Sub(image.Pt(0, all[0].Min.Y))
+	}
+	return all
+}
+
+func TestPicturesWrapOntoFurtherRowsAtEveryWidth(t *testing.T) {
+	strip, square := picture(t, 1400, 60, color.White), picture(t, 300, 300, color.Black)
+	pictures := [][]byte{strip, strip, strip, square}
+	input, message := drafted(t, 80, pictures...), sent(t, 80, pictures...)
+	for _, c := range []struct {
+		width int
+		want  []image.Rectangle
+	}{
+		{80, []image.Rectangle{image.Rect(1, 0, 31, 1), image.Rect(32, 0, 62, 1), image.Rect(1, 2, 31, 3), image.Rect(32, 2, 40, 6)}},
+		{103, []image.Rectangle{image.Rect(1, 0, 31, 1), image.Rect(32, 0, 62, 1), image.Rect(63, 0, 93, 1), image.Rect(94, 0, 102, 4)}},
+		{102, []image.Rectangle{image.Rect(1, 0, 31, 1), image.Rect(32, 0, 62, 1), image.Rect(63, 0, 93, 1), image.Rect(1, 2, 9, 6)}},
+		{63, []image.Rectangle{image.Rect(1, 0, 31, 1), image.Rect(32, 0, 62, 1), image.Rect(1, 2, 31, 3), image.Rect(32, 2, 40, 6)}},
+		{62, []image.Rectangle{image.Rect(1, 0, 31, 1), image.Rect(1, 2, 31, 3), image.Rect(1, 4, 31, 5), image.Rect(32, 4, 40, 8)}},
+		{20, []image.Rectangle{image.Rect(1, 0, 19, 1), image.Rect(1, 2, 19, 3), image.Rect(1, 4, 19, 5), image.Rect(1, 6, 9, 10)}},
+		{80, []image.Rectangle{image.Rect(1, 0, 31, 1), image.Rect(32, 0, 62, 1), image.Rect(1, 2, 31, 3), image.Rect(32, 2, 40, 6)}},
+	} {
+		for name, m := range map[string]*model{"input": input, "message": message} {
+			m.Update(tea.WindowSizeMsg{Width: c.width, Height: 36})
+			m.load()
+			if got := m.rectangles(); !slices.Equal(got, c.want) {
+				t.Errorf("%s, %d columns: got %v, want %v", name, c.width, got, c.want)
+				continue
+			}
+			// The tallest picture of the last row ends the pictures, so the block's own rows follow it.
+			below := []string{"▀"}
+			if m == message {
+				below = []string{"█ ", "█" + bandIcon, "▀"}
+			}
+			view := strings.Split(ansi.Strip(m.View().Content), "\n")
+			first := m.View().Images[0].Y
+			end := first + c.want[3].Max.Y
+			if !slices.EqualFunc(view[end:end+len(below)], below, strings.HasPrefix) || strings.Trim(view[first-1], " █") != "" {
+				t.Errorf("%s, %d columns: rows %d to %d don't end the pictures:\n%s", name, c.width, first, end, strings.Join(view, "\n"))
+			}
+		}
+	}
+}
+
+func TestADraftOfManyPicturesLeavesRoomForTheInput(t *testing.T) {
+	square := picture(t, 300, 300, color.Black)
+	for _, c := range []struct{ height, shown int }{{10, 0}, {15, 0}, {16, 8}, {24, 8}, {29, 8}, {30, 16}, {44, 16}, {45, 24}, {80, 30}} {
+		m := testModel(t, &fakeAPI{})
+		m.Update(tea.WindowSizeMsg{Width: 80, Height: c.height})
+		for range 30 {
+			m.pasteImage(t, square)
+		}
+		m.typed(" END")
+		view := strings.Split(ansi.Strip(m.View().Content), "\n")
+		if len(view) != c.height || !strings.Contains(view[c.height-1], "opus") {
+			t.Errorf("%d rows: the status bar isn't last of %d rows:\n%s", c.height, len(view), strings.Join(view, "\n"))
+		}
+		if !strings.Contains(strings.Join(view, "\n"), "END") {
+			t.Errorf("%d rows: the typed text is off the screen:\n%s", c.height, strings.Join(view, "\n"))
+		}
+		images := m.View().Images
+		for _, im := range images {
+			if im.Y+im.Height > c.height-2 || !strings.HasPrefix(view[c.height-2], "▀") {
+				t.Errorf("%d rows: a picture at row %d leaves the input's box", c.height, im.Y)
+			}
+		}
+		hint := fmt.Sprintf("+ %d more not shown here", 30-c.shown)
+		if len(images) != c.shown || strings.Contains(strings.Join(view, "\n"), hint) != (c.shown > 0 && c.shown < 30) {
+			t.Errorf("%d rows: %d pictures show, want %d:\n%s", c.height, len(images), c.shown, strings.Join(view, "\n"))
+		}
+	}
+}
+
+func TestOnlyTheRowsOfPicturesNearTheScreenAreFetched(t *testing.T) {
+	var pictures [][]byte
+	for i := range 20 {
+		pictures = append(pictures, picture(t, 300, 300, color.Gray{uint8(i)}))
+	}
+	m := testModel(t, stored(pictures...))
+	m.Update(tea.WindowSizeMsg{Width: 12, Height: 24})
+	m.events(sentPictures(1, "m1", "look", pictures...))
+	if n := len(m.thumbs); n == 0 || n == len(pictures) {
+		t.Errorf("asked for %d of %d pictures, want only those near the screen", n, len(pictures))
+	}
+	for m.view.YOffset() > 0 {
+		m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	}
+	if len(m.thumbs) != len(pictures) {
+		t.Errorf("scrolled to the top, asked for %d of %d pictures", len(m.thumbs), len(pictures))
+	}
+}
+
+func TestACopySkipsWrappedPicturesAsItDoesOne(t *testing.T) {
+	strip, square := picture(t, 1400, 60, color.White), picture(t, 300, 300, color.Black)
+	var texts []string
+	for _, pictures := range [][][]byte{{strip}, {strip, strip, square, square}} {
+		m, copied := copying(t, 40)
+		m.events(sentPictures(1, "m1", "look", pictures...), received(2, "m2", "after"))
+		drag(t, m, 0, 0, 39, m.ends[1]-1)
+		texts = append(texts, *copied...)
+	}
+	if len(texts) != 2 || texts[0] != texts[1] || !strings.HasPrefix(texts[0], "look\n") || !strings.HasSuffix(texts[0], "\nafter") {
+		t.Errorf("copied %q, want the same text with one picture and with wrapped ones", texts)
+	}
+}

@@ -189,9 +189,10 @@ func isBand(part any) bool {
 }
 
 // A copy leaves out a band's edge rows, empty row and footer, why your message wasn't sent, the rows of another
-// session's message that hold only its sender's name, and the rows its thumbnails cover.
+// session's message that hold only its sender's name, and the rows its thumbnails cover, with the empty ones
+// between them.
 func (m *model) skipRow(line int) bool {
-	if slices.ContainsFunc(m.placed, func(p placement) bool { return line >= p.line && line < p.line+p.rows }) {
+	if slices.ContainsFunc(m.placed, func(p placement) bool { return line >= p.line-p.above && line < p.line+p.rows }) {
 		return true
 	}
 	i, _ := slices.BinarySearch(m.starts, line+1)
