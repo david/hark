@@ -67,6 +67,9 @@ func (m *model) segments(drawn bool) []segment {
 		m.limitSegment("seven_day", "week", weekIcon, drawn),
 		tallySegment(m.sessions, "sessions", sessionsIcon, sessionsRank, drawn),
 	}
+	if m.isNew() {
+		segments = append(segments, segment{text: "new session"})
+	}
 	// Idle and running show nothing: idle is the usual state, and the Working… row shows a turn is live.
 	if status := m.conv.Status(); status != conversation.Idle && status != conversation.Running {
 		segments = append(segments, segment{text: string(status)})
@@ -79,6 +82,9 @@ func (m *model) segments(drawn bool) []segment {
 	}
 	if m.notice != "" {
 		segments = append(segments, segment{text: m.notice, rank: noticeRank})
+	}
+	if m.isNew() {
+		return segments
 	}
 	workers := tallySegment(m.workers, "workers", workersIcon, workersRank, drawn)
 	workers.right = true
@@ -129,8 +135,11 @@ func (m *model) statusText() string {
 		texts[i] = s.text
 	}
 	left, right := sides(segments, texts)
-	if len(left) == 0 {
+	switch {
+	case len(left) == 0:
 		return strings.Join(right, dotSep)
+	case len(right) == 0:
+		return strings.Join(left, dotSep)
 	}
 	return strings.Join([]string{strings.Join(left, dotSep), strings.Join(right, dotSep)}, strings.Repeat(" ", groupGap))
 }
@@ -211,4 +220,21 @@ func (m *model) statusLine(width int) string {
 
 func (m *model) alert() string {
 	return m.alertText
+}
+
+// alertRows is the alert as drawn. Why the session wasn't created is read in full, as nothing works until it is put
+// right, over at most a third of the window; any other alert is cut to one row.
+func (m *model) alertRows() []string {
+	switch {
+	case m.alertText == "":
+		return nil
+	case !m.isNew() || m.width == 0:
+		return []string{ansi.Truncate(m.alertText, m.width, "…")}
+	}
+	rows := strings.Split(ansi.Wrap(m.alertText, m.width, ""), "\n")
+	if most := max(1, m.height/3); len(rows) > most {
+		rows = rows[:most]
+		rows[most-1] = ansi.Truncate(rows[most-1], max(0, m.width-1), "") + "…"
+	}
+	return rows
 }

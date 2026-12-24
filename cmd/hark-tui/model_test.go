@@ -17,6 +17,9 @@ import (
 )
 
 type fakeAPI struct {
+	created     []client.NewSession
+	newID       string
+	createErr   error
 	titles      map[string]string
 	sent        []string
 	images      [][]client.Image
@@ -28,6 +31,11 @@ type fakeAPI struct {
 	fetches     []string
 	listed      []client.Listed
 	lifecycle   func(since int64, onEvent func(client.Event) error)
+}
+
+func (f *fakeAPI) NewSession(_ context.Context, s client.NewSession) (string, error) {
+	f.created = append(f.created, s)
+	return f.newID, f.createErr
 }
 
 func (f *fakeAPI) Sessions(context.Context) ([]client.Listed, error) {

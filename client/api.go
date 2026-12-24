@@ -55,6 +55,23 @@ func (c *Client) NewSession(ctx context.Context, s NewSession) (string, error) {
 	return created.SessionID, err
 }
 
+// CheckNewSession fails if the server can't be reached or would refuse s for its title, runtime, model, effort, cwd or
+// system prompt template, else it returns the cwd s would get. It creates nothing, and an older server checks only the
+// runtime and the template.
+func (c *Client) CheckNewSession(ctx context.Context, s NewSession) (string, error) {
+	query := url.Values{}
+	for key, value := range map[string]string{"title": s.Title, "cwd": s.Cwd, "runtime": s.Runtime, "model": s.Model, "effort": s.Effort} {
+		if value != "" {
+			query.Set(key, value)
+		}
+	}
+	var checked struct {
+		Cwd string `json:"cwd"`
+	}
+	err := c.callJSON(ctx, http.MethodGet, "/context?"+query.Encode(), nil, &checked)
+	return checked.Cwd, err
+}
+
 func (c *Client) Session(ctx context.Context, id string) (Session, error) {
 	var session Session
 	err := c.callJSON(ctx, http.MethodGet, "/sessions/"+url.PathEscape(id), nil, &session)

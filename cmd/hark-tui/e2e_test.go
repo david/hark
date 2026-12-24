@@ -192,6 +192,7 @@ type attached struct {
 	t      *testing.T
 	tm     *teatest.TestModel
 	model  *model
+	server *client.Client
 	code   chan int
 	stderr *strings.Builder
 }
@@ -205,6 +206,10 @@ func attach(t *testing.T, env map[string]string, args ...string) *attached {
 func attachWith(t *testing.T, env map[string]string, paster func() ([]byte, error), args ...string) *attached {
 	t.Helper()
 	a := &attached{screen: &screen{changed: make(chan struct{})}, t: t, code: make(chan int, 1), stderr: &strings.Builder{}}
+	var err error
+	if a.server, err = client.New(env["HARK_SERVER"], "test", "", env["HARK_SERVER_TOKEN"]); err != nil {
+		t.Fatal(err)
+	}
 	started := make(chan struct{})
 	go func() {
 		a.code <- run(args, environment{
@@ -285,19 +290,35 @@ func (a *attached) quit(key string) (int, string) {
 	}
 }
 
-func (a *attached) id() string { return a.model.session.SessionID }
+// id is the server's one top-level session, once the first message created it.
+func (a *attached) id() string {
+	a.t.Helper()
+	for deadline := time.Now().Add(waitTimeout); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		list, err := a.server.Sessions(a.t.Context())
+		if err != nil {
+			a.t.Fatal(err)
+		}
+		list = slices.DeleteFunc(list, func(l client.Listed) bool { return l.SpawnedBy != "none" })
+		if len(list) == 1 {
+			return list[0].SessionID
+		}
+	}
+	a.t.Fatal("the server doesn't have one top-level session")
+	return ""
+}
 
 func TestAttachStartsASessionAndTalksToIt(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, false)
 	script := s.script("reply hi there\n---\nbash {\"command\":\"seq 1 8; echo oops >&2; exit 3\",\"description\":\"Count to 8 and fail\"}\nreply done\n")
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", script, "--cwd", s.dir)
-	if text := a.waitFor(t, "status: sessions 1   scripted · context 100%"); strings.Contains(text, a.id()) {
-		t.Errorf("the session ID is on the screen:\n%s", text)
-	}
+	a.waitFor(t, "status: new session")
 
 	a.typeLine("hello")
-	text := a.waitFor(t, "you: hello", "hi there", "· 5s · 4 tok/s · ↑ 110 · ↓ 20")
+	text := a.waitFor(t, "you: hello", "hi there", "· 5s · 4 tok/s · ↑ 110 · ↓ 20", "status: sessions 1   scripted · context 100%")
+	if strings.Contains(text, a.id()) {
+		t.Errorf("the session ID is on the screen:\n%s", text)
+	}
 	if strings.Count(text, "you: hello") != 1 || strings.Contains(text, "sending") {
 		t.Errorf("the message isn't shown exactly once:\n%s", text)
 	}
@@ -368,7 +389,7 @@ func TestAClientEventAppendedWhileAttachedPassesThroughTheLiveStream(t *testing.
 	t.Parallel()
 	s := startServer(t, false)
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("reply first reply\n---\nreply-input\n"), "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "status: new session")
 	a.typeLine("one")
 	a.waitFor(t, "first reply\n· ")
 
@@ -426,6 +447,7 @@ func TestARenameWhileAttachedRetitlesTheWindow(t *testing.T) {
 		}, teatest.WithDuration(waitTimeout))
 	}
 	waitForTitle("[acme] New session")
+	a.typeLine("hello")
 	for _, title := range []string{"Fix login", "Fix logout"} {
 		if _, err := s.client().Call(t.Context(), "POST", "/sessions/"+a.id()+"/title", map[string]string{"title": title}); err != nil {
 			t.Fatal(err)
@@ -438,9 +460,7 @@ func TestEscInterruptsTheRunningTurn(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, false)
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("bash {\"command\":\"sleep 30\",\"description\":\"Sleep for 30 seconds\"}\nreply never\n"), "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
-	a.key("esc")
-	a.waitFor(t, "status: sessions 1 · nothing to interrupt: the session is idle")
+	a.waitFor(t, "status: new session")
 	a.typeLine("sleep")
 	if text := a.waitFor(t, "⠋ Sleep for 30 seconds\n", "status: sessions 1 (1)   scripted · context 100%"); strings.Contains(text, "running…") {
 		t.Errorf("a running call shows running…:\n%s", text)
@@ -458,7 +478,7 @@ func TestAttachReconnectsAfterARestartWithoutLosingOrRepeatingEvents(t *testing.
 	gate := filepath.Join(s.dir, "go")
 	script := s.script("reply first reply\n---\nbash {\"command\":\"while [ ! -e '" + gate + "' ]; do sleep 0.01; done\",\"description\":\"Wait for the gate file\"}\nreply never\n---\nreply-input\n")
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", script, "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "status: new session")
 	a.typeLine("one")
 	a.waitFor(t, "first reply\n· 5s · 4 tok/s · ↑ 110 · ↓ 20")
 	a.typeLine("two")
@@ -481,7 +501,9 @@ func TestAMessageTheServerRefusesShowsAsNotSent(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, false)
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("reply hi\n"), "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "status: new session")
+	a.typeLine("hello")
+	a.waitFor(t, "● hi\n· ")
 	if _, err := s.client().Call(t.Context(), "POST", "/sessions/"+a.id()+"/kill", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +523,7 @@ func TestAttachRendersARepliesMarkdownButNotItsBashOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("bash {\"command\":\"cat reply.md\",\"description\":\"Show the reply\"}\nreply-stdout\n"), "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "status: new session")
 	a.typeLine("plan")
 	a.waitFor(t, "✓ Show the reply\n● Plan\n\n  Bold and code:\n\n  1. one\n  2. two\n· 7s · 3.3 tok/s · ↑ 110 · ↓ 20")
 }
@@ -510,7 +532,7 @@ func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, true)
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("reply over tcp\n"))
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "status: new session")
 	a.typeLine("hi")
 	a.waitFor(t, "you: hi\n● over tcp\n· 5s · 4 tok/s · ↑ 110 · ↓ 20")
 	a.tm.Send(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
@@ -526,6 +548,10 @@ func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {
 func TestAttachRefusesBeforeOpeningTheScreen(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, true)
+	latin1 := filepath.Join(s.dir, "latin1.md")
+	if err := os.WriteFile(latin1, []byte("caf\xe9"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, test := range []struct {
 		name     string
 		args     []string
@@ -540,6 +566,16 @@ func TestAttachRefusesBeforeOpeningTheScreen(t *testing.T) {
 		{"no terminal", nil, s.env(), false, 1, "error: hark tui needs a terminal\n"},
 		{"an unknown session", []string{"00000000-0000-7000-8000-000000000009"}, s.env(), true, 1, "error: session 00000000-0000-7000-8000-000000000009 not found\n"},
 		{"a wrong token", nil, map[string]string{"HARK_SERVER": s.address, "HARK_SERVER_TOKEN": "wrong"}, true, 1, "error: invalid HARK_SERVER_TOKEN\n"},
+		{"an unreadable system file", []string{"--system", filepath.Join(s.dir, "none.md")}, s.env(), true, 1, "error: open " + s.dir + "/none.md: no such file or directory\n"},
+		{"an unreadable script", []string{"--runtime", "scripted", "--script", filepath.Join(s.dir, "none.txt")}, s.env(), true, 1, "error: open " + s.dir + "/none.txt: no such file or directory\n"},
+		{"a system file that isn't UTF-8", []string{"--system", latin1}, s.env(), true, 1, "error: " + latin1 + " is not UTF-8 text\n"},
+		{"a script that isn't UTF-8", []string{"--runtime", "scripted", "--script", latin1}, s.env(), true, 1, "error: " + latin1 + " is not UTF-8 text\n"},
+		{"a missing cwd", []string{"--cwd", filepath.Join(s.dir, "none")}, s.env(), true, 1, "error: cwd " + s.dir + "/none does not exist\n"},
+		{"a title that is too long", []string{"--title", strings.Repeat("x", 201)}, s.env(), true, 1, "error: a title is at most 200 characters\n"},
+		{"a title of two lines", []string{"--title", "one\ntwo"}, s.env(), true, 1, "error: a title is one line, with no control characters\n"},
+		{"a blank model", []string{"--model", " "}, s.env(), true, 1, "error: invalid model name \" \": want "},
+		{"a model with a space", []string{"--model", "two words"}, s.env(), true, 1, "error: invalid model name \"two words\": want "},
+		{"a wrong effort", []string{"--effort", "turbo"}, s.env(), true, 1, "error: invalid effort \"turbo\": want one of "},
 		{"no server", nil, map[string]string{"HARK_SERVER": filepath.Join(s.dir, "none.sock")}, true, 1, "error: no hark server at "},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -626,20 +662,6 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-func TestAttachPassesEffortToTheNewSession(t *testing.T) {
-	t.Parallel()
-	s := startServer(t, false)
-	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("reply hi\n"), "--effort", "low", "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted · context 100%")
-	if code, stderr := a.quit("ctrl+d"); code != 0 {
-		t.Fatalf("exit %d, stderr %q", code, stderr)
-	}
-	session, err := s.client().Session(t.Context(), "00000000-0000-7000-8000-000000000001")
-	if err != nil || session.Effort != "low" {
-		t.Errorf("got %+v, %v; want effort low", session, err)
-	}
-}
-
 func TestASubagentsNoticeNamesItByItsTitle(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, false)
@@ -683,7 +705,7 @@ func TestAPastedImageReachesTheAgentAndShowsInTheHistoryAfterARestart(t *testing
 	script := s.script("reply-input\n")
 	shot := picture(t, 30, 20, color.RGBA{0, 128, 255, 255})
 	a := attachWith(t, s.env(), func() ([]byte, error) { return shot, nil }, "--runtime", "scripted", "--script", script, "--cwd", s.dir)
-	a.waitFor(t, "status: sessions 1   scripted")
+	a.waitFor(t, "status: new session")
 
 	a.tm.Type("what is ")
 	a.key("ctrl+v")

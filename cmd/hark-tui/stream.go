@@ -32,6 +32,9 @@ func newFeed(ctx context.Context) *feed {
 
 // follow copies what the stream needs first: by the time it runs, the window may show another session.
 func (m *model) follow() tea.Cmd {
+	if m.isNew() {
+		return nil
+	}
 	// A server from before forks ignores history, and has none to show.
 	f, a, path, since := m.feed, m.api, "/sessions/"+m.session.SessionID+"/events?history=1", m.conv.Last()
 	return func() tea.Msg {

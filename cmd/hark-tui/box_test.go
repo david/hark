@@ -14,7 +14,7 @@ const greyBg = "48;2;60;56;54"
 func boxRows(t *testing.T, m *model) []string {
 	t.Helper()
 	rows := screenRows(t, m)
-	return rows[m.view.Height()+min(1, len(m.alert())) : len(rows)-1]
+	return rows[m.view.Height()+len(m.alertRows()) : len(rows)-1]
 }
 
 func TestTheInputIsADarkGreyBoxLikeTheBands(t *testing.T) {

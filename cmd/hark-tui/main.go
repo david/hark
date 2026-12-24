@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/term"
 
@@ -20,9 +21,10 @@ const usage = `hark tui: a terminal UI for one hark session, for the user; agent
 Usage: hark tui [--title TEXT] [--runtime R] [--model M] [--effort LEVEL] [--cwd DIR] [--system FILE] [--script FILE]
        hark tui ID
 
-A terminal UI for one hark session. Without ID it creates a session, with the
-flags of hark session new; with ID it attaches to that session and replays its
-history first.
+A terminal UI for one hark session. Without ID it opens a new session, with the
+flags of hark session new; the session is created when the first message is
+sent, so quitting before that leaves none behind. With ID it attaches to that
+session and replays its history first.
 
 The terminal window's title is [project] session title, and follows a rename.
 The project is the folder before the first main, master, repo or worktrees in
@@ -30,7 +32,10 @@ the session's cwd, else the cwd's last folder. An untitled session shows as
 "New session".
 
 Keys:
-  Enter                         send the message, and go back to the end
+  Enter                         send the message, and go back to the end; the
+                                first one of a new session creates it, and
+                                goes back into the input if the server
+                                refuses to
   Shift-Enter, Alt-Enter, Ctrl-J
                                 start a new line
   Ctrl-V                        paste: an image in the clipboard (wl-paste, or
@@ -126,6 +131,7 @@ func run(args []string, env environment) int {
 	err = env.run(m)
 	m.cancel()
 	switch {
+	case m.isNew():
 	case m.archived():
 		fmt.Fprintf(env.stderr, "session %s is archived; bring it back with: hark session unarchive %s\n", m.session.SessionID, m.session.SessionID)
 	case !m.killed():
@@ -183,7 +189,6 @@ func parse(args []string) (options, error) {
 }
 
 func open(ctx context.Context, env environment, opts options) (*model, error) {
-	// Before a session is created, so that a mistake in the file leaves none behind.
 	cfg, err := loadConfig(env.getenv)
 	if err != nil {
 		return nil, err
@@ -202,42 +207,56 @@ func open(ctx context.Context, env environment, opts options) (*model, error) {
 	}
 	starting, cancel := context.WithTimeout(ctx, env.timeout)
 	defer cancel()
-	id := opts.id
-	if id == "" {
-		if id, err = create(starting, c, server, opts); err != nil {
-			return nil, requestError(starting, err)
+	var request client.NewSession
+	var session client.Session
+	if opts.id == "" {
+		if request, err = newSessionRequest(server, opts); err != nil {
+			return nil, err
 		}
+		session.Title = request.Title
+		session.Cwd, err = c.CheckNewSession(starting, request)
+	} else {
+		session, err = c.Session(starting, opts.id)
 	}
-	session, err := c.Session(starting, id)
 	if err != nil {
 		return nil, requestError(starting, err)
 	}
 	m := newModel(ctx, c, label, session)
+	m.request = request
 	m.styles.clock.format = cfg.TimeFormat
 	m.copier = copier(clipboardCommand(env.getenv, exec.LookPath))
 	m.paster = imagePaster(env.getenv, exec.LookPath)
 	return m, nil
 }
 
-func create(ctx context.Context, c *client.Client, server string, opts options) (string, error) {
+func newSessionRequest(server string, opts options) (client.NewSession, error) {
 	s := opts.session
 	var err error
 	if s.Cwd, err = client.RequestCwd(server, s.Cwd); err != nil {
-		return "", err
+		return s, err
 	}
 	if opts.system != "" {
-		prompt, err := os.ReadFile(opts.system)
+		prompt, err := readText(opts.system)
 		if err != nil {
-			return "", err
+			return s, err
 		}
 		s.SystemPrompt = string(prompt)
 	}
 	if opts.script != "" {
-		script, err := os.ReadFile(opts.script)
+		script, err := readText(opts.script)
 		if err != nil {
-			return "", err
+			return s, err
 		}
 		s.Script = string(script)
 	}
-	return c.NewSession(ctx, s)
+	return s, nil
+}
+
+// readText refuses what a request can't carry, which the server would refuse only at the first message.
+func readText(path string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err == nil && !utf8.Valid(data) {
+		err = fmt.Errorf("%s is not UTF-8 text", path)
+	}
+	return data, err
 }

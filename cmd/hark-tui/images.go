@@ -480,7 +480,7 @@ func (m *model) images() []tea.Image {
 		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: p.cols, Height: p.rows, Clip: &clip})
 	}
 	if boxes, band := m.draftBoxes(); band > 0 {
-		y := height + min(1, len(m.alert())) + min(1, m.edges()) + m.input.Height() + thumbGap
+		y := height + len(m.alertRows()) + min(1, m.edges()) + m.input.Height() + thumbGap
 		box := image.Rect(0, y, m.width, y+band-thumbGap)
 		for i, at := range boxes {
 			d := m.draft[i]

@@ -19,7 +19,7 @@ func screenRows(t *testing.T, m *model) []string {
 	if len(rows) != m.height {
 		t.Fatalf("%d rows on a screen %d high:\n%s", len(rows), m.height, ansi.Strip(m.View().Content))
 	}
-	if got := m.view.Height() + min(1, len(m.alert())) + m.input.Height() + m.edges() + 1; got != m.height {
+	if got := m.view.Height() + len(m.alertRows()) + m.input.Height() + m.edges() + 1; got != m.height {
 		t.Fatalf("conversation, alert, input, its edges and status take %d rows of %d", got, m.height)
 	}
 	return rows

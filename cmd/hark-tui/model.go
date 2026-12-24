@@ -30,6 +30,7 @@ const (
 )
 
 type api interface {
+	NewSession(ctx context.Context, s client.NewSession) (string, error)
 	Send(ctx context.Context, id, text string, images ...client.Image) (string, error)
 	Interrupt(ctx context.Context, id string) (bool, error)
 	Follow(ctx context.Context, path string, since int64, onEvent func(client.Event) error, onState func(client.State, error)) error
@@ -49,8 +50,14 @@ type headMsg struct {
 	err        error
 }
 
+// notSent is where a message is until it is sent: after everything else.
+const notSent = -1
+
+// at is how many items there were when the message was sent. after is the message sent before it from the queue, whose
+// item may come only later.
 type pendingSend struct {
 	at        int
+	after     string
 	text      string
 	sentAt    time.Time
 	images    []client.Image
@@ -65,24 +72,36 @@ type sentMsg struct {
 	err        error
 }
 
+type createdMsg struct {
+	session client.Session
+	err     error
+}
+
 type interruptedMsg struct {
 	attachment  *attachment
 	interrupted bool
 	err         error
 }
 
-// attachment is what belongs to one session. The rest of the model belongs to the window, whatever session it shows.
+// attachment is what belongs to one session, or to a new one the server doesn't have yet. The rest of the model belongs to the window, whatever session it shows.
 type attachment struct {
 	session   client.Session
 	conv      *conversation.Conversation
 	pending   []*pendingSend
 	renders   map[*conversation.Item]*rendered
 	nextImage int
+	// queue is the messages entered while the session was created, and those entered until they are all sent. The first
+	// is being sent, and its answer sends the next, so that the server gets them in order.
+	queue []*pendingSend
+	// queueSent is the last message of the queue the server took.
+	queueSent string
 }
 
 type model struct {
 	*attachment
 	feed       *feed
+	request    client.NewSession
+	creating   bool
 	api        api
 	label      string
 	timeout    time.Duration
@@ -151,15 +170,23 @@ type rendered struct {
 }
 
 func newAttachment(session client.Session) *attachment {
+	a := &attachment{conv: conversation.New(), renders: map[*conversation.Item]*rendered{}}
+	a.setSession(session)
+	return a
+}
+
+func (a *attachment) setSession(session client.Session) {
 	home := session.Home
 	if home == "" {
 		// An older server sends none, and is most likely on this machine.
 		home, _ = os.UserHomeDir()
 	}
-	conv := conversation.New()
-	conv.SetHome(home)
-	return &attachment{session: session, conv: conv, renders: map[*conversation.Item]*rendered{}}
+	a.session = session
+	a.conv.SetHome(home)
 }
+
+// isNew says whether the session is still to be created, by its first message.
+func (a *attachment) isNew() bool { return a.session.SessionID == "" }
 
 func newModel(ctx context.Context, a api, label string, session client.Session) *model {
 	ctx, cancel := context.WithCancel(ctx)
@@ -207,6 +234,9 @@ func (m *model) attach(a *attachment) tea.Cmd {
 	}
 	m.attachment, m.feed = a, newFeed(m.ctx)
 	m.live, m.conn, m.alertText = false, "connecting…", ""
+	if m.isNew() {
+		m.conn = ""
+	}
 	m.holdNotice("")
 	m.workers, m.sessions = m.tally.count(a.session.SessionID)
 	m.sel, m.atEnd, m.seen, m.still = selection{}, true, 0, ""
@@ -284,7 +314,9 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.titles[msg.id] = msg.title
 		return nil
 	case sentMsg:
-		return m.sent(msg)
+		return tea.Batch(m.sent(msg), m.dequeue(msg.attachment, msg))
+	case createdMsg:
+		return m.created(msg)
 	case clipboardMsg:
 		if msg.attachment != m.attachment {
 			return nil
@@ -381,6 +413,89 @@ func (m *model) submit() tea.Cmd {
 	return m.send(text, images)
 }
 
+// create asks the server for the session of the first message. Messages entered until the answer are sent after it.
+func (m *model) create() tea.Cmd {
+	if m.creating {
+		return nil
+	}
+	m.creating = true
+	m.alertText = ""
+	m.holdNotice("creating the session…")
+	known := m.session
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
+		defer cancel()
+		id, err := m.api.NewSession(ctx, m.request)
+		if err != nil {
+			return createdMsg{err: requestError(ctx, err)}
+		}
+		session, err := m.api.Session(ctx, id)
+		if err != nil {
+			// The session exists: failing here would have Enter create another.
+			session = known
+			session.SessionID, session.Model = id, m.request.Model
+		}
+		return createdMsg{session: session}
+	}
+}
+
+func (m *model) created(msg createdMsg) tea.Cmd {
+	m.creating = false
+	if msg.err != nil {
+		m.holdNotice("")
+		m.alertText = "the session wasn't created: " + cleanError(msg.err.Error())
+		m.takeBack()
+		return nil
+	}
+	m.setSession(msg.session)
+	follow := m.attach(m.attachment)
+	m.queue = slices.Clone(m.pending)
+	return tea.Batch(follow, m.deliver(m.attachment, m.queue[0]))
+}
+
+// dequeue sends a's next queued message once the one before is answered, whatever session shows by then.
+func (m *model) dequeue(a *attachment, answered sentMsg) tea.Cmd {
+	if len(a.queue) == 0 || a.queue[0] != answered.send {
+		return nil
+	}
+	if answered.err == nil {
+		a.queueSent = answered.messageID
+	}
+	a.queue = a.queue[1:]
+	if len(a.queue) == 0 {
+		return nil
+	}
+	a.queue[0].after = a.queueSent
+	return m.deliver(a, a.queue[0])
+}
+
+// takeBack puts the messages of a session that wasn't created back into the input, before what was typed since, and
+// leaves the cursor where it was in that.
+func (m *model) takeBack() {
+	var texts []string
+	var images []draftImage
+	for _, p := range m.pending {
+		texts = append(texts, p.text)
+		for _, image := range p.images {
+			images = append(images, draftImage{number: image.Number, id: imageID(image.Data), data: image.Data, dimensions: dimensions(image.Data)})
+		}
+	}
+	m.pending = nil
+	m.draft = append(images, m.draft...)
+	typed, below, col := m.input.Value(), m.input.LineCount()-1-m.input.Line(), m.input.Column()
+	if typed != "" {
+		texts = append(texts, typed)
+	}
+	m.input.SetValue(strings.Join(texts, "\n"))
+	if typed == "" {
+		return
+	}
+	for row := m.input.Line() - below; m.input.Line() > row; {
+		m.input.CursorUp()
+	}
+	m.input.SetCursorColumn(col)
+}
+
 func (m *model) failed() int {
 	i := len(m.pending) - 1
 	for i >= 0 && m.pending[i].err == nil {
@@ -393,6 +508,8 @@ func (m *model) failed() int {
 // twice, so Ctrl-R waits until the stream is live and has every event the server had when it was pressed.
 func (m *model) checkRetry() tea.Cmd {
 	switch {
+	case m.isNew():
+		return nil
 	case m.failed() < 0:
 		return m.say("nothing to retry")
 	case !m.live:
@@ -428,10 +545,24 @@ func (m *model) retry(msg headMsg) tea.Cmd {
 }
 
 func (m *model) send(text string, images []client.Image) tea.Cmd {
-	m.holdNotice("")
-	p := &pendingSend{at: len(m.conv.Items()), text: text, sentAt: m.now(), images: images}
+	if !m.creating {
+		m.holdNotice("")
+	}
+	p := &pendingSend{at: notSent, text: text, sentAt: m.now(), images: images}
 	m.pending = append(m.pending, p)
-	a, id := m.attachment, m.session.SessionID
+	if m.isNew() {
+		return m.create()
+	}
+	if len(m.queue) > 0 {
+		m.queue = append(m.queue, p)
+		return nil
+	}
+	return m.deliver(m.attachment, p)
+}
+
+func (m *model) deliver(a *attachment, p *pendingSend) tea.Cmd {
+	p.at = len(a.conv.Items())
+	id, text, images := a.session.SessionID, p.text, p.images
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
@@ -441,6 +572,9 @@ func (m *model) send(text string, images []client.Image) tea.Cmd {
 }
 
 func (m *model) interrupt() tea.Cmd {
+	if m.isNew() {
+		return nil
+	}
 	if m.conv.Status() != conversation.Running {
 		return m.say("nothing to interrupt: the session is " + string(m.conv.Status()))
 	}
@@ -493,16 +627,20 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 			m.asked[id] = true
 			lookups = append(lookups, m.lookUp(id))
 		}
+		answered := len(m.pending)
+		m.pending = slices.DeleteFunc(m.pending, func(p *pendingSend) bool {
+			return p.messageID != "" && m.conv.Received(p.messageID)
+		})
+		if len(m.pending) < answered {
+			continue
+		}
 		// The event can beat the send's answer, which may then be lost and fail the send although the server recorded it.
 		if text, label, ok := conversation.SentByUser(e); ok && label == m.label {
-			if i := slices.IndexFunc(m.pending, func(p *pendingSend) bool { return p.messageID == "" && p.text == text }); i >= 0 {
+			if i := slices.IndexFunc(m.pending, func(p *pendingSend) bool { return p.at != notSent && p.messageID == "" && p.text == text }); i >= 0 {
 				m.pending = slices.Delete(m.pending, i, i+1)
 			}
 		}
 	}
-	m.pending = slices.DeleteFunc(m.pending, func(p *pendingSend) bool {
-		return p.messageID != "" && m.conv.Received(p.messageID)
-	})
 	// The status bar says nothing while the stream is live, and "offline" while it retries.
 	switch msg.state {
 	case client.Live:
@@ -572,7 +710,7 @@ func (m *model) redraw() {
 	if m.width == 0 {
 		return
 	}
-	alert := min(1, len(m.alert()))
+	alert := len(m.alertRows())
 	// The input never takes the conversation's last row, so a short terminal keeps its status bar on screen. SetWidth is
 	// what makes the textarea fit its height to a new limit. It is one column short of the window: the box keeps a
 	// grey margin on the right, like the bands.
@@ -713,17 +851,27 @@ func (m *model) nextStart(i int) int {
 
 // A message stays where it was sent, among the items there were then, so a failed one doesn't drift below later turns.
 func (m *model) each(fn func(any)) {
-	at := func(i int) {
-		for _, p := range m.pending {
-			if p.at == i {
-				fn(p)
+	waiting := slices.Clone(m.pending)
+	passed := map[string]bool{"": true}
+	draw := func(here func(*pendingSend) bool) {
+		waiting = slices.DeleteFunc(waiting, func(p *pendingSend) bool {
+			if p.at == notSent || !passed[p.after] || !here(p) {
+				return false
 			}
-		}
+			fn(p)
+			return true
+		})
+	}
+	at := func(i int) {
+		draw(func(p *pendingSend) bool { return p.at <= i })
 	}
 	for i, it := range m.conv.Items() {
 		at(i)
 		if it.FoldedInto == nil {
 			fn(it)
+		}
+		if len(waiting) > 0 {
+			passed[it.MessageID] = true
 		}
 	}
 	busy := m.conv.Status() == conversation.Running
@@ -731,9 +879,14 @@ func (m *model) each(fn func(any)) {
 		fn(working{})
 	}
 	for _, it := range m.conv.Queued() {
+		// A failed one of the queue goes before the messages that wait for a turn, but after the one it was entered after.
+		draw(func(p *pendingSend) bool { return p.after != "" && p.err != nil })
 		fn(it)
+		passed[it.MessageID] = true
 	}
-	at(len(m.conv.Items()))
+	for _, p := range waiting {
+		fn(p)
+	}
 	if !busy && m.working() {
 		fn(working{})
 	}
@@ -840,8 +993,8 @@ func (m *model) View() tea.View {
 		// kept until something else happens.
 		if m.stale || m.still == "" {
 			rows := []string{m.view.View()}
-			if alert := m.alert(); alert != "" {
-				rows = append(rows, colored.failed(ansi.Truncate(alert, m.width, "…")))
+			for _, row := range m.alertRows() {
+				rows = append(rows, colored.failed(row))
 			}
 			status := m.statusRow()
 			rows = append(rows, m.box()...)
@@ -862,7 +1015,7 @@ func (m *model) View() tea.View {
 // The input sits in a box: a row of ▄ above, a row of ▀ below, directly above the status bar. A terminal too short for
 // the conversation to keep a row beside them draws the input without them.
 func (m *model) edges() int {
-	if m.height-min(1, len(m.alert())) >= 5 {
+	if m.height-len(m.alertRows()) >= 5 {
 		return 2
 	}
 	return 0
