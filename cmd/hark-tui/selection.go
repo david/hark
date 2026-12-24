@@ -16,15 +16,25 @@ func (p point) before(q point) bool {
 	return p.line < q.line || p.line == q.line && p.col < q.col
 }
 
-// Points are in the content's lines, not the screen's, so a selection holds still while the view scrolls.
+// Points are in the content's lines, not the screen's, so a selection holds still while the view scrolls, and carry
+// moves them along with their text. While there is a selection the view doesn't follow the end.
 type selection struct {
-	dragging     bool
-	shown        bool
-	anchor, head point
-	x, y, edge   int
-	// A multi-click's pieces are those it chose; a drag's follow from its ends.
-	pieces []piece
+	dragging bool
+	// multi is a multi-click still held down, which moving the mouse further than a jitter turns into a drag.
+	multi, moved bool
+	// up is whether the drag goes up from its anchor.
+	up bool
+	// resume is whether the view goes back to following the end once the selection is gone.
+	resume     bool
+	anchor     point
+	x, y, edge int
+	pieces     []piece
+	text       string
 }
+
+func (s selection) shown() bool { return len(s.pieces) > 0 }
+
+func (s selection) active() bool { return s.dragging || s.shown() }
 
 // A piece is one row's part of the selection: the columns to highlight, and the text to copy for them, with what joins
 // it to the piece before.
@@ -48,13 +58,6 @@ type dragTick int
 
 const dragEvery = 50 * time.Millisecond
 
-func (s selection) span() (point, point) {
-	if s.head.before(s.anchor) {
-		return s.head, s.anchor
-	}
-	return s.anchor, s.head
-}
-
 type copiedMsg struct{ err error }
 
 func (m *model) point(x, y int) point {
@@ -72,55 +75,115 @@ func (m *model) mouse(msg tea.Msg) tea.Cmd {
 	case dragTick:
 		if m.sel.dragging && m.sel.edge != 0 && int(msg) == m.dragTicks {
 			m.scrollEdge()
-			m.sel.head = m.point(m.sel.x, m.sel.y)
-			m.sel.shown = m.sel.head != m.sel.anchor
+			m.reach()
 			return m.tick()
 		}
 	case tea.MouseReleaseMsg:
-		if !m.sel.dragging {
-			return nil
+		if m.sel.dragging {
+			return m.release(msg.X, msg.Y)
 		}
-		// A click on the top row isn't a drag to the edge.
-		if m.sel.shown || msg.X != m.sel.x || msg.Y != m.sel.y {
-			m.drag(msg.X, msg.Y)
-		}
-		m.sel.dragging = false
-		if !m.sel.shown {
-			return nil
-		}
-		m.clicks = clicks{}
-		return m.copy(m.selectedText())
+	case tea.MouseWheelMsg:
+		m.wheel(msg.Button)
 	}
 	return nil
 }
 
 func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
-	m.sel = selection{}
+	m.deselect()
 	if msg.Button != tea.MouseLeft || msg.Y >= m.view.Height() {
 		m.clicks = clicks{}
 		return m.copyNow()
 	}
 	p, now, last := m.point(msg.X, msg.Y), m.now(), m.clicks
-	if last.n == 0 || now.Sub(last.at) >= clickEvery || p.line != last.p.line || max(p.col-last.p.col, last.p.col-p.col) > 1 {
+	m.sel = selection{dragging: true, resume: m.atEnd, anchor: p, x: msg.X, y: msg.Y}
+	m.atEnd = false
+	if last.n == 0 || now.Sub(last.at) >= clickEvery || !near(p, last.p) {
 		m.clicks = clicks{1, now, p}
-		m.sel = selection{dragging: true, anchor: p, head: p, x: msg.X, y: msg.Y}
 		return m.copyNow()
 	}
 	m.clicks = clicks{last.n + 1, now, last.p}
-	m.toCopy = nil
-	m.copyTicks++
-	pieces := m.clicked(last.p, last.n+1)
-	if len(pieces) == 0 {
+	m.dropCopy()
+	m.sel.multi = true
+	m.take(m.clicked(last.p, last.n+1))
+	if !m.sel.shown() {
 		return nil
 	}
-	end := pieces[len(pieces)-1]
-	m.sel = selection{shown: true, pieces: pieces, anchor: point{pieces[0].line, pieces[0].left}, head: point{end.line, end.right - 1}}
-	text, n := m.selectedText(), m.copyTicks
+	return m.copySoon()
+}
+
+// near allows for the mouse moving a little during a multi-click.
+func near(p, q point) bool { return p.line == q.line && max(p.col-q.col, q.col-p.col) <= 1 }
+
+func (m *model) release(x, y int) tea.Cmd {
+	if x != m.sel.x || y != m.sel.y {
+		m.drag(x, y)
+	}
+	m.sel.dragging = false
+	switch {
+	case !m.sel.shown():
+		m.deselect()
+		return nil
+	case m.sel.multi:
+		return nil
+	case !m.sel.moved && m.now().Sub(m.clicks.at) < clickEvery:
+		return m.copySoon()
+	}
+	m.clicks = clicks{}
+	return m.copy(m.sel.text)
+}
+
+func (m *model) wheel(button tea.MouseButton) {
+	switch button {
+	case tea.MouseWheelUp:
+		m.view.ScrollUp(wheelLines)
+	case tea.MouseWheelDown:
+		m.view.ScrollDown(wheelLines)
+	default:
+		return
+	}
+	end := m.showsEnd()
+	switch {
+	case m.sel.dragging:
+		m.sel.resume = end
+		m.moved()
+		m.reach()
+	case m.sel.shown():
+		m.sel.resume, m.atEnd = end, end && button == tea.MouseWheelDown
+	default:
+		m.atEnd = end
+	}
+}
+
+// showsEnd is whether the content's last line is in view, whatever is padded below it.
+func (m *model) showsEnd() bool { return m.view.YOffset()+m.view.Height() >= len(m.lines) }
+
+func (m *model) deselect() {
+	m.atEnd = m.atEnd || m.sel.resume
+	m.sel = selection{}
+}
+
+// take selects the pieces, unless there is no text in them.
+func (m *model) take(pieces []piece) {
+	m.sel.text = textOf(pieces)
+	m.sel.pieces = slices.DeleteFunc(pieces, func(p piece) bool { return strings.TrimSpace(p.text) == "" })
+	if !m.sel.shown() {
+		m.sel.text = ""
+	}
+}
+
+// copySoon copies the selection once no further click can change it.
+func (m *model) copySoon() tea.Cmd {
+	m.dropCopy()
+	text, n := m.sel.text, m.copyTicks
 	m.toCopy = &text
 	return tea.Tick(clickEvery, func(time.Time) tea.Msg { return copyDue(n) })
 }
 
-// copyNow copies what a multi-click chose, once no further click can change it.
+func (m *model) dropCopy() {
+	m.toCopy = nil
+	m.copyTicks++
+}
+
 func (m *model) copyNow() tea.Cmd {
 	if m.toCopy == nil {
 		return nil
@@ -141,6 +204,14 @@ func (m *model) copy(text string) tea.Cmd {
 
 // The view has nothing above its top row, so that row is the top edge; held at an edge, the drag keeps scrolling.
 func (m *model) drag(x, y int) tea.Cmd {
+	if !m.sel.moved && near(m.point(x, y), m.sel.anchor) {
+		m.sel.x, m.sel.y = x, y
+		if !m.sel.multi {
+			m.reach()
+		}
+		return nil
+	}
+	m.moved()
 	was := m.sel.edge
 	m.sel.edge = 0
 	switch {
@@ -151,13 +222,30 @@ func (m *model) drag(x, y int) tea.Cmd {
 	}
 	m.sel.x, m.sel.y = x, y
 	m.scrollEdge()
-	m.sel.head = m.point(x, y)
-	m.sel.shown = m.sel.head != m.sel.anchor
+	m.reach()
 	if m.sel.edge != 0 && was == 0 {
 		m.dragTicks++
 		return m.tick()
 	}
 	return nil
+}
+
+func (m *model) moved() {
+	if m.sel.multi {
+		m.dropCopy()
+	}
+	m.sel.moved, m.sel.multi, m.clicks = true, false, clicks{}
+}
+
+// reach selects from the anchor to the mouse.
+func (m *model) reach() {
+	head := m.point(m.sel.x, m.sel.y)
+	if head == m.sel.anchor {
+		m.take(nil)
+		return
+	}
+	m.sel.up = head.before(m.sel.anchor)
+	m.take(m.between(m.sel.anchor, head))
 }
 
 func (m *model) tick() tea.Cmd {
@@ -171,31 +259,26 @@ func (m *model) scrollEdge() {
 		m.view.ScrollUp(1)
 	case 1:
 		m.view.ScrollDown(1)
+		m.sel.resume = m.sel.resume || m.showsEnd()
 	}
-	m.atEnd = m.view.AtBottom()
 }
 
-func (m *model) selectedText() string {
+func textOf(pieces []piece) string {
 	var b strings.Builder
-	for _, p := range m.selected() {
+	for _, p := range pieces {
 		b.WriteString(p.text)
 	}
 	return b.String()
 }
 
-// selected is the selection's one account of itself: the copy is its text and the highlight its columns.
-func (m *model) selected() []piece {
-	if m.sel.pieces != nil {
-		return m.sel.pieces
-	}
-	return m.between(m.sel.span())
-}
-
 // between is what a drag from one point to the other selects, less the empty rows at its ends.
 func (m *model) between(from, to point) []piece {
+	if to.before(from) {
+		from, to = to, from
+	}
 	var out []piece
 	end := 0
-	for i := max(0, from.line); i <= to.line && i < len(m.lines); i++ {
+	for i := max(m.above, from.line); i <= to.line && i < len(m.lines); i++ {
 		r := m.rowAt(i)
 		if r.kind == hiddenRow {
 			continue
@@ -234,26 +317,26 @@ func (m *model) between(from, to point) []piece {
 }
 
 func (m *model) rowAt(line int) row {
-	i, _ := slices.BinarySearch(m.starts, line+1)
-	if i == 0 || line-m.starts[i-1] >= len(m.partRows[i-1]) {
+	i, at := m.layout().at(line)
+	if i < 0 || at >= len(m.partRows[i]) {
 		return row{}
 	}
-	return m.partRows[i-1][line-m.starts[i-1]]
+	return m.partRows[i][at]
 }
 
 // clicked is what the nth click at a point selects: a word, then its sentence or line, then its block.
 func (m *model) clicked(p point, n int) []piece {
-	i, _ := slices.BinarySearch(m.starts, p.line+1)
-	if i == 0 || p.line-m.starts[i-1] >= len(m.partRows[i-1]) {
+	i, at := m.layout().at(p.line)
+	if i < 0 || at >= len(m.partRows[i]) {
 		return nil
 	}
-	rows, at := m.partRows[i-1], p.line-m.starts[i-1]
+	rows, start := m.partRows[i], m.starts[i]
 	kind := rows[at].kind
 	if kind == hiddenRow || kind == blankRow {
 		return nil
 	}
 	if rows[at].columns != nil {
-		return choose(tableCell(rows, at, m.starts[i-1], p.col), p, n, proseRow)
+		return choose(tableCell(rows, at, start, p.col), p, n, proseRow)
 	}
 	first := at
 	for !rows[first].first && first > 0 && rows[first-1].kind == kind {
@@ -264,7 +347,7 @@ func (m *model) clicked(p point, n int) []piece {
 		if j > first {
 			cells = append(cells, cell{text: rows[j].separator(), line: -1})
 		}
-		cells = append(cells, rows[j].cells(m.starts[i-1]+j, rows[j].start)...)
+		cells = append(cells, rows[j].cells(start+j, rows[j].start)...)
 	}
 	return choose(cells, p, n, kind)
 }
@@ -342,11 +425,11 @@ func choose(cells []cell, p point, n int, kind rowKind) []piece {
 }
 
 func (m *model) highlight(lines []string) []string {
-	if !m.sel.shown {
+	if !m.sel.shown() {
 		return lines
 	}
 	lines = append([]string(nil), lines...)
-	for _, p := range m.selected() {
+	for _, p := range m.sel.pieces {
 		if p.left >= p.right || p.line >= len(lines) {
 			continue
 		}

@@ -214,7 +214,7 @@ func TestACopyOfYourMessageIsWhatItShows(t *testing.T) {
 		m, copied := copying(t, 40)
 		m.events(fromYou(1, "m1", c.text))
 		drag(t, m, c.x0, c.y0, c.x1, c.y1)
-		if !slices.Equal(*copied, []string{c.want}) {
+		if !slices.Equal(*copied, copies(c.want)) {
 			t.Errorf("%s: copied %q, want %q of %q", name, *copied, c.want, ansi.Strip(strings.Join(m.lines, "\n")))
 		}
 	}

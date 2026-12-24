@@ -209,7 +209,7 @@ func TestADoubleClickCopiesAWord(t *testing.T) {
 	for _, x := range []int{0, 4, 20} {
 		multiClick(t, m, x, 0, 2)
 	}
-	if len(*copied) != 0 || m.sel.shown {
+	if len(*copied) != 0 || m.sel.shown() {
 		t.Errorf("a double-click on no word copied %q", *copied)
 	}
 }
@@ -318,7 +318,7 @@ func TestClicksCountOnlyWhenQuickAndInOnePlace(t *testing.T) {
 	}
 	now = now.Add(clickEvery)
 	perform(t, m, press(m, 5, 0))
-	if m.sel.shown || len(highlighted(m)) != 0 {
+	if m.sel.shown() || len(highlighted(m)) != 0 {
 		t.Error("a slow third click didn't clear the selection")
 	}
 	if want := []string{"two"}; !slices.Equal(*copied, want) {
@@ -326,7 +326,7 @@ func TestClicksCountOnlyWhenQuickAndInOnePlace(t *testing.T) {
 	}
 	for _, at := range []point{{0, 10}, {2, 2}, {0, 2}} {
 		perform(t, m, press(m, at.col, at.line))
-		if m.sel.shown {
+		if m.sel.shown() {
 			t.Errorf("a click elsewhere, at %v, selected something", at)
 		}
 	}
@@ -364,7 +364,7 @@ func TestAKeyRightAfterAMultiClickStillCopies(t *testing.T) {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	perform(t, m, cmd)
 	perform(t, m, due)
-	if want := []string{"two"}; !slices.Equal(*copied, want) || m.sel.shown {
+	if want := []string{"two"}; !slices.Equal(*copied, want) || m.sel.shown() {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }
@@ -434,7 +434,7 @@ func TestAQuadrupleClickOnBlankCodeSelectsNothing(t *testing.T) {
 	m, copied := selecting(t, 40, nil)
 	m.events(appended(1, "```\n   \n\t\n```"))
 	multiClick(t, m, 4, 0, 4)
-	if len(*copied) != 0 || m.sel.shown {
+	if len(*copied) != 0 || m.sel.shown() {
 		t.Errorf("copied %q", *copied)
 	}
 }
@@ -445,8 +445,7 @@ func TestEveryEntrysLinesCanBeClicked(t *testing.T) {
 	m := &model{parts: []any{failed}, partRows: [][]row{rows}, starts: []int{0}, ends: []int{len(rows)}, lines: texts(rows)}
 	last := len(rows) - 1
 	for _, n := range []int{3, 4} {
-		m.sel = selection{shown: true, pieces: m.clicked(point{last, 6}, n)}
-		if got := m.selectedText(); got != failed.Errors[0] {
+		if got := textOf(m.clicked(point{last, 6}, n)); got != failed.Errors[0] {
 			t.Errorf("%d clicks: got %q", n, got)
 		}
 	}
@@ -583,11 +582,11 @@ func TestACopyIsTheTextAtAnyWidth(t *testing.T) {
 		width := 4 + random.IntN(40)
 		rows := band(bandText{rows: literalRows(text, width, lineRow), tall: true}, bandIcon, "", nil, width, defaultTheme.you, 0)
 		m := &model{parts: []any{nil}, partRows: [][]row{rows}, starts: []int{0}, ends: []int{len(rows)}, lines: texts(rows)}
-		m.sel = selection{shown: true, head: point{len(rows), 0}}
-		if got, want := m.selectedText(), strings.ReplaceAll(text, "\t", "    "); tidy(got) != tidy(want) {
+		pieces := m.between(point{}, point{len(rows), 0})
+		if got, want := textOf(pieces), strings.ReplaceAll(text, "\t", "    "); tidy(got) != tidy(want) {
 			t.Fatalf("at %d, copied %q, want %q", width, got, want)
 		}
-		for _, p := range m.selected() {
+		for _, p := range pieces {
 			if shown := strings.ReplaceAll(ansi.Strip(ansi.Cut(m.lines[p.line], p.left, p.right)), "\r", ""); !strings.HasSuffix(p.text, shown) {
 				t.Fatalf("at %d, row %d shows %q for %q", width, p.line, shown, p.text)
 			}

@@ -145,7 +145,7 @@ func TestACopyOfAFailedMessageHoldsOnlyItsText(t *testing.T) {
 		// From inside the error, there is nothing of the message to copy.
 		copied = nil
 		drag(t, m, 0, m.ends[0]-4, 79, m.ends[0]-1)
-		if len(copied) != 1 || strings.TrimSpace(copied[0]) != "" {
+		if len(copied) != 0 {
 			t.Errorf("from the error: copied %q", copied)
 		}
 	}

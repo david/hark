@@ -225,7 +225,7 @@ func TestACopyOfOneRowMessagesHoldsOnlyTheirText(t *testing.T) {
 			t.Fatalf("set up: %q", ansi.Strip(m.lines[5]))
 		}
 		drag(t, m, c.x0, c.y0, c.x1, c.y1)
-		if want := []string{c.want}; !slices.Equal(copied, want) {
+		if want := copies(c.want); !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)
 		}
 	}
@@ -334,7 +334,7 @@ func TestACopyOfAnotherSessionsOneRowMessageHoldsOnlyWhatItSays(t *testing.T) {
 			t.Fatalf("%s: set up: not one row: %q", name, m.block(t))
 		}
 		drag(t, m, c.x0, 1, c.x1, 1)
-		if want := []string{c.want}; !slices.Equal(copied, want) {
+		if want := copies(c.want); !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)
 		}
 	}

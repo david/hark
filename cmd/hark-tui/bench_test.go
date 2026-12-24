@@ -80,3 +80,26 @@ func BenchmarkTickWithARunningCommand(b *testing.B) {
 		m.View()
 	}
 }
+
+func BenchmarkADeltaInALongSession(b *testing.B) {
+	for name, clicks := range map[string]int{"nothing selected": 0, "a word selected": 2, "all selected": -1} {
+		b.Run(name, func(b *testing.B) {
+			m := longSession(b, 1000)
+			e := &events{position: 100000}
+			for range clicks {
+				press(m, 3, 20)
+			}
+			if clicks < 0 {
+				m.sel.dragging = true
+				m.take(m.between(point{}, point{len(m.lines), 0}))
+			}
+			for b.Loop() {
+				e.list = nil
+				m.events(e.add("assistant-text-appended.v1", `{"messageId":"new","text":"word "}`).list...)
+			}
+			if (clicks != 0) != m.sel.shown() {
+				b.Fatal("the selection is gone, or there never was none")
+			}
+		})
+	}
+}

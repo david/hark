@@ -135,6 +135,9 @@ type model struct {
 	partRows   [][]row
 	starts     []int
 	ends       []int
+	above      int
+	below      int
+	painted    painted
 	copier     func(string) error
 	seen       int
 	content    string
@@ -154,8 +157,12 @@ type model struct {
 type drawn struct {
 	revision, width, titles int
 	cell                    cellSize
-	shown                   bool
-	from, to                point
+}
+
+// painted is what the view's content holds beyond the lines.
+type painted struct {
+	pieces       []piece
+	above, below int
 }
 
 type drawnSend struct {
@@ -238,8 +245,8 @@ func (m *model) attach() tea.Cmd {
 	}
 	m.holdNotice("")
 	m.workers, m.sessions = m.tally.count(m.session.SessionID)
-	m.sel, m.atEnd, m.seen, m.still = selection{}, true, 0, ""
-	m.lines, m.parts, m.starts, m.ends, m.placed = nil, nil, nil, nil, nil
+	m.sel, m.clicks, m.atEnd, m.seen, m.still = selection{}, clicks{}, true, 0, ""
+	m.lines, m.parts, m.partRows, m.starts, m.ends, m.placed, m.above = nil, nil, nil, nil, nil, nil, 0
 	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
 	m.view.SetContent("")
 	return m.follow()
@@ -268,14 +275,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.sel, m.clicks = selection{}, clicks{}
+		m.deselect()
+		m.clicks = clicks{}
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(msg.Width - 1)
 		m.view.SetWidth(msg.Width)
 		return nil
 	case tea.ImageSupportMsg:
 		if cell := (cellSize{msg.CellWidth, msg.CellHeight}); cell != m.styles.cell {
-			m.sel, m.clicks = selection{}, clicks{}
+			m.deselect()
+			m.clicks = clicks{}
 			m.styles.cell = cell
 		}
 		return nil
@@ -285,16 +294,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case tea.KeyPressMsg:
 		m.clicks = clicks{}
 		return tea.Batch(m.copyNow(), m.key(msg))
-	case tea.MouseWheelMsg:
-		switch msg.Button {
-		case tea.MouseWheelUp:
-			m.view.ScrollUp(wheelLines)
-		case tea.MouseWheelDown:
-			m.view.ScrollDown(wheelLines)
-		}
-		m.atEnd = m.view.AtBottom()
-		return nil
-	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, dragTick:
+	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg, dragTick:
 		return m.mouse(msg)
 	case copyDue:
 		if int(msg) != m.copyTicks {
@@ -349,7 +349,7 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 }
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
-	m.sel = selection{}
+	m.deselect()
 	switch msg.String() {
 	case "ctrl+c", "ctrl+d":
 		m.cancel()
@@ -590,11 +590,10 @@ func (m *model) sent(msg sentMsg) tea.Cmd {
 		}
 		return nil
 	}
+	msg.send.messageID = msg.messageID
 	if m.conv.Received(msg.messageID) {
 		m.dropPending(msg.send)
-		return nil
 	}
-	msg.send.messageID = msg.messageID
 	return nil
 }
 
@@ -718,26 +717,26 @@ func (m *model) redraw() {
 		m.input.MinHeight, m.input.MaxHeight = min(inputHeight, limit), limit
 		m.input.SetWidth(m.width - 1)
 	}
-	if height := m.height - m.input.Height() - 1 - alert - m.edges() - m.draftBand(); height != m.view.Height() {
+	was := m.view.Height()
+	if height := m.height - m.input.Height() - 1 - alert - m.edges() - m.draftBand(); height != was {
 		m.view.SetHeight(max(1, height))
 	}
-	m.view.SetYOffset(m.view.YOffset())
-	top, within, gap := m.top()
-	if m.changed() {
-		m.rebuild()
+	if !m.sel.active() {
+		m.view.SetYOffset(m.view.YOffset())
 	}
-	if it, ok := top.(*conversation.Item); ok && it.FoldedInto != nil {
-		top, within, gap = it.FoldedInto, 0, false
+	at, rebuilt := m.view.YOffset()-m.above, m.changed()
+	if rebuilt {
+		at = m.move(m.view.YOffset(), was)
 	}
-	if !m.atEnd {
-		if i := slices.Index(m.parts, top); i >= 0 {
-			if gap {
-				m.view.SetYOffset(m.nextStart(i) - 1)
-			} else {
-				m.view.SetYOffset(min(m.starts[i]+within, m.ends[i]-1))
-			}
-		}
-		m.atEnd = m.view.AtBottom()
+	if m.atEnd || !m.sel.active() {
+		m.pad(0)
+		m.paint(rebuilt)
+		m.view.SetYOffset(at)
+		m.atEnd = m.atEnd || m.view.AtBottom()
+	} else {
+		m.pad(at)
+		m.paint(rebuilt)
+		m.view.SetYOffset(at + m.above)
 	}
 	if m.atEnd {
 		m.view.GotoBottom()
@@ -745,12 +744,46 @@ func (m *model) redraw() {
 	}
 }
 
+// move rebuilds the content, and says which of its lines the view should begin at, so that a selection stays where it
+// was on the screen, or else the entry at the top.
+func (m *model) move(offset, height int) int {
+	at := offset - m.above
+	top, within, gap := m.top()
+	var c *carrier
+	var grips []point
+	if m.sel.active() || m.clicks.n > 0 && m.now().Sub(m.clicks.at) < clickEvery {
+		grips = m.grips(height)
+		c = &carrier{was: m.layout(), twins: map[int]*twin{}}
+		m.parts, m.partRows, m.starts = nil, nil, nil
+	}
+	m.rebuild()
+	if c != nil {
+		c.is = m.layout()
+		m.carry(c)
+	}
+	for _, grip := range grips {
+		if now, ok := c.point(grip); ok {
+			return now.line - (grip.line - offset)
+		}
+	}
+	if it, ok := top.(*conversation.Item); ok && it.FoldedInto != nil {
+		top, within, gap = it.FoldedInto, 0, false
+	}
+	i := slices.Index(m.parts, top)
+	switch {
+	case i < 0:
+		return at
+	case gap:
+		return m.nextStart(i) - 1
+	}
+	return min(m.starts[i]+within, m.ends[i]-1)
+}
+
+func (m *model) layout() layout { return layout{m.parts, m.partRows, m.starts, m.above} }
+
 // A spinner tick or a key mustn't rebuild a long conversation, so the content is rebuilt only when what it shows changed.
 func (m *model) changed() bool {
-	key := drawn{revision: m.conv.Revision(), width: m.width, cell: m.styles.cell, titles: len(m.titles), shown: m.sel.shown}
-	if key.shown {
-		key.from, key.to = m.sel.span()
-	}
+	key := drawn{revision: m.conv.Revision(), width: m.width, cell: m.styles.cell, titles: len(m.titles)}
 	same := key == m.drawn && len(m.drawnSends) == len(m.pending)
 	for i := 0; same && i < len(m.pending); i++ {
 		same = m.drawnSends[i] == drawnSend{m.pending[i], m.pending[i].err != nil}
@@ -769,6 +802,7 @@ func (m *model) changed() bool {
 func (m *model) rebuild() {
 	var b strings.Builder
 	m.parts, m.partRows, m.starts, m.ends, m.placed = m.parts[:0], m.partRows[:0], m.starts[:0], m.ends[:0], m.placed[:0]
+	m.above = 0
 	line := 0
 	m.each(func(part any) {
 		var text string
@@ -823,7 +857,15 @@ func (m *model) rebuild() {
 	if len(m.parts) > 0 {
 		m.lines = append(m.lines, "")
 	}
-	if content := strings.Join(m.highlight(m.lines), "\n"); content != m.content {
+}
+
+func (m *model) paint(rebuilt bool) {
+	now := painted{m.sel.pieces, m.above, m.below}
+	if !rebuilt && now.above == m.painted.above && now.below == m.painted.below && slices.Equal(now.pieces, m.painted.pieces) {
+		return
+	}
+	m.painted = now
+	if content := strings.Join(m.highlight(m.lines), "\n") + strings.Repeat("\n", m.below); content != m.content {
 		m.content = content
 		m.view.SetContent(content)
 	}
@@ -832,11 +874,14 @@ func (m *model) rebuild() {
 // Rewrapping changes line numbers, so a view scrolled up holds on to the entry at its top, and the line within it.
 func (m *model) top() (part any, within int, gap bool) {
 	offset := m.view.YOffset()
-	i, _ := slices.BinarySearch(m.starts, offset+1)
-	if i == 0 {
+	if len(m.parts) == 0 {
 		return nil, 0, false
 	}
-	return m.parts[i-1], offset - m.starts[i-1], offset >= m.ends[i-1]
+	i, within := m.layout().at(offset)
+	if i < 0 {
+		return m.parts[0], offset - m.starts[0], false
+	}
+	return m.parts[i], within, offset >= m.ends[i]
 }
 
 // Calls in a run that's still going stack without a blank line between them.

@@ -37,6 +37,14 @@ func drag(t *testing.T, m *model, x0, y0, x1, y1 int) {
 	perform(t, m, cmd)
 }
 
+// copies is what a drag over the text puts on the clipboard: nothing when there is no text.
+func copies(text string) []string {
+	if text == "" {
+		return nil
+	}
+	return []string{text}
+}
+
 func TestDraggingSelectsTextHighlightsItAndCopiesIt(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	var copied []string
@@ -71,7 +79,7 @@ func TestACopyTheLocalToolRefusesSaysSo(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.copier = func(string) error { return errors.New("boom") }
 	m.events(received(1, "m1", "alpha beta"))
-	drag(t, m, 0, 0, 3, 0)
+	drag(t, m, 0, 1, 8, 1)
 	if !strings.Contains(m.snapshot, "· copied with OSC 52 only: boom") {
 		t.Errorf("got:\n%s", m.snapshot)
 	}

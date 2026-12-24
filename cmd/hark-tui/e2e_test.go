@@ -541,9 +541,9 @@ func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {
 	a.waitFor(t, "you: hi\n● over tcp\n· 5s · 4 tok/s · ↑ 110 · ↓ 20")
 	// The notice lasts 4 seconds, and the count comes on a stream of its own, maybe later than that.
 	a.waitFor(t, "status: sessions 1   ")
-	a.tm.Send(tea.MouseClickMsg{X: 0, Y: 0, Button: tea.MouseLeft})
-	a.tm.Send(tea.MouseMotionMsg{X: 6, Y: 0, Button: tea.MouseLeft})
-	a.tm.Send(tea.MouseReleaseMsg{X: 6, Y: 0, Button: tea.MouseLeft})
+	a.tm.Send(tea.MouseClickMsg{X: 0, Y: 1, Button: tea.MouseLeft})
+	a.tm.Send(tea.MouseMotionMsg{X: 6, Y: 1, Button: tea.MouseLeft})
+	a.tm.Send(tea.MouseReleaseMsg{X: 6, Y: 1, Button: tea.MouseLeft})
 	a.waitFor(t, "status: sessions 1 · copied")
 	session, err := s.client().Session(t.Context(), a.id())
 	if err != nil || session.Cwd != s.cfg.Home || session.Home != s.cfg.Home {

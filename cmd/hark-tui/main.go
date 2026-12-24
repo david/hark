@@ -53,6 +53,9 @@ Keys:
                                 added; at the top or bottom edge it scrolls;
                                 most terminals still select natively with
                                 Shift held down
+                                while text is selected, the view stays put;
+                                a click clears it, and goes back to the end
+                                if the view was there before
   double-click                  select and copy a word, path or URL
   triple-click                  the sentence; in code or output, the line
   quadruple-click               the paragraph, list item, table cell or code

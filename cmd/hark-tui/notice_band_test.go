@@ -185,7 +185,7 @@ func TestAFailedTurnsErrorCanBeCopied(t *testing.T) {
 		m, copied := copying(t, 40)
 		m.events(fromChild(1, "m1", finished("error", c.error)))
 		drag(t, m, c.x0, c.y0, c.x1, c.y1)
-		if want := []string{c.want}; !slices.Equal(*copied, want) {
+		if want := copies(c.want); !slices.Equal(*copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, *copied, want)
 		}
 	}
