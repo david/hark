@@ -63,6 +63,10 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, ev
 	result := runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "end_turn"}
 	var stdout string
 	send := func(e runtimes.Event) bool {
+		// With both ready, select picks either: a stopped turn could go on.
+		if ctx.Err() != nil {
+			return false
+		}
 		select {
 		case events <- e:
 			return true
