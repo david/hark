@@ -204,9 +204,9 @@ func TestAWrittenMessageFromAnotherSessionKeepsItsThumbnailsAboveTheFooter(t *te
 	it := &conversation.Item{Kind: conversation.UserMessage, From: "session:abc", Text: "look", Images: []conversation.Image{{Number: 1}}}
 	text := colored.render(it, 40)
 	rows := strings.Split(ansi.Strip(text), "\n")
-	row, x, ok := colored.thumbsAt(it, text)
-	if !ok || x != bandEdge || row != 3 || len(rows) != row+thumbRows+bandFoot+1 {
-		t.Errorf("thumbnails at %d,%d (%v) of %q", row, x, ok, rows)
+	row, boxes, ok := colored.thumbsAt(it, text, 40)
+	if !ok || len(boxes) != 1 || boxes[0].Min.X != bandEdge || row != 3 || len(rows) != row+thumbRows+bandFoot+1 {
+		t.Errorf("thumbnails at %d, %v (%v) of %q", row, boxes, ok, rows)
 	}
 }
 

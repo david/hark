@@ -28,38 +28,62 @@ import (
 )
 
 const (
-	// The most rows a thumbnail takes, and what one of unknown dimensions does.
+	// The most rows and columns a thumbnail takes.
 	thumbRows = 4
-	thumbCols = 10
-	// One empty row parts the text from its pictures.
-	thumbGap    = 1
-	thumbPixels = 240
+	thumbCols = 30
+	// What one of unknown dimensions takes in columns, and how wide a picture may be enlarged to.
+	thumbSmallCols = 10
+	// One empty row parts the text from its pictures, and one empty column a picture from the next.
+	thumbGap = 1
+	// The pixels a kept thumbnail needs to fill thumbCols by thumbRows sharply, in cells of up to 20x50 pixels.
+	thumbWidth  = thumbCols * 20
+	thumbHeight = thumbRows * 50
 )
 
 // cellSize is a cell of the terminal in pixels. Its zero value is the size Bubble Tea assumes until the terminal tells.
 type cellSize struct{ width, height int }
 
-// rowsFor is how many rows a picture takes when it is as big as fits in thumbCols by thumbRows. It comes from the
-// dimensions its message holds, never from the loaded picture, so loading one can't move the text.
-func (c cellSize) rowsFor(d conversation.Dimensions) int {
+// box is how many columns and rows a picture takes, at most room columns. It comes from the dimensions its message
+// holds, never from the loaded picture, so loading one can't move the text. A small picture is enlarged only as far as
+// thumbSmallCols by thumbRows allows, so an icon doesn't become a banner.
+func (c cellSize) box(d conversation.Dimensions, room int) (cols, rows int) {
+	room = max(room, 1)
 	if d.Width <= 0 || d.Height <= 0 {
-		return thumbRows
+		return min(thumbSmallCols, room), thumbRows
 	}
 	if c.width <= 0 || c.height <= 0 {
 		c = cellSize{10, 20}
 	}
-	rows := math.Ceil(float64(thumbCols*c.width) * float64(d.Height) / (float64(d.Width) * float64(c.height)))
-	return int(min(max(rows, 1), thumbRows))
+	// The scales at which the picture is a cell wide, and a cell tall.
+	perCol, perRow := float64(c.width)/float64(d.Width), float64(c.height)/float64(d.Height)
+	largest := max(1, min(thumbSmallCols*perCol, thumbRows*perRow))
+	room = min(room, thumbCols)
+	scale := min(float64(room)*perCol, thumbRows*perRow, largest)
+	// A rounding error mustn't cost a whole cell.
+	cells := func(n float64, most int) int { return int(min(max(math.Ceil(n-1e-6), 1), float64(most))) }
+	return cells(scale/perCol, room), cells(scale/perRow, thumbRows)
 }
 
-// band is how many rows a message's pictures take below its text: the empty row, then the tallest picture's. Without
-// pictures it is 0.
-func (c cellSize) band(images []conversation.Image) int {
-	rows := 0
-	for _, image := range images {
-		rows = max(rows, thumbGap+c.rowsFor(image.Dimensions))
+// boxes are where pictures go in a block width columns wide, side by side from its left edge, their rows counted from
+// the first one's top, and how many rows the block keeps for them below its text: the empty row, then the tallest
+// picture's. Without pictures that is 0. Each fits the block by itself; those that don't fit beside it are cut off.
+func (c cellSize) boxes(pictures []conversation.Dimensions, width int) (boxes []image.Rectangle, band int) {
+	x := bandEdge
+	for _, d := range pictures {
+		cols, rows := c.box(d, bandInner(width))
+		boxes = append(boxes, image.Rect(x, 0, x+cols, rows))
+		x += cols + 1
+		band = max(band, thumbGap+rows)
 	}
-	return rows
+	return boxes, band
+}
+
+func shapes(images []conversation.Image) []conversation.Dimensions {
+	var all []conversation.Dimensions
+	for _, image := range images {
+		all = append(all, image.Dimensions)
+	}
+	return all
 }
 
 func dimensions(data []byte) conversation.Dimensions {
@@ -346,16 +370,22 @@ func (m *model) uploads() ([]client.Image, string) {
 
 func megabytes(n int) float64 { return float64(n) / (1 << 20) }
 
-// The rows the draft's thumbnails take in the input's box; a short terminal keeps them for the conversation.
-func (m *model) draftBand() int {
-	if len(m.draft) == 0 || m.height < 16 {
-		return 0
+// draftBoxes are where the draft's thumbnails go in the input's box and the rows they take there; a short terminal
+// keeps the rows for the conversation.
+func (m *model) draftBoxes() ([]image.Rectangle, int) {
+	if m.height < 16 {
+		return nil, 0
 	}
-	rows := 0
+	var pictures []conversation.Dimensions
 	for _, d := range m.draft {
-		rows = max(rows, thumbGap+m.styles.cell.rowsFor(d.dimensions))
+		pictures = append(pictures, d.dimensions)
 	}
-	return rows
+	return m.styles.cell.boxes(pictures, m.width)
+}
+
+func (m *model) draftBand() int {
+	_, band := m.draftBoxes()
+	return band
 }
 
 // thumb is a picture's thumbnail, once fetched; img stays nil for a picture that can't be decoded, which shows only
@@ -371,10 +401,10 @@ type thumbMsg struct {
 	err error
 }
 
-// placement is where a thumbnail of the conversation goes: its row in the content, its column and its rows.
+// placement is where a thumbnail of the conversation goes: its row in the content, its column and its size.
 type placement struct {
-	line, x, rows, number int
-	id                    string
+	line, x, cols, rows, number int
+	id                          string
 }
 
 // fetch asks for the thumbnails of the conversation that show, or nearly, and aren't cached.
@@ -425,9 +455,9 @@ func (m *model) images() []tea.Image {
 		if y+p.rows <= 0 || y >= height || t == nil || t.img == nil {
 			continue
 		}
-		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: thumbCols, Height: p.rows, Clip: &clip})
+		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: p.cols, Height: p.rows, Clip: &clip})
 	}
-	if band := m.draftBand(); band > 0 {
+	if boxes, band := m.draftBoxes(); band > 0 {
 		y := height + min(1, len(m.alert())) + min(1, m.edges()) + m.input.Height() + thumbGap
 		box := image.Rect(0, y, m.width, y+band-thumbGap)
 		for i, d := range m.draft {
@@ -435,16 +465,14 @@ func (m *model) images() []tea.Image {
 			if t == nil || t.img == nil {
 				continue
 			}
-			images = append(images, tea.Image{Image: t.img, Key: d.id, X: thumbX(1, i), Y: y, Width: thumbCols, Height: m.styles.cell.rowsFor(d.dimensions), Clip: &box})
+			images = append(images, tea.Image{Image: t.img, Key: d.id, X: boxes[i].Min.X, Y: y, Width: boxes[i].Dx(), Height: boxes[i].Dy(), Clip: &box})
 		}
 	}
 	return images
 }
 
-func thumbX(left, i int) int { return left + i*(thumbCols+1) }
-
-// thumbnail decodes a picture and shrinks it, so a screenshot isn't kept, or sent to the terminal, at full size. A
-// format Go can't decode, such as WebP, gives nil.
+// thumbnail decodes a picture and shrinks it, so a screenshot isn't kept in memory at full size, by the most that still
+// leaves enough pixels for the biggest box. A format Go can't decode, such as WebP, gives nil.
 func thumbnail(data []byte) image.Image {
 	src, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
@@ -455,7 +483,7 @@ func thumbnail(data []byte) image.Image {
 	if w == 0 || h == 0 {
 		return nil
 	}
-	scale := max(1, (max(w, h)+thumbPixels-1)/thumbPixels)
+	scale := max(1, w/thumbWidth, h/thumbHeight)
 	if scale == 1 {
 		return src
 	}

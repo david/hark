@@ -619,9 +619,9 @@ func (m *model) rebuild() {
 		}
 		m.starts = append(m.starts, line)
 		if it, ok := part.(*conversation.Item); ok {
-			if row, x, ok := m.styles.thumbsAt(it, text); ok {
+			if row, boxes, ok := m.styles.thumbsAt(it, text, m.width); ok {
 				for i, image := range it.Images {
-					m.placed = append(m.placed, placement{line: line + row, x: thumbX(x, i), rows: m.styles.cell.rowsFor(image.Dimensions), number: image.Number, id: image.ID})
+					m.placed = append(m.placed, placement{line: line + row, x: boxes[i].Min.X, cols: boxes[i].Dx(), rows: boxes[i].Dy(), number: image.Number, id: image.ID})
 				}
 			}
 		}

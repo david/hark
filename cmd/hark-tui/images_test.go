@@ -590,28 +590,108 @@ func (m *model) load() {
 	}
 }
 
-func TestAPictureTakesOnlyTheRowsItNeeds(t *testing.T) {
+func TestAPictureTakesOnlyTheCellsItNeeds(t *testing.T) {
 	for _, c := range []struct {
-		cell          cellSize
-		width, height int
-		want          int
+		name                string
+		cell                cellSize
+		width, height, room int
+		cols, rows          int
 	}{
-		{cellSize{}, 1568, 30, 1},
-		{cellSize{}, 1000, 1, 1},
-		{cellSize{}, 100, 20, 1},
-		{cellSize{}, 100, 21, 2},
-		{cellSize{}, 20, 10, 3},
-		{cellSize{}, 40, 30, 4},
-		{cellSize{}, 8, 8, 4},
-		{cellSize{}, 30, 3000, 4},
-		{cellSize{}, 0, 0, 4},
-		{cellSize{}, 1, 1 << 62, 4},
-		{cellSize{}, 1 << 62, 1, 1},
-		{cellSize{10, 25}, 100, 25, 1},
-		{cellSize{10, 15}, 100, 25, 2},
+		{"a thin strip", cellSize{}, 1568, 30, 78, 30, 1},
+		{"a hairline", cellSize{}, 1000, 1, 78, 30, 1},
+		{"wide", cellSize{}, 1200, 240, 78, 30, 3},
+		{"wide, limited by its rows", cellSize{}, 1200, 400, 78, 24, 4},
+		{"a square", cellSize{}, 1000, 1000, 78, 8, 4},
+		{"4:3", cellSize{}, 40, 30, 78, 10, 4},
+		{"tall", cellSize{}, 30, 3000, 78, 1, 4},
+		{"a small square, enlarged as ever", cellSize{}, 8, 8, 78, 8, 4},
+		{"a small 2:1, enlarged only to ten columns", cellSize{}, 20, 10, 78, 10, 3},
+		{"wider than ten columns, not enlarged", cellSize{}, 200, 10, 78, 20, 1},
+		{"one pixel over a row", cellSize{}, 100, 21, 78, 10, 2},
+		{"unknown", cellSize{}, 0, 0, 78, 10, 4},
+		{"unknown, narrow", cellSize{}, 0, 0, 6, 6, 4},
+		{"wide, narrow", cellSize{}, 1200, 240, 18, 18, 2},
+		{"wide, no room", cellSize{}, 1200, 240, 0, 1, 1},
+		{"other cells", cellSize{14, 30}, 1200, 240, 78, 30, 3},
+		{"absurdly tall", cellSize{}, 1, 1 << 62, 78, 1, 4},
+		{"absurdly wide", cellSize{}, 1 << 62, 1, 78, 30, 1},
 	} {
-		if got := c.cell.rowsFor(conversation.Dimensions{Width: c.width, Height: c.height}); got != c.want {
-			t.Errorf("%dx%d in cells of %v: got %d rows, want %d", c.width, c.height, c.cell, got, c.want)
+		if cols, rows := c.cell.box(conversation.Dimensions{Width: c.width, Height: c.height}, c.room); cols != c.cols || rows != c.rows {
+			t.Errorf("%s: got %dx%d, want %dx%d", c.name, cols, rows, c.cols, c.rows)
+		}
+	}
+}
+
+// drafted and sent are a model of the given width with pictures in its input, or in a message.
+func drafted(t *testing.T, width int, pictures ...[]byte) *model {
+	m := testModel(t, stored(pictures...))
+	m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+	m.typed("look")
+	for _, p := range pictures {
+		m.pasteImage(t, p)
+	}
+	return m
+}
+
+func sent(t *testing.T, width int, pictures ...[]byte) *model {
+	m := testModel(t, stored(pictures...))
+	m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+	m.events(sentPictures(1, "m1", "look", pictures...))
+	m.load()
+	return m
+}
+
+func TestPicturesOfDifferentWidthsSitSideBySide(t *testing.T) {
+	wide, square := picture(t, 1200, 240, color.White), picture(t, 300, 300, color.Black)
+	for name, m := range map[string]*model{"drafted": drafted(t, 80, wide, square, wide), "sent": sent(t, 80, wide, square, wide)} {
+		var got []image.Rectangle
+		for _, im := range m.View().Images {
+			got = append(got, image.Rect(im.X, 0, im.X+im.Width, im.Height))
+		}
+		if want := []image.Rectangle{image.Rect(1, 0, 31, 3), image.Rect(32, 0, 40, 4), image.Rect(41, 0, 71, 3)}; !slices.Equal(got, want) {
+			t.Errorf("%s: got %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestAWidePictureFitsEveryWindowAndItsBlockMatches(t *testing.T) {
+	wide := picture(t, 1200, 240, color.White)
+	check := func(m *model, width int, below ...string) {
+		t.Helper()
+		images := m.View().Images
+		if len(images) != 1 {
+			t.Fatalf("%d columns: got %d images", width, len(images))
+		}
+		im := images[0]
+		if im.Width != min(30, width-2) || im.X != 1 {
+			t.Errorf("%d columns: the picture takes %d from column %d", width, im.Width, im.X)
+		}
+		// 1200x240 in cells twice as tall as wide is a tenth as many rows as columns.
+		if want := (im.Width + 9) / 10; im.Height != want {
+			t.Errorf("%d columns: %d rows, want %d", width, im.Height, want)
+		}
+		assertBelowText(t, m, im, "", below...)
+	}
+	input, message := drafted(t, 80, wide), sent(t, 80, wide)
+	for _, width := range []int{80, 33, 32, 31, 22, 21, 16, 12, 11, 8, 12, 25, 60} {
+		for _, m := range []*model{input, message} {
+			m.Update(tea.WindowSizeMsg{Width: width, Height: 30})
+		}
+		check(input, width, "▀")
+		check(message, width, "█ ", "█"+bandIcon, "▀")
+	}
+}
+
+func TestAKeptThumbnailIsSharpButNotFullSize(t *testing.T) {
+	for _, c := range []struct{ width, height, wantWidth, wantHeight int }{
+		{1568, 200, 784, 100},
+		{1199, 100, 1199, 100},
+		{1500, 1500, 214, 214},
+		{300, 1500, 42, 214},
+		{40, 30, 40, 30},
+	} {
+		if got := thumbnail(picture(t, c.width, c.height, color.White)).Bounds(); got.Dx() != c.wantWidth || got.Dy() != c.wantHeight {
+			t.Errorf("%dx%d: kept %v, want %dx%d", c.width, c.height, got, c.wantWidth, c.wantHeight)
 		}
 	}
 }

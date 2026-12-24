@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"slices"
 	"strings"
 	"time"
@@ -171,7 +172,8 @@ func (s styles) messageBand(it *conversation.Item, width int, title string) stri
 		_, rows = bandLines(prefix+strings.TrimRightFunc(text, unicode.IsSpace), width)
 		problem = errorRows(why, width)
 	}
-	return band(rows, s.footer(icon, it, spent), problem, width, look, s.cell.band(it.Images))
+	_, thumbs := s.cell.boxes(shapes(it.Images), width)
+	return band(rows, s.footer(icon, it, spent), problem, width, look, thumbs)
 }
 
 // The footer says when the message was received, and what the turn a notice tells of took, as a turn's end line does.
@@ -354,12 +356,13 @@ func band(text []string, foot string, problem []string, width int, c bandLook, t
 	return strings.Join(append(lines, row(icon, footer), edge(strings.Repeat("▀", width))), "\n")
 }
 
-// thumbsAt is where a message's thumbnails are in its drawn text: their first row, below the empty one, and the column
-// of the first. A band's are above its empty row and footer.
-func (s styles) thumbsAt(it *conversation.Item, text string) (row, x int, ok bool) {
+// thumbsAt is where a message's thumbnails are in its text drawn at width: their first row, below the empty one, and
+// each one's box. A band's are above its empty row and footer.
+func (s styles) thumbsAt(it *conversation.Item, text string, width int) (row int, boxes []image.Rectangle, ok bool) {
 	if !s.ansi || it.Kind != conversation.UserMessage || len(it.Images) == 0 {
-		return 0, 0, false
+		return 0, nil, false
 	}
+	boxes, band := s.cell.boxes(shapes(it.Images), width)
 	rows := strings.Count(text, "\n") + 1
-	return rows - 1 - bandFoot - s.cell.band(it.Images) + thumbGap, bandEdge, true
+	return rows - 1 - bandFoot - band + thumbGap, boxes, true
 }
