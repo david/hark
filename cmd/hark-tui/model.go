@@ -123,6 +123,7 @@ type model struct {
 
 type drawn struct {
 	revision, width, titles int
+	cell                    cellSize
 	shown                   bool
 	from, to                point
 }
@@ -134,6 +135,7 @@ type drawnSend struct {
 
 type rendered struct {
 	version, width int
+	cell           cellSize
 	title, text    string
 	blocks         blockCache
 }
@@ -190,7 +192,8 @@ func newModel(ctx context.Context, a api, label string, session client.Session) 
 func (m *model) Init() tea.Cmd {
 	go m.follow()
 	go m.followSessions()
-	return tea.Batch(m.next, m.nextChanges)
+	// Bubble Tea would ask for the size of a cell only once a picture shows, and the answer could move the text then.
+	return tea.Batch(tea.RequestImageSupport, m.next, m.nextChanges)
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -214,6 +217,12 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(msg.Width - 1)
 		m.view.SetWidth(msg.Width)
+		return nil
+	case tea.ImageSupportMsg:
+		if cell := (cellSize{msg.CellWidth, msg.CellHeight}); cell != m.styles.cell {
+			m.sel = selection{}
+			m.styles.cell = cell
+		}
 		return nil
 	case noticeExpired:
 		m.expire(msg)
@@ -554,7 +563,7 @@ func (m *model) redraw() {
 
 // A spinner tick or a key mustn't rebuild a long conversation, so the content is rebuilt only when what it shows changed.
 func (m *model) changed() bool {
-	key := drawn{revision: m.conv.Revision(), width: m.width, titles: len(m.titles), shown: m.sel.shown}
+	key := drawn{revision: m.conv.Revision(), width: m.width, cell: m.styles.cell, titles: len(m.titles), shown: m.sel.shown}
 	if key.shown {
 		key.from, key.to = m.sel.span()
 	}
@@ -589,12 +598,12 @@ func (m *model) rebuild() {
 		case *conversation.Item:
 			title := m.titleOf(it)
 			r, ok := m.renders[it]
-			if !ok || r.version != it.Version || r.width != m.width || r.title != title {
+			if !ok || r.version != it.Version || r.width != m.width || r.cell != m.styles.cell || r.title != title {
 				if r == nil {
 					r = &rendered{}
 					m.renders[it] = r
 				}
-				r.version, r.width, r.title = it.Version, m.width, title
+				r.version, r.width, r.cell, r.title = it.Version, m.width, m.styles.cell, title
 				r.text = m.styles.draw(it, m.width, &r.blocks, title)
 			}
 			text = r.text
@@ -610,9 +619,9 @@ func (m *model) rebuild() {
 		}
 		m.starts = append(m.starts, line)
 		if it, ok := part.(*conversation.Item); ok {
-			if row, x, ok := colored.thumbsAt(it, text); ok {
+			if row, x, ok := m.styles.thumbsAt(it, text); ok {
 				for i, image := range it.Images {
-					m.placed = append(m.placed, placement{line: line + row, x: thumbX(x, i), number: image.Number, id: image.ID})
+					m.placed = append(m.placed, placement{line: line + row, x: thumbX(x, i), rows: m.styles.cell.rowsFor(image.Dimensions), number: image.Number, id: image.ID})
 				}
 			}
 		}
@@ -823,10 +832,8 @@ func (m *model) box() []string {
 	for _, row := range strings.Split(m.input.View(), "\n") {
 		rows = append(rows, row+back(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(row)))))
 	}
-	if m.draftBand() > 0 {
-		for range thumbGap + thumbRows {
-			rows = append(rows, back(strings.Repeat(" ", m.width)))
-		}
+	for range m.draftBand() {
+		rows = append(rows, back(strings.Repeat(" ", m.width)))
 	}
 	if m.edges() > 0 {
 		rows = append(rows, fill(strings.Repeat("▀", m.width)))

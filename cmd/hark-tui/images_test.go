@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"hark/client"
+	"hark/client/conversation"
 )
 
 func picture(t *testing.T, w, h int, c color.Color) []byte {
@@ -116,8 +118,8 @@ func TestAPastedImageIsTaggedAtTheCursorAndShownBelowTheText(t *testing.T) {
 	if view := strings.Split(m.View().Content, "\n"); !strings.Contains(view[images[0].Y-1], "48;2;60;56;54m") {
 		t.Errorf("the empty row isn't the box's grey: %q", view[images[0].Y-1])
 	}
-	if y := images[0].Y; y+thumbRows != m.height-2 {
-		t.Errorf("the thumbnail's last row %d isn't the box's last, above its edge and the status bar", y+thumbRows-1)
+	if y := images[0].Y; y+images[0].Height != m.height-2 {
+		t.Errorf("the thumbnail's last row %d isn't the box's last, above its edge and the status bar", y+images[0].Height-1)
 	}
 }
 
@@ -125,11 +127,11 @@ func TestAPastedImageIsTaggedAtTheCursorAndShownBelowTheText(t *testing.T) {
 func assertBelowText(t *testing.T, m *model, im tea.Image, text string, below ...string) {
 	t.Helper()
 	view := strings.Split(ansi.Strip(m.View().Content), "\n")
-	if im.Y < 2 || im.Y+thumbRows+len(below) > len(view) {
+	if im.Y < 2 || im.Y+im.Height+len(below) > len(view) {
 		t.Fatalf("the thumbnail at row %d is off the screen:\n%s", im.Y, strings.Join(view, "\n"))
 	}
 	empty := strings.Trim(view[im.Y-1], " █") == ""
-	after := slices.EqualFunc(view[im.Y+thumbRows:im.Y+thumbRows+len(below)], below, strings.HasPrefix)
+	after := slices.EqualFunc(view[im.Y+im.Height:im.Y+im.Height+len(below)], below, strings.HasPrefix)
 	if !strings.Contains(view[im.Y-2], text) || !empty || !after {
 		t.Errorf("the thumbnail at row %d isn't one empty row below %q and above %q:\n%s", im.Y, text, below, strings.Join(view, "\n"))
 	}
@@ -555,5 +557,158 @@ func TestARefusedImageNumberIsRenumberedWhenSentAgain(t *testing.T) {
 	}
 	if !strings.Contains(m.notice, "[image 1] is now [image 2]") {
 		t.Errorf("notice %q", m.notice)
+	}
+}
+
+// sentPictures is a message with data's pictures, as the server records it.
+func sentPictures(position int64, id, text string, data ...[]byte) client.Event {
+	var refs []string
+	for i, d := range data {
+		shape := `"unknown"`
+		if config, err := png.DecodeConfig(bytes.NewReader(d)); err == nil {
+			shape = fmt.Sprintf(`{"width":%d,"height":%d}`, config.Width, config.Height)
+		}
+		refs = append(refs, fmt.Sprintf(`{"number":%d,"id":"%s","mediaType":"image/png","size":%d,"dimensions":%s}`, i+1, imageID(d), len(d), shape))
+	}
+	return client.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `","images":[` + strings.Join(refs, ",") + `]}`)}
+}
+
+func stored(data ...[]byte) *fakeAPI {
+	a := &fakeAPI{stored: map[string][]byte{}}
+	for _, d := range data {
+		a.stored[imageID(d)] = d
+	}
+	return a
+}
+
+// load hands the model every picture it has asked for and doesn't have yet.
+func (m *model) load() {
+	for id, asked := range maps.Clone(m.thumbs) {
+		if !asked.done {
+			m.Update(thumbMsg{id: id, img: thumbnail(m.api.(*fakeAPI).stored[id])})
+		}
+	}
+}
+
+func TestAPictureTakesOnlyTheRowsItNeeds(t *testing.T) {
+	for _, c := range []struct {
+		cell          cellSize
+		width, height int
+		want          int
+	}{
+		{cellSize{}, 1568, 30, 1},
+		{cellSize{}, 1000, 1, 1},
+		{cellSize{}, 100, 20, 1},
+		{cellSize{}, 100, 21, 2},
+		{cellSize{}, 20, 10, 3},
+		{cellSize{}, 40, 30, 4},
+		{cellSize{}, 8, 8, 4},
+		{cellSize{}, 30, 3000, 4},
+		{cellSize{}, 0, 0, 4},
+		{cellSize{}, 1, 1 << 62, 4},
+		{cellSize{}, 1 << 62, 1, 1},
+		{cellSize{10, 25}, 100, 25, 1},
+		{cellSize{10, 15}, 100, 25, 2},
+	} {
+		if got := c.cell.rowsFor(conversation.Dimensions{Width: c.width, Height: c.height}); got != c.want {
+			t.Errorf("%dx%d in cells of %v: got %d rows, want %d", c.width, c.height, c.cell, got, c.want)
+		}
+	}
+}
+
+func TestPicturesTakeTheRowsOfTheTallestAndStartAtTheTop(t *testing.T) {
+	thin, square := picture(t, 300, 8, color.White), picture(t, 30, 30, color.Black)
+	broken := []byte("\x89PNG\r\n\x1a\nabc")
+	for name, c := range map[string]struct {
+		pictures [][]byte
+		heights  []int
+		band     int
+	}{
+		"thin":              {[][]byte{thin}, []int{1}, 1},
+		"square":            {[][]byte{square}, []int{4}, 4},
+		"thin and square":   {[][]byte{thin, square}, []int{1, 4}, 4},
+		"unreadable":        {[][]byte{broken}, nil, 4},
+		"thin and unread":   {[][]byte{thin, broken}, []int{1}, 4},
+		"thin and thin too": {[][]byte{thin, picture(t, 200, 5, color.Black)}, []int{1, 1}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check := func(where string, m *model, above, below string) {
+				t.Helper()
+				view := strings.Split(ansi.Strip(m.View().Content), "\n")
+				from := slices.IndexFunc(view, func(row string) bool { return strings.Contains(row, above) })
+				to := from + 1 + slices.IndexFunc(view[from+1:], func(row string) bool { return strings.Contains(row, below) })
+				if got := to - from - 1; got != c.band {
+					t.Errorf("%s: %d rows, want %d:\n%s", where, got, c.band, strings.Join(view, "\n"))
+				}
+				var heights []int
+				for _, im := range m.View().Images {
+					heights = append(heights, im.Height)
+					if im.Y != from+1+thumbGap {
+						t.Errorf("%s: a picture starts at row %d, not at the top of the box, %d", where, im.Y, from+1+thumbGap)
+					}
+				}
+				if !slices.Equal(heights, c.heights) {
+					t.Errorf("%s: heights %v, want %v", where, heights, c.heights)
+				}
+			}
+			c.band += thumbGap
+			m := testModel(t, stored(c.pictures...))
+			m.typed("look")
+			for _, p := range c.pictures {
+				m.pasteImage(t, p)
+			}
+			check("the input", m, "look", "▀")
+
+			m = testModel(t, stored(c.pictures...))
+			m.events(sentPictures(1, "m1", "look", c.pictures...))
+			m.load()
+			c.band++ // The empty row above the footer.
+			check("the sent message", m, "look", bandIcon)
+		})
+	}
+}
+
+func TestLoadingPicturesDoesntMoveTheText(t *testing.T) {
+	var pictures [][]byte
+	var history []client.Event
+	for i := range 12 {
+		p := picture(t, 40*(i+1), 60, color.Gray{uint8(i)})
+		pictures = append(pictures, p)
+		history = append(history, sentPictures(int64(2*i+1), fmt.Sprintf("p%d", i), fmt.Sprintf("picture %d", i), p), received(int64(2*i+2), fmt.Sprintf("t%d", i), fmt.Sprintf("text %d", i)))
+	}
+	m := testModel(t, stored(pictures...))
+	m.events(history...)
+	lines, shown := len(m.lines), 0
+	for {
+		offset, before := m.view.YOffset(), m.View().Content
+		m.load()
+		if m.view.YOffset() != offset || len(m.lines) != lines || m.View().Content != before {
+			t.Fatalf("at row %d of %d, loading pictures moved the text to row %d of %d", offset, lines, m.view.YOffset(), len(m.lines))
+		}
+		shown = max(shown, len(m.View().Images))
+		if offset == 0 {
+			break
+		}
+		m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
+	}
+	if shown == 0 || len(m.thumbs) != len(pictures) {
+		t.Errorf("showed at most %d pictures, loaded %d of %d", shown, len(m.thumbs), len(pictures))
+	}
+}
+
+func TestTheTerminalsCellSizeSetsThePicturesRows(t *testing.T) {
+	p := picture(t, 100, 25, color.White)
+	m := testModel(t, stored(p))
+	m.pasteImage(t, p)
+	m.events(sentPictures(1, "m1", "look", p))
+	m.load()
+	for _, c := range []struct{ cellHeight, want int }{{20, 2}, {25, 1}, {8, 4}} {
+		m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty, CellWidth: 10, CellHeight: c.cellHeight})
+		images := m.View().Images
+		if len(images) != 2 || images[0].Height != c.want || images[1].Height != c.want {
+			t.Fatalf("cells of 10x%d: got %+v, want %d rows", c.cellHeight, images, c.want)
+		}
+		assertBelowText(t, m, images[0], "█look", "█  ", "█"+bandIcon, "▀")
+		assertBelowText(t, m, images[1], "[image 1]", "▀")
 	}
 }

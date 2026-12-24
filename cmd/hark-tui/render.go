@@ -42,6 +42,7 @@ type styles struct {
 	bash, dim, failed, warning, succeeded, selected, status paint
 	theme                                                   *theme
 	clock                                                   clock
+	cell                                                    cellSize
 	ansi                                                    bool
 }
 
@@ -170,7 +171,7 @@ func (s styles) messageBand(it *conversation.Item, width int, title string) stri
 		_, rows = bandLines(prefix+strings.TrimRightFunc(text, unicode.IsSpace), width)
 		problem = errorRows(why, width)
 	}
-	return band(rows, s.footer(icon, it, spent), problem, width, look, len(it.Images) > 0)
+	return band(rows, s.footer(icon, it, spent), problem, width, look, s.cell.band(it.Images))
 }
 
 // The footer says when the message was received, and what the turn a notice tells of took, as a turn's end line does.
@@ -277,11 +278,11 @@ func pendingLine(s styles, p *pendingSend, width int) string {
 	}
 	if p.err != nil {
 		rows, _ := bandLines(p.text, width)
-		return band(rows, bandIcon+"  not sent", errorRows(p.err.Error(), width), width, s.theme.unsent, false)
+		return band(rows, bandIcon+"  not sent", errorRows(p.err.Error(), width), width, s.theme.unsent, 0)
 	}
 	// The spaces are the icon's, so that it spreads over them like the user's.
 	rows, _ := bandLines(p.text, width)
-	return band(rows, workingFrames[0]+"  ", nil, width, s.theme.youQueued, false)
+	return band(rows, workingFrames[0]+"  ", nil, width, s.theme.youQueued, 0)
 }
 
 const userRows = 3
@@ -321,13 +322,13 @@ func cleanError(why string) string {
 	}, ansi.Strip(why)))
 }
 
-// A band is a full-width block: a row of ▅, the text between two columns of █, an empty row, the rows of problem, a
-// footer, then a row of ▀. The text sits on the band's own colour, so the block reads as one piece. selection.go skips
-// the edge rows, the empty row, the footer and the columns of █ when it copies, and the rows of problem when they say
-// why your message wasn't sent.
+// A band is a full-width block: a row of ▅, the text between two columns of █, thumbs rows for its pictures, an empty
+// row, the rows of problem, a footer, then a row of ▀. The text sits on the band's own colour, so the block reads as
+// one piece. selection.go skips the edge rows, the empty row, the footer and the columns of █ when it copies, and the
+// rows of problem when they say why your message wasn't sent.
 // The icon is followed by spaces in its own colours: kitty draws a Private Use Area glyph two cells wide when a plain
 // space follows it, so the icon spreads over the cell, which looks the same elsewhere.
-func band(text []string, foot string, problem []string, width int, c bandLook, thumbs bool) string {
+func band(text []string, foot string, problem []string, width int, c bandLook, thumbs int) string {
 	width = max(width, 2*bandEdge+1)
 	edge := lipgloss.NewStyle().Foreground(c.fill).Render
 	icon := lipgloss.NewStyle().Foreground(c.icon).Background(c.fill).Render
@@ -342,10 +343,8 @@ func band(text []string, foot string, problem []string, width int, c bandLook, t
 	for _, line := range text {
 		lines = append(lines, row(body, line))
 	}
-	if thumbs {
-		for range thumbBand {
-			lines = append(lines, row(body, ""))
-		}
+	for range thumbs {
+		lines = append(lines, row(body, ""))
 	}
 	lines = append(lines, row(body, ""))
 	for _, line := range problem {
@@ -362,5 +361,5 @@ func (s styles) thumbsAt(it *conversation.Item, text string) (row, x int, ok boo
 		return 0, 0, false
 	}
 	rows := strings.Count(text, "\n") + 1
-	return rows - 1 - bandFoot - thumbBand + thumbGap, bandEdge, true
+	return rows - 1 - bandFoot - s.cell.band(it.Images) + thumbGap, bandEdge, true
 }

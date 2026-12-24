@@ -10,6 +10,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -23,17 +24,51 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"hark/client"
+	"hark/client/conversation"
 )
 
 const (
+	// The most rows a thumbnail takes, and what one of unknown dimensions does.
 	thumbRows = 4
 	thumbCols = 10
 	// One empty row parts the text from its pictures.
-	thumbGap = 1
-	// The empty row, then the pictures.
-	thumbBand   = thumbGap + thumbRows
+	thumbGap    = 1
 	thumbPixels = 240
 )
+
+// cellSize is a cell of the terminal in pixels. Its zero value is the size Bubble Tea assumes until the terminal tells.
+type cellSize struct{ width, height int }
+
+// rowsFor is how many rows a picture takes when it is as big as fits in thumbCols by thumbRows. It comes from the
+// dimensions its message holds, never from the loaded picture, so loading one can't move the text.
+func (c cellSize) rowsFor(d conversation.Dimensions) int {
+	if d.Width <= 0 || d.Height <= 0 {
+		return thumbRows
+	}
+	if c.width <= 0 || c.height <= 0 {
+		c = cellSize{10, 20}
+	}
+	rows := math.Ceil(float64(thumbCols*c.width) * float64(d.Height) / (float64(d.Width) * float64(c.height)))
+	return int(min(max(rows, 1), thumbRows))
+}
+
+// band is how many rows a message's pictures take below its text: the empty row, then the tallest picture's. Without
+// pictures it is 0.
+func (c cellSize) band(images []conversation.Image) int {
+	rows := 0
+	for _, image := range images {
+		rows = max(rows, thumbGap+c.rowsFor(image.Dimensions))
+	}
+	return rows
+}
+
+func dimensions(data []byte) conversation.Dimensions {
+	config, _, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil {
+		return conversation.Dimensions{}
+	}
+	return conversation.Dimensions{Width: config.Width, Height: config.Height}
+}
 
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
@@ -95,9 +130,10 @@ func output(argv []string) ([]byte, error) {
 // A draft's images are numbered in the order they're pasted, and a number is never given twice in one draft, so a
 // tag never names a different picture than it did.
 type draftImage struct {
-	number int
-	id     string
-	data   []byte
+	number     int
+	id         string
+	data       []byte
+	dimensions conversation.Dimensions
 }
 
 type clipboardMsg struct {
@@ -131,7 +167,7 @@ func (m *model) pasted(msg clipboardMsg) tea.Cmd {
 		m.input, cmd = m.input.Update(msg.key)
 		return cmd
 	}
-	d := draftImage{number: m.allocate(), id: imageID(msg.data), data: msg.data}
+	d := draftImage{number: m.allocate(), id: imageID(msg.data), data: msg.data, dimensions: dimensions(msg.data)}
 	m.draft = append(m.draft, d)
 	m.thumbs[d.id] = &thumb{img: msg.thumb, done: true}
 	m.input.InsertString(tag(d.number))
@@ -315,7 +351,11 @@ func (m *model) draftBand() int {
 	if len(m.draft) == 0 || m.height < 16 {
 		return 0
 	}
-	return thumbBand
+	rows := 0
+	for _, d := range m.draft {
+		rows = max(rows, thumbGap+m.styles.cell.rowsFor(d.dimensions))
+	}
+	return rows
 }
 
 // thumb is a picture's thumbnail, once fetched; img stays nil for a picture that can't be decoded, which shows only
@@ -331,16 +371,16 @@ type thumbMsg struct {
 	err error
 }
 
-// placement is where a thumbnail of the conversation goes: its row in the content and its column.
+// placement is where a thumbnail of the conversation goes: its row in the content, its column and its rows.
 type placement struct {
-	line, x, number int
-	id              string
+	line, x, rows, number int
+	id                    string
 }
 
 // fetch asks for the thumbnails of the conversation that show, or nearly, and aren't cached.
 func (m *model) fetch() tea.Cmd {
 	var cmds []tea.Cmd
-	top, bottom := m.view.YOffset()-thumbBand, m.view.YOffset()+m.view.Height()+thumbBand
+	top, bottom := m.view.YOffset()-thumbGap-thumbRows, m.view.YOffset()+m.view.Height()+thumbGap+thumbRows
 	for _, p := range m.placed {
 		if p.line < top || p.line > bottom || m.thumbs[p.id] != nil {
 			continue
@@ -382,20 +422,20 @@ func (m *model) images() []tea.Image {
 	for _, p := range m.placed {
 		y := p.line - m.view.YOffset()
 		t := m.thumbs[p.id]
-		if y+thumbRows <= 0 || y >= height || t == nil || t.img == nil {
+		if y+p.rows <= 0 || y >= height || t == nil || t.img == nil {
 			continue
 		}
-		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: thumbCols, Height: thumbRows, Clip: &clip})
+		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: thumbCols, Height: p.rows, Clip: &clip})
 	}
-	if m.draftBand() > 0 {
+	if band := m.draftBand(); band > 0 {
 		y := height + min(1, len(m.alert())) + min(1, m.edges()) + m.input.Height() + thumbGap
-		box := image.Rect(0, y, m.width, y+thumbRows)
+		box := image.Rect(0, y, m.width, y+band-thumbGap)
 		for i, d := range m.draft {
 			t := m.thumbs[d.id]
 			if t == nil || t.img == nil {
 				continue
 			}
-			images = append(images, tea.Image{Image: t.img, Key: d.id, X: thumbX(1, i), Y: y, Width: thumbCols, Height: thumbRows, Clip: &box})
+			images = append(images, tea.Image{Image: t.img, Key: d.id, X: thumbX(1, i), Y: y, Width: thumbCols, Height: m.styles.cell.rowsFor(d.dimensions), Clip: &box})
 		}
 	}
 	return images

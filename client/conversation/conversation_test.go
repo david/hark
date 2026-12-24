@@ -175,10 +175,19 @@ func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing
 }
 
 func TestAMessageKeepsItsImageReferences(t *testing.T) {
-	c := project((&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"see [image 2]","images":[{"number":2,"id":"abc","mediaType":"image/png","size":11}]}`))
-	want := []Image{{Number: 2, ID: "abc", MediaType: "image/png", Size: 11}}
-	if got := c.Items()[0].Images; len(got) != 1 || got[0] != want[0] {
-		t.Errorf("got %+v, want %+v", got, want)
+	for dimensions, want := range map[string]Dimensions{
+		`,"dimensions":{"width":40,"height":30}`:              {40, 30},
+		`,"dimensions":{"width":40,"height":30,"frames":2}`:   {40, 30},
+		`,"dimensions":"unknown"`:                             {},
+		`,"dimensions":{"width":0,"height":30}`:               {},
+		`,"dimensions":["a later server's own idea of them"]`: {},
+		``: {},
+	} {
+		c := project((&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"see [image 2]","images":[{"number":2,"id":"abc","mediaType":"image/png","size":11`+dimensions+`}]}`))
+		image := Image{Number: 2, ID: "abc", MediaType: "image/png", Size: 11, Dimensions: want}
+		if got := c.Items()[0].Images; len(got) != 1 || got[0] != image {
+			t.Errorf("%s: got %+v, want %+v", dimensions, got, image)
+		}
 	}
 }
 

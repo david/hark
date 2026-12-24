@@ -313,7 +313,9 @@ by accident.
   falls back to other protocols or half-blocks elsewhere; the TUI places
   them and has no graphics code of its own. It fetches a message's images
   only as they come into view, and keeps the thumbnails, so a long history
-  doesn't load every picture.
+  doesn't load every picture. How many rows they take follows from the
+  dimensions in the message and the size of the terminal's cells, which it
+  asks for at start, never from a loaded picture, so loading moves no text.
 - `hark worktree` keeps ownership in git config
   (`branch.<name>.harkSession`) and never asks hark about a session. One
   owner per branch, unowned branches are denied, and nothing is ever handed

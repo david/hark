@@ -57,10 +57,30 @@ type ContextChange struct {
 
 // Image is a reference to an image a message carries; client.Image fetches its bytes by ID.
 type Image struct {
-	Number    int    `json:"number"`
-	ID        string `json:"id"`
-	MediaType string `json:"mediaType"`
-	Size      int64  `json:"size"`
+	Number     int        `json:"number"`
+	ID         string     `json:"id"`
+	MediaType  string     `json:"mediaType"`
+	Size       int64      `json:"size"`
+	Dimensions Dimensions `json:"dimensions"`
+}
+
+// Dimensions are an image's width and height in pixels, both zero when they aren't known.
+type Dimensions struct{ Width, Height int }
+
+func (d *Dimensions) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	*d = Dimensions{}
+	value, err := dec.ReadValue()
+	if err != nil || value.Kind() != '{' {
+		return err
+	}
+	var known struct {
+		Width  int `json:"width"`
+		Height int `json:"height"`
+	}
+	if json.Unmarshal(value, &known) == nil && known.Width > 0 && known.Height > 0 {
+		*d = Dimensions{known.Width, known.Height}
+	}
+	return nil
 }
 
 // Metrics are a turn's: its time from when it began, the part of it its commands ran, counted once where they ran
