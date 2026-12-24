@@ -80,6 +80,12 @@ func (m *model) segments(drawn bool) []segment {
 	if !m.atEnd && m.seen != m.conv.Revision() {
 		segments = append(segments, segment{text: "↓ new messages (End)"})
 	}
+	if unsent := m.unsentText(); unsent != "" {
+		segments = append(segments, segment{text: unsent, rank: 2})
+	}
+	if due := m.dueText(); due != "" {
+		segments = append(segments, segment{text: due, rank: noticeRank})
+	}
 	if m.notice != "" {
 		segments = append(segments, segment{text: m.notice, rank: noticeRank})
 	}

@@ -32,6 +32,16 @@ The project is the folder before the first main, master, repo or worktrees in
 the session's cwd, else the cwd's last folder. An untitled session shows as
 "New session".
 
+The session's agent can have the window show another session: ask it for that
+one, and ask the agent there to come back. With text or images in the input the
+window stays, and the status bar says which session is waiting, until the input
+is empty; a message sent with Enter then still goes to the session on screen.
+Messages to a session the window no longer shows are still sent to it. While one
+that failed is left there, the status bar says unsent message in "TITLE"; Ctrl-R
+sends it again once the window is back there. The window doesn't switch to a
+killed or archived session, whose agent couldn't switch it back: hark tui ID in
+another window shows it.
+
 Keys:
   Enter                         send the message, and go back to the end; the
                                 first one of a new session creates it, and
@@ -137,6 +147,9 @@ func run(args []string, env environment) int {
 		fmt.Fprintf(env.stderr, "session %s is archived; bring it back with: hark session unarchive %s\n", m.session.SessionID, m.session.SessionID)
 	case !m.killed():
 		fmt.Fprintf(env.stderr, "session %s keeps running; reattach with: hark tui %s\n", m.session.SessionID, m.session.SessionID)
+	}
+	for _, line := range m.unsentElsewhere() {
+		fmt.Fprintln(env.stderr, line)
 	}
 	if err != nil {
 		fmt.Fprintf(env.stderr, "error: %v\n", err)

@@ -148,6 +148,12 @@ type model struct {
 	styles     styles
 	thumbs     map[string]*thumb
 	placed     []placement
+	// left is the sessions shown before, by ID. due is the session to show once the input is empty, and switches
+	// numbers the requests, so that only the latest counts. pasting is how many reads of the clipboard are under way.
+	left     map[string]*attachment
+	due      *client.Session
+	switches int
+	pasting  int
 }
 
 type drawn struct {
@@ -220,6 +226,7 @@ func newModel(ctx context.Context, a api, label string, session client.Session) 
 		titles:    map[string]string{},
 		asked:     map[string]bool{},
 		thumbs:    map[string]*thumb{},
+		left:      map[string]*attachment{},
 		styles:    colored,
 	}
 	m.attach(newAttachment(session))
@@ -256,9 +263,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if _, tick := msg.(spinner.TickMsg); !tick {
 		m.stale = true
 	}
-	was := m.spinning()
+	was, noticeID := m.spinning(), m.noticeID
 	cmd := m.update(msg)
 	m.prune()
+	cmd = tea.Batch(cmd, m.switchIfDue(noticeID))
 	if m.spinning() && !was {
 		cmd = tea.Batch(cmd, m.spin.Tick)
 	}
@@ -317,7 +325,15 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(m.sent(msg), m.dequeue(msg.attachment, msg))
 	case createdMsg:
 		return m.created(msg)
+	case targetMsg:
+		return m.targeted(msg)
+	case clipboardTextMsg:
+		m.pasting--
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg.msg)
+		return cmd
 	case clipboardMsg:
+		m.pasting--
 		if msg.attachment != m.attachment {
 			return nil
 		}
@@ -363,9 +379,7 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		return m.submit()
 	case "ctrl+v":
-		if m.paster != nil {
-			return m.paste(msg)
-		}
+		return m.paste(msg)
 	case "ctrl+r":
 		return m.checkRetry()
 	case "esc":
@@ -496,9 +510,9 @@ func (m *model) takeBack() {
 	m.input.SetCursorColumn(col)
 }
 
-func (m *model) failed() int {
-	i := len(m.pending) - 1
-	for i >= 0 && m.pending[i].err == nil {
+func (a *attachment) failed() int {
+	i := len(a.pending) - 1
+	for i >= 0 && a.pending[i].err == nil {
 		i--
 	}
 	return i
@@ -589,10 +603,14 @@ func (m *model) interrupt() tea.Cmd {
 }
 
 func (m *model) sent(msg sentMsg) tea.Cmd {
+	// The session's events already showed that the server has it.
+	if !slices.Contains(msg.attachment.pending, msg.send) {
+		return nil
+	}
 	if msg.err != nil {
 		msg.send.err = msg.err
 		if msg.attachment != m.attachment {
-			return m.say("a message to the session shown before wasn't sent: " + msg.err.Error())
+			return m.say("not sent to " + shortNames([]client.Session{msg.attachment.session}, longestName/2) + ": " + msg.err.Error())
 		}
 		if numbersTaken(msg.err) {
 			return m.say("Ctrl-R sends it again with new image numbers")
@@ -621,6 +639,10 @@ func (a *attachment) dropPending(send *pendingSend) {
 func (m *model) received(msg streamMsg) []tea.Cmd {
 	var lookups []tea.Cmd
 	for _, e := range msg.events {
+		if lookUp, ok := m.switchAsked(e); ok {
+			lookups = append(lookups, lookUp)
+			continue
+		}
 		m.conv.Apply(e)
 		m.retitle(e)
 		if id, ok := otherSession(e); ok && !m.asked[id] {
@@ -635,7 +657,8 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 			continue
 		}
 		// The event can beat the send's answer, which may then be lost and fail the send although the server recorded it.
-		if text, label, ok := conversation.SentByUser(e); ok && label == m.label {
+		// A message a fork inherited was sent to its original, so it says nothing of one typed here with the same text.
+		if text, label, ok := conversation.SentByUser(e); ok && label == m.label && !m.inherited(e) {
 			if i := slices.IndexFunc(m.pending, func(p *pendingSend) bool { return p.at != notSent && p.messageID == "" && p.text == text }); i >= 0 {
 				m.pending = slices.Delete(m.pending, i, i+1)
 			}
@@ -656,6 +679,14 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 		m.live, m.conn, m.alertText = false, "disconnected", "disconnected: "+reason
 	}
 	return lookups
+}
+
+// inherited says whether the event is of a session that the one shown was forked from.
+func (m *model) inherited(e client.Event) bool {
+	var data struct {
+		SessionID string `json:"sessionId"`
+	}
+	return json.Unmarshal(e.Data, &data) == nil && data.SessionID != "" && data.SessionID != m.session.SessionID
 }
 
 // otherSession is the other session an event names on the screen: the one that sent its message, or that a fork is of.

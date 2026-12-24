@@ -361,6 +361,14 @@ by accident.
 - `hark tui` decodes events leniently, by unversioned type name, so a
   slightly newer server doesn't break it. It is always the user: it ignores
   `HARK_SESSION_TOKEN`.
+- `hark tui` switches to another session on a `client:tui-switch` event sent
+  to the window, and ignores a stored one: anyone can append one, and every
+  window that replays the history would switch. A draft holds the switch back,
+  as its text and images were written for the session on screen, and so does a
+  clipboard that is still being read. The sessions a window showed before stay
+  in its memory, because their messages that weren't sent are nowhere else.
+  It refuses a killed or archived session: only the agent of the session shown
+  can switch the window, so it would be stuck there.
 - It renders Markdown with goldmark and a renderer of its own, not Glamour
   (+1.2 MB instead of +19 MB, about 20× faster, and no fixed 256-colour
   styles), in the terminal's 16 colours only, so light and dark terminals

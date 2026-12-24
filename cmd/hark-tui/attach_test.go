@@ -172,7 +172,7 @@ func TestLateMessagesOfTheOldSessionDontReachTheNewOne(t *testing.T) {
 		cmd := m.enter("hello")
 		a, _ := old(t, m)
 		m.Update(result(cmd))
-		if !strings.Contains(m.snapshot, "a message to the session shown before wasn't sent: boom") || strings.Contains(m.snapshot, "hello") {
+		if !strings.Contains(m.snapshot, "not sent to session …s1: boom") || strings.Contains(m.snapshot, "hello") {
 			t.Errorf("got:\n%s", m.snapshot)
 		}
 		if len(a.pending) != 1 || a.pending[0].err == nil {
@@ -184,10 +184,11 @@ func TestLateMessagesOfTheOldSessionDontReachTheNewOne(t *testing.T) {
 type addressedAPI struct {
 	fakeAPI
 	asked []string
+	texts []string
 }
 
-func (f *addressedAPI) Send(_ context.Context, id, _ string, _ ...client.Image) (string, error) {
-	f.asked = append(f.asked, "send "+id)
+func (f *addressedAPI) Send(_ context.Context, id, text string, _ ...client.Image) (string, error) {
+	f.asked, f.texts = append(f.asked, "send "+id), append(f.texts, text)
 	return "m1", nil
 }
 

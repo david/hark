@@ -21,6 +21,7 @@ type fakeAPI struct {
 	newID       string
 	createErr   error
 	titles      map[string]string
+	statuses    map[string]string
 	sent        []string
 	images      [][]client.Image
 	id          string
@@ -61,7 +62,7 @@ func (f *fakeAPI) Session(_ context.Context, id string) (client.Session, error) 
 	if !ok {
 		return client.Session{}, errors.New("session " + id + " not found")
 	}
-	return client.Session{SessionID: id, Title: title}, nil
+	return client.Session{SessionID: id, Title: title, Status: f.statuses[id]}, nil
 }
 
 func (f *fakeAPI) Send(_ context.Context, _, text string, images ...client.Image) (string, error) {

@@ -291,7 +291,9 @@ live`).
 - A **window** is one running client the user types in, such as a `hark tui`.
   It makes a UUID at start and sends it with every request in the
   `Hark-Window` header. The bash calls of a turn that a message from it
-  started get it as `HARK_WINDOW_ID`. It is never stored.
+  started get it as `HARK_WINDOW_ID`. It is never stored. A `hark tui` keeps
+  the same one when it shows another session, which it does when a
+  `client:tui-switch` event is sent to it.
 - A **feature** is a change to what hark does that a user or an agent can
   see.
 - A **fork** is a hark session made from another one's history, with

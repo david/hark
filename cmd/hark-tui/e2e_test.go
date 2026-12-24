@@ -220,6 +220,7 @@ func attachWith(t *testing.T, env map[string]string, paster func() ([]byte, erro
 			timeout:  requestTimeout,
 			run: func(m *model) error {
 				m.observe = a.publish
+				m.timeout = waitTimeout
 				m.styles.clock.zone = time.UTC
 				if paster != nil {
 					m.paster = paster
