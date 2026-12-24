@@ -85,7 +85,7 @@ func (m *model) enter(text string) tea.Cmd {
 }
 
 func (m *model) events(e ...client.Event) {
-	m.Update(streamMsg{events: e})
+	m.Update(streamMsg{feed: m.feed, events: e})
 }
 
 // result runs a command and returns its message, leaving out the spinner's ticks, which a send now starts alongside it,
@@ -202,7 +202,7 @@ func TestAMessageRecordedBeforeItsSendFailsShowsOnceAndNotAsNotSent(t *testing.T
 	if len(m.pending) != 1 || m.pending[0] == first {
 		t.Fatalf("the event didn't settle the oldest of the two sends")
 	}
-	m.Update(sentMsg{send: first, err: errors.New("no answer from the server")})
+	m.Update(sentMsg{attachment: m.attachment, send: first, err: errors.New("no answer from the server")})
 	if got := m.snapshot; strings.Contains(got, "not sent") || strings.Count(got, "you: hello\n") != 1 || strings.Count(got, "you: hello (sending…)\n") != 1 {
 		t.Errorf("got:\n%s", got)
 	}
@@ -237,21 +237,21 @@ func TestTheStatusLineShowsTheSessionsStateButNotItsID(t *testing.T) {
 	if want := "status: connecting…   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
-	m.Update(streamMsg{state: client.Live})
+	m.Update(streamMsg{feed: m.feed, state: client.Live})
 	m.events(client.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)})
 	if want := "status: opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("the stream ended")})
+	m.Update(streamMsg{feed: m.feed, state: client.Reconnecting, err: errors.New("the stream ended")})
 	if want := "alert: reconnecting: the stream ended\nstatus: offline   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
-	m.Update(streamMsg{state: client.Live})
+	m.Update(streamMsg{feed: m.feed, state: client.Live})
 	if want := "Working…\nstatus: opus · context 100%"; !strings.HasSuffix(m.snapshot, want) || strings.Contains(m.snapshot, "alert:") {
 		t.Errorf("after reconnecting, got:\n%s\nwant it to end with %q and no alert", m.snapshot, want)
 	}
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("the stream ended")})
-	m.Update(streamMsg{ended: true, err: errors.New("boom")})
+	m.Update(streamMsg{feed: m.feed, state: client.Reconnecting, err: errors.New("the stream ended")})
+	m.Update(streamMsg{feed: m.feed, ended: true, err: errors.New("boom")})
 	if want := "alert: disconnected: boom\nstatus: disconnected   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
@@ -274,11 +274,11 @@ func TestEscInterruptsARunningTurnOnly(t *testing.T) {
 		t.Errorf("after interrupting (%d calls):\n%s", f.interrupts, m.snapshot)
 	}
 	f.interrupted = false
-	m.Update(interruptedMsg{})
+	m.Update(interruptedMsg{attachment: m.attachment})
 	if !strings.Contains(m.snapshot, "· nothing to interrupt") {
 		t.Errorf("when the turn had already ended:\n%s", m.snapshot)
 	}
-	m.Update(interruptedMsg{err: errors.New("boom")})
+	m.Update(interruptedMsg{attachment: m.attachment, err: errors.New("boom")})
 	if !strings.Contains(m.snapshot, "· interrupt failed: boom") {
 		t.Errorf("when the interrupt failed:\n%s", m.snapshot)
 	}
@@ -445,7 +445,7 @@ func TestEndAndTheWheelMoveTheView(t *testing.T) {
 func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "00000000-0000-7000-8000-000000000001", Model: "opus"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
+	m.Update(streamMsg{feed: m.feed, state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
 	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	for _, test := range []struct {
 		width int
@@ -472,7 +472,7 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 	if status := m.statusText(); hasKeys(status) {
 		t.Errorf("keys in the plain view's status: %q", status)
 	}
-	m.Update(streamMsg{state: client.Live})
+	m.Update(streamMsg{feed: m.feed, state: client.Live})
 	if line := ansi.Strip(m.statusLine(60)); !strings.HasPrefix(line, "nothing to interrupt") {
 		t.Errorf("at 60 columns the notice is gone: %q", line)
 	}
@@ -483,7 +483,7 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 	if line := m.statusLine(40); !strings.Contains(line, "↓ new messages") {
 		t.Errorf("at 40 columns the new-messages marker is gone: %q", line)
 	}
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
+	m.Update(streamMsg{feed: m.feed, state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "reconnecting: no hark server at /a/rather/long/path") {
 		t.Errorf("the reason isn't on its own line:\n%s", view)
 	}
@@ -520,7 +520,7 @@ func TestAFailedMessageStaysWhereItWasSentAndCtrlRRetriesIt(t *testing.T) {
 	if len(f.sent) != 1 || !strings.Contains(m.snapshot, "· can't retry until the connection is back") {
 		t.Fatalf("Ctrl-R before the stream is live sent %q:\n%s", f.sent, m.snapshot)
 	}
-	m.Update(streamMsg{state: client.Live})
+	m.Update(streamMsg{feed: m.feed, state: client.Live})
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
 	_, cmd = m.Update(result(cmd))
 	m.Update(result(cmd))
@@ -550,7 +550,7 @@ func (behindAPI) Head(context.Context, string, int64) (int64, error) {
 func TestCtrlRWaitsUntilTheStreamHasCaughtUp(t *testing.T) {
 	f := &behindAPI{fakeAPI{err: errors.New("boom")}}
 	m := testModel(t, f)
-	m.Update(streamMsg{state: client.Live})
+	m.Update(streamMsg{feed: m.feed, state: client.Live})
 	m.Update(result(m.enter("again")))
 	f.err = nil
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})

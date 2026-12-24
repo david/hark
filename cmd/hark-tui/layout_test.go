@@ -77,7 +77,7 @@ func TestTheInputIsAboveTheStatusBarOnTheLastRow(t *testing.T) {
 func TestTheAlertIsBetweenTheConversationAndTheInput(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.messages(1, 30)
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("the stream ended")})
+	m.Update(streamMsg{feed: m.feed, state: client.Reconnecting, err: errors.New("the stream ended")})
 	rows := screenRows(t, m)
 	checkInputThenStatus(t, m, rows)
 	checkConversationOnTop(t, m, rows)
@@ -173,10 +173,10 @@ func TestAShortTerminalKeepsTheStatusBar(t *testing.T) {
 		if want := max(1, min(inputMaxHeight, height-2-m.edges())); m.input.Height() != want {
 			t.Errorf("at %d rows, the input is %d rows high, want %d: the edges go first", height, m.input.Height(), want)
 		}
-		m.Update(streamMsg{state: client.Reconnecting, err: errors.New("the stream ended")})
+		m.Update(streamMsg{feed: m.feed, state: client.Reconnecting, err: errors.New("the stream ended")})
 		rows = screenRows(t, m)
 		checkInputThenStatus(t, m, rows)
-		m.Update(streamMsg{state: client.Live})
+		m.Update(streamMsg{feed: m.feed, state: client.Live})
 	}
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	if m.input.Height() != inputMaxHeight {

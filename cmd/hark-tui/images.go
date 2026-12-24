@@ -170,24 +170,25 @@ type draftImage struct {
 }
 
 type clipboardMsg struct {
-	key   tea.KeyPressMsg
-	data  []byte
-	thumb image.Image
-	err   error
+	attachment *attachment
+	key        tea.KeyPressMsg
+	data       []byte
+	thumb      image.Image
+	err        error
 }
 
 // A clipboard with no image, or none that can be read, pastes its text as the textarea always did.
 func (m *model) paste(key tea.KeyPressMsg) tea.Cmd {
-	paster := m.paster
+	paster, a := m.paster, m.attachment
 	return func() tea.Msg {
 		data, err := paster()
 		if err != nil || len(data) == 0 {
-			return clipboardMsg{key: key}
+			return clipboardMsg{attachment: a, key: key}
 		}
 		if data, err = client.PrepareImage(data); err != nil {
-			return clipboardMsg{key: key, err: err}
+			return clipboardMsg{attachment: a, key: key, err: err}
 		}
-		return clipboardMsg{key: key, data: data, thumb: thumbnail(data)}
+		return clipboardMsg{attachment: a, key: key, data: data, thumb: thumbnail(data)}
 	}
 }
 

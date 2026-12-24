@@ -44,8 +44,9 @@ type titleMsg struct {
 }
 
 type headMsg struct {
-	head int64
-	err  error
+	attachment *attachment
+	head       int64
+	err        error
 }
 
 type pendingSend struct {
@@ -58,24 +59,35 @@ type pendingSend struct {
 }
 
 type sentMsg struct {
-	send      *pendingSend
-	messageID string
-	err       error
+	attachment *attachment
+	send       *pendingSend
+	messageID  string
+	err        error
 }
 
 type interruptedMsg struct {
+	attachment  *attachment
 	interrupted bool
 	err         error
 }
 
+// attachment is what belongs to one session. The rest of the model belongs to the window, whatever session it shows.
+type attachment struct {
+	session   client.Session
+	conv      *conversation.Conversation
+	pending   []*pendingSend
+	renders   map[*conversation.Item]*rendered
+	nextImage int
+}
+
 type model struct {
+	*attachment
+	feed       *feed
 	api        api
 	label      string
 	timeout    time.Duration
-	session    client.Session
 	ctx        context.Context
 	cancel     context.CancelFunc
-	stream     chan streamMsg
 	changes    chan change
 	tally      tally
 	workers    count
@@ -83,8 +95,6 @@ type model struct {
 	limits     limits
 	limitsID   int
 	now        func() time.Time
-	conv       *conversation.Conversation
-	pending    []*pendingSend
 	input      textarea.Model
 	view       viewport.Model
 	spin       spinner.Model
@@ -110,7 +120,6 @@ type model struct {
 	content    string
 	drawn      drawn
 	drawnSends []drawnSend
-	renders    map[*conversation.Item]*rendered
 	titles     map[string]string
 	asked      map[string]bool
 	observe    func(string)
@@ -118,7 +127,6 @@ type model struct {
 	paster     func() ([]byte, error)
 	draft      []draftImage
 	styles     styles
-	nextImage  int
 	thumbs     map[string]*thumb
 	placed     []placement
 }
@@ -142,6 +150,17 @@ type rendered struct {
 	blocks         blockCache
 }
 
+func newAttachment(session client.Session) *attachment {
+	home := session.Home
+	if home == "" {
+		// An older server sends none, and is most likely on this machine.
+		home, _ = os.UserHomeDir()
+	}
+	conv := conversation.New()
+	conv.SetHome(home)
+	return &attachment{session: session, conv: conv, renders: map[*conversation.Item]*rendered{}}
+}
+
 func newModel(ctx context.Context, a api, label string, session client.Session) *model {
 	ctx, cancel := context.WithCancel(ctx)
 	input := textarea.New()
@@ -158,44 +177,49 @@ func newModel(ctx context.Context, a api, label string, session client.Session) 
 	styles.Cursor.Blink = false
 	input.SetStyles(defaultTheme.input(styles))
 	input.Focus()
-	conv := conversation.New()
-	home := session.Home
-	if home == "" {
-		// An older server sends none, and is most likely on this machine.
-		home, _ = os.UserHomeDir()
-	}
-	conv.SetHome(home)
-	return &model{
+	m := &model{
 		api:       a,
 		label:     label,
 		timeout:   requestTimeout,
-		session:   session,
 		ctx:       ctx,
 		cancel:    cancel,
-		stream:    make(chan streamMsg, 64),
 		changes:   make(chan change, 64),
 		tally:     tally{},
 		now:       time.Now,
-		conv:      conv,
 		input:     input,
 		view:      viewport.New(),
 		spin:      spinner.New(spinner.WithSpinner(spinner.Spinner{Frames: workingFrames, FPS: 115 * time.Millisecond})),
-		conn:      "connecting…",
-		atEnd:     true,
 		noticeFor: noticeFor,
-		renders:   map[*conversation.Item]*rendered{},
 		titles:    map[string]string{},
 		asked:     map[string]bool{},
 		thumbs:    map[string]*thumb{},
 		styles:    colored,
 	}
+	m.attach(newAttachment(session))
+	return m
+}
+
+// attach shows a's session in place of the one shown, if any, and follows it from the last event a has. Messages from
+// commands of the one before may still arrive: each names its feed or attachment, so update can tell.
+func (m *model) attach(a *attachment) tea.Cmd {
+	if m.feed != nil {
+		m.feed.cancel()
+	}
+	m.attachment, m.feed = a, newFeed(m.ctx)
+	m.live, m.conn, m.alertText = false, "connecting…", ""
+	m.holdNotice("")
+	m.workers, m.sessions = m.tally.count(a.session.SessionID)
+	m.sel, m.atEnd, m.seen, m.still = selection{}, true, 0, ""
+	m.lines, m.parts, m.starts, m.ends, m.placed = nil, nil, nil, nil, nil
+	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
+	m.view.SetContent("")
+	return m.follow()
 }
 
 func (m *model) Init() tea.Cmd {
-	go m.follow()
 	go m.followSessions()
 	// Bubble Tea would ask for the size of a cell only once a picture shows, and the answer could move the text then.
-	return tea.Batch(tea.RequestImageSupport, m.next, m.nextChanges)
+	return tea.Batch(tea.RequestImageSupport, m.follow(), m.nextChanges)
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -248,7 +272,10 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		}
 		return m.say("copied")
 	case streamMsg:
-		return tea.Batch(append(m.received(msg), m.next)...)
+		if msg.feed != m.feed {
+			return nil
+		}
+		return tea.Batch(append(m.received(msg), m.feed.next)...)
 	case changesMsg:
 		return m.counted(msg)
 	case limitsTick:
@@ -259,14 +286,22 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 	case sentMsg:
 		return m.sent(msg)
 	case clipboardMsg:
+		if msg.attachment != m.attachment {
+			return nil
+		}
 		return m.pasted(msg)
 	case thumbMsg:
 		m.fetched(msg)
 		return nil
 	case headMsg:
+		if msg.attachment != m.attachment {
+			return nil
+		}
 		return m.retry(msg)
 	case interruptedMsg:
 		switch {
+		case msg.attachment != m.attachment:
+			return nil
 		case msg.err != nil:
 			return m.say("interrupt failed: " + msg.err.Error())
 		case !msg.interrupted:
@@ -363,12 +398,12 @@ func (m *model) checkRetry() tea.Cmd {
 	case !m.live:
 		return m.say("can't retry until the connection is back")
 	}
-	since := m.conv.Last()
+	a, id, since := m.attachment, m.session.SessionID, m.conv.Last()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
-		head, err := m.api.Head(ctx, "/sessions/"+m.session.SessionID+"/events", since)
-		return headMsg{head, requestError(ctx, err)}
+		head, err := m.api.Head(ctx, "/sessions/"+id+"/events", since)
+		return headMsg{a, head, requestError(ctx, err)}
 	}
 }
 
@@ -396,11 +431,12 @@ func (m *model) send(text string, images []client.Image) tea.Cmd {
 	m.holdNotice("")
 	p := &pendingSend{at: len(m.conv.Items()), text: text, sentAt: m.now(), images: images}
 	m.pending = append(m.pending, p)
+	a, id := m.attachment, m.session.SessionID
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
-		id, err := m.api.Send(ctx, m.session.SessionID, text, images...)
-		return sentMsg{send: p, messageID: id, err: requestError(ctx, err)}
+		messageID, err := m.api.Send(ctx, id, text, images...)
+		return sentMsg{attachment: a, send: p, messageID: messageID, err: requestError(ctx, err)}
 	}
 }
 
@@ -409,24 +445,28 @@ func (m *model) interrupt() tea.Cmd {
 		return m.say("nothing to interrupt: the session is " + string(m.conv.Status()))
 	}
 	m.holdNotice("interrupting…")
+	a, id := m.attachment, m.session.SessionID
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
 		defer cancel()
-		interrupted, err := m.api.Interrupt(ctx, m.session.SessionID)
-		return interruptedMsg{interrupted, requestError(ctx, err)}
+		interrupted, err := m.api.Interrupt(ctx, id)
+		return interruptedMsg{a, interrupted, requestError(ctx, err)}
 	}
 }
 
 func (m *model) sent(msg sentMsg) tea.Cmd {
 	if msg.err != nil {
 		msg.send.err = msg.err
+		if msg.attachment != m.attachment {
+			return m.say("a message to the session shown before wasn't sent: " + msg.err.Error())
+		}
 		if numbersTaken(msg.err) {
 			return m.say("Ctrl-R sends it again with new image numbers")
 		}
 		return nil
 	}
-	if m.conv.Received(msg.messageID) {
-		m.dropPending(msg.send)
+	if msg.attachment.conv.Received(msg.messageID) {
+		msg.attachment.dropPending(msg.send)
 		return nil
 	}
 	msg.send.messageID = msg.messageID
@@ -440,8 +480,8 @@ func requestError(ctx context.Context, err error) error {
 	return err
 }
 
-func (m *model) dropPending(send *pendingSend) {
-	m.pending = slices.DeleteFunc(m.pending, func(p *pendingSend) bool { return p == send })
+func (a *attachment) dropPending(send *pendingSend) {
+	a.pending = slices.DeleteFunc(a.pending, func(p *pendingSend) bool { return p == send })
 }
 
 func (m *model) received(msg streamMsg) []tea.Cmd {
