@@ -76,11 +76,12 @@ echo 'hark session: external'
 hark: create and drive agent sessions. Output is JSON (context add, skill add: text).
 Errors: stderr "error: ...", exit 1; bad usage: exit 2 and that command's usage.
 Next: hark GROUP --help lists a group's commands; hark GROUP CMD --help has
-the details (events and context are commands: hark events --help).
+the details (events, run and context are commands: hark events --help).
 
 session   create, fork, inspect, title, compact, interrupt, kill and archive sessions; subscribe to their events
 message   give a session a message; read its replies
 events    a session's raw event log, or every session's; --follow for live; events append: record your own client:NAME event
+run       run a command once a session's turn has ended, such as one that forks yourself
 context   what a new session in DIR would load; context add FILE: load a file, get its changes
 skill     skill add NAME: load a skill's instructions
 mw        try bash middleware; mw exec is the innermost step the server runs

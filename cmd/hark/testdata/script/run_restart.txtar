@@ -1,0 +1,46 @@
+# A command that waits for a turn still runs after a restart, which ends that
+# turn. One that was running is recorded as failed and never run again, and no
+# longer holds the next turn.
+server start
+env S=00000000-0000-7000-8000-000000000001
+exec hark session new --runtime scripted --script turns.txt
+exec hark run --session $S --after turn-ended --hold-next-turn -- sh -c 'echo ran >> running; sleep 600'
+await $S run-started
+exec timeout 10 sh -c 'until [ -s running ]; do sleep 0.01; done'
+exec hark message send --session $S one
+server restart
+await $S tool-call-requested
+exec hark run --session $S --after turn-ended -- sh -c 'echo ran >> waiting'
+server restart
+await $S run-ended 2
+exec sh -c 'hark events $S --type run-started,run-ended,turn-ended | jq -r ".data.error // .data.errors[0] // .type"'
+cmp stdout order
+
+# After a crash too: here its end was never recorded.
+exec hark run --session $S --after turn-ended --hold-next-turn -- sh -c 'echo ran >> crashed'
+await $S run-ended 3
+server stop
+sql 'delete from event_tags where position = (select max(position) from events where type = ''run-ended.v1''); delete from events where position = (select max(position) from events where type = ''run-ended.v1'')'
+server start
+exec hark message send --session $S two
+await $S turn-ended 2
+exec sh -c 'hark events $S --type run-ended | tail -n 1 | jq -c "[.data.exitCode, .data.error]"'
+stdout '^\["none","the server stopped while the command ran"\]$'
+exec cat running waiting crashed
+cmp stdout once
+
+-- turns.txt --
+bash {"command":"sleep 600","description":"Sleep"}
+reply never
+---
+reply two
+-- order --
+run-started.v1
+the server stopped while the command ran
+the server stopped during the turn
+run-started.v1
+none
+-- once --
+ran
+ran
+ran

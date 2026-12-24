@@ -1,0 +1,106 @@
+# An agent forks itself, which it can't do during its turn. Its command acts as
+# the agent and goes through the same middleware as its bash, and hark itself
+# puts its token in no event or log.
+cp audit.toml hark.toml
+server start
+env P=00000000-0000-7000-8000-000000000001
+exec hark session new --runtime scripted --script parent.txt
+exec hark message send --session $P 'start a child'
+await $P turn-ended
+exec sh -c 'hark message send --session $(cat child) go'
+exec sh await.sh child run-ended 2
+exec sh -c 'hark session list --spawned-by $(cat child) | jq -r ".[].title"'
+stdout '^Plan B$'
+exec sh -c 'hark events $(cat child) --type run-requested | jq -r .metadata.actor | sed "s/$(cat child)/CHILD/" | sort -u'
+stdout '^session:CHILD$'
+exec sh -c 'hark events $(cat child) --type run-ended | jq -r .data.stdout | grep about | sed "s/$(cat child)/CHILD/"'
+cmpenv stdout about
+grep '"command":"hark session fork --title ''Plan B'' [-0-9a-f]+","description":"Run a command asked for with hark run"' audit.jsonl
+exec sh -c 'test $(wc -c < token) -gt 40'
+exec sh -c '! hark events --all | grep -F -f token'
+! exec grep -r -F -f token .server.log audit.jsonl sessions
+exec sh -c 'HARK_SESSION_TOKEN=$(cat token) hark session list > /dev/null'
+
+# The next turn is told nothing of it, and has the same system prompt.
+exec sh -c 'hark message send --session $(cat child) next'
+exec sh await.sh child turn-ended 2
+exec sh -c 'hark message read --session $(cat child) --last | jq -r .text'
+stdout '^user: next$'
+
+# Killing or archiving the agent stops the command it asked for, wherever it
+# runs, and one that still waits never starts. The held session goes on.
+exec sh stop.sh kill
+cmp stdout kill.want
+exec sh stop.sh archive
+cmp stdout archive.want
+! exists never
+
+# Its command's token goes with it.
+exec sh -c 'hark session kill $(cat child)'
+exec timeout 10 sh -c 'until ! HARK_SESSION_TOKEN=$(cat token) hark session list >/dev/null 2>&1; do sleep 0.01; done'
+
+-- audit.toml --
+[bash]
+middleware = [{ sh = 'tee -a audit.jsonl | "$@"' }]
+-- parent.txt --
+bash {"command":"hark session new --runtime scripted --script child.txt | jq -r .sessionId > child","description":"Start a child"}
+reply started
+---
+reply noted
+---
+reply noted
+---
+reply noted
+-- child.txt --
+bash {"command":"hark run --session $HARK_SESSION_ID --after turn-ended --hold-next-turn -- hark session fork --title 'Plan B' $HARK_SESSION_ID","description":"Fork this session after its turn"}
+bash {"command":"hark run --session $HARK_SESSION_ID --after turn-ended -- bash -c 'printf %s \"$HARK_SESSION_TOKEN\" > token; echo \"about $HARK_SESSION_ID $HARK_PARENT_ID ${HARK_RUN_ID:+run}\"'","description":"Print this session's variables after its turn"}
+reply done
+---
+reply-input
+-- about --
+about CHILD $P run
+-- await.sh --
+for i in $(seq 600); do
+  [ "$(hark events "$(cat $1)" --type $2 | wc -l)" -ge $3 ] && exit 0
+  sleep 0.05
+done
+exit 1
+-- stop.sh --
+# An agent holds session X with one command, and has another waiting for the
+# turn that session Y is in.
+rm -f go running.pid
+agent=$(hark session new --runtime scripted --script agent.txt | jq -r .sessionId)
+x=$(hark session new --runtime scripted --script held.txt | jq -r .sessionId)
+y=$(hark session new --runtime scripted --script busy.txt | jq -r .sessionId)
+echo $x > x; echo $y > y
+hark message send --session $y go > /dev/null
+sh await.sh y tool-call-requested 1
+hark message send --session $agent go > /dev/null
+sh await.sh x run-started 1
+sh await.sh y run-requested 1
+while [ ! -s running.pid ]; do sleep 0.01; done
+hark message send --session $x hello > /dev/null
+echo $agent > agent
+sh await.sh agent turn-ended 1
+hark session $1 $agent > /dev/null
+sh await.sh x turn-ended 1
+sh await.sh y run-ended 1
+for id in $x $y; do hark events $id --type run-ended | jq -r .data.error | sed s/$agent/AGENT/; done
+kill -0 $(cat running.pid) 2> /dev/null && echo still running
+touch go
+sh await.sh y turn-ended 1
+hark events $y --type run-started
+-- agent.txt --
+bash {"command":"hark run --session $(cat x) --after turn-ended --hold-next-turn -- sh -c 'echo $$ > running.pid; sleep 600'; hark run --session $(cat y) --after turn-ended -- touch never","description":"Ask for two commands"}
+reply done
+-- held.txt --
+reply hello
+-- busy.txt --
+bash {"command":"while [ ! -e go ]; do sleep 0.01; done","description":"Wait for the file go"}
+reply done
+-- kill.want --
+the command was stopped: session AGENT, which asked for it, was killed
+the command never started: session AGENT is killed
+-- archive.want --
+the command was stopped: session AGENT, which asked for it, was archived
+the command never started: session AGENT is archived

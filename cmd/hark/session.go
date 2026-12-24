@@ -80,7 +80,7 @@ Messages waiting for the original's next turn stay with the original alone. The 
 
 hark message read prints a fork's whole conversation, with "inheritedFrom" on the messages from before the fork; --last gives only a reply of its own. hark events prints only the fork's own events, or with --history the inherited ones too.
 
-It is refused for a session whose turn is running (wait for its turn-ended, or interrupt it), so also for a session that forks itself, as the turn that runs the command isn't finished; and for a killed or archived one (hark session unarchive brings that back). A killed or archived session can't fork another.
+It is refused for a session whose turn is running (wait for its turn-ended, or interrupt it), so also for a session that forks itself, as the turn that runs the command isn't finished (hark run can have the server fork it once it is); and for a killed or archived one (hark session unarchive brings that back). A killed or archived session can't fork another.
 
 Any other session can be forked, whatever state its Claude Code session is in. One that never had a turn gives a fork that starts afresh. One that was compacted gives a fork that has the summary, as the original's next turn would, and what happened since as text; during a compaction, the fork has the whole conversation. One whose context was replaced gives a fork that has the replacement. When Claude Code has lost its transcript, the fork's first message goes with the conversation as text, shortened if it is very long. What happens to the original afterwards, also when it is compacted, archived or killed, changes nothing for the fork.`,
 	run: sessionFork,

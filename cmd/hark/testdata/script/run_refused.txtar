@@ -1,0 +1,35 @@
+# What hark run refuses records nothing, and a command that can't run fails
+# with its reason in the log.
+server start
+env S=00000000-0000-7000-8000-000000000001
+env K=00000000-0000-7000-8000-000000000002
+exec hark session new --runtime scripted --script reply.txt
+exec hark session new --runtime scripted --script reply.txt
+! exec hark run --session $S --after turn-ended
+stderr '^error: a command to run is required, after --$'
+! exec hark run --session $S --after turn-ended echo hi
+stderr '^error: put -- before the command to run$'
+! exec hark run --session $S -- echo hi
+stderr '^error: --after is required: turn-ended$'
+! exec hark run --after turn-ended -- echo hi
+stderr '^error: --session is required$'
+! exec hark run --session $S --after turn-started -- echo hi
+stderr '^error: invalid moment "turn-started" to run a command after: want turn-ended$'
+! exec hark run --session 00000000-0000-7000-8000-000000000099 --after turn-ended -- echo hi
+stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
+exec hark session archive $K
+! exec hark run --session $K --after turn-ended -- echo hi
+stderr '^error: session '$K' is archived$'
+exec hark session kill $K
+! exec hark run --session $K --after turn-ended -- echo hi
+stderr '^error: session '$K' is killed$'
+exec hark events --all --type run-requested
+! stdout .
+
+exec hark run --session $S --after turn-ended -- no-such-program --flag
+await $S run-ended
+exec hark events $S --type run-ended
+stdout '"exitCode":127,"error":"none","stdout":"","stderr":"bash: line 1: no-such-program: command not found\\n"'
+
+-- reply.txt --
+reply ok

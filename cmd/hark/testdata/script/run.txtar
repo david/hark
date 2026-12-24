@@ -1,0 +1,129 @@
+# hark run has the server run a command between a session's turns. With no turn
+# running it starts straight away, in the caller's directory, and its run ID is
+# printed at once.
+server start
+env S=00000000-0000-7000-8000-000000000001
+exec hark session new --runtime scripted --script turns.txt
+mkdir sub
+cd sub
+exec hark run --session $S --after turn-ended -- sh -c 'pwd; cat; echo "$1" >&2; exit 3' sh 'it''s  odd'
+cd ..
+cp stdout first
+exec jq -c '[.sessionId, (.runId | length), .position]' first
+stdout '^\["'$S'",36,[0-9]+\]$'
+await $S run-ended
+exec sh -c 'hark events $S --type run-requested,run-started,run-ended | jq -c "del(.data.sessionId, .data.runId) | [.type, .data, .metadata.actor]"'
+env D=$
+cmpenv stdout first.events
+exec sh -c 'hark events $S --type run-requested,run-started,run-ended | jq -r .data.runId | sort -u | wc -l'
+stdout '^1$'
+exec sh -c 'test $(hark events $S --type run-requested | jq .position) = $(jq .position first)'
+
+# During a turn it waits for its end, whether the turn finishes, fails or is
+# interrupted, and the turn's own command doesn't see it run.
+exec hark message send --session $S finish
+await $S tool-call-requested
+exec hark run --session $S --after turn-ended -- touch after1
+exec hark run --session $S --after turn-ended -- touch after1b
+! exists after1
+exec touch go1
+await $S run-ended 3
+exists after1 after1b
+exec hark message send --session $S fail
+await $S tool-call-requested 2
+exec hark run --session $S --after turn-ended -- touch after2
+exec touch go2
+await $S run-ended 4
+exists after2
+exec hark message send --session $S interrupt
+await $S tool-call-requested 3
+exec hark run --session $S --after turn-ended -- touch after3
+exec hark session interrupt $S
+await $S run-ended 5
+exists after3
+exec sh -c 'hark events $S --type turn-ended,run-started | jq -r ".data.reason // .type"'
+cmp stdout order
+
+# The conversation has nothing of it: the next turn gets its message alone.
+exec hark message send --session $S 'only this'
+await $S turn-ended 4
+exec hark message read --session $S --last
+stdout '"text":"user: only this"'
+
+# The user's command acts as the user, with none of a session's variables.
+exec hark run --session $S --after turn-ended -- sh about.sh
+await $S run-ended 6
+exec sh -c 'hark events $S --type run-ended | tail -n 1 | jq -r .data.stdout'
+cmpenv stdout about
+exec sh -c 'hark events $S --type session-titled | jq -c .metadata'
+stdout '^\{"actor":"user","client":"none"\}$'
+
+# The example of how to wait for the end works. Its hark events goes on for a
+# while, so it mustn't keep this test's stderr open.
+exec sh -c 'bash wait.sh 2> /dev/null'
+stdout '"exitCode": 0'
+stdout '"stdout": "report\\n"'
+
+# A long output is cut, and saved in full with the session the run waits for, at
+# the path that the recorded output names.
+exec hark run --session $S --after turn-ended -- seq 20000
+await $S run-ended 8
+exec sh long.sh
+
+# A killed session's turn ends too, and the command was the user's.
+exec hark message send --session $S 'be killed'
+await $S tool-call-requested 4
+exec hark run --session $S --after turn-ended --hold-next-turn -- touch after5
+exec hark session kill $S
+await $S run-ended 9
+exists after5
+
+-- turns.txt --
+bash {"command":"while [ ! -e go1 ]; do sleep 0.01; done; [ ! -e after1 ]","description":"Wait for the file go1"}
+reply done
+---
+bash {"command":"while [ ! -e go2 ]; do sleep 0.01; done","description":"Wait for the file go2"}
+fail boom
+---
+bash {"command":"sleep 100","description":"Sleep"}
+reply never
+---
+reply-input
+---
+bash {"command":"sleep 100","description":"Sleep"}
+reply never
+-- first.events --
+["run-requested.v1",{"after":"turn-ended","holdNextTurn":false,"command":["sh","-c","pwd; cat; echo \"${D}1\" >&2; exit 3","sh","it's  odd"],"cwd":"$WORK/sub"},"user"]
+["run-started.v1",{},"system"]
+["run-ended.v1",{"exitCode":3,"error":"none","stdout":"$WORK/sub\n","stderr":"it's  odd\n"},"system"]
+-- order --
+run-started.v1
+completed
+run-started.v1
+run-started.v1
+error
+run-started.v1
+interrupted
+run-started.v1
+-- about.sh --
+hark session title 00000000-0000-7000-8000-000000000001 Mine > /dev/null
+echo "server $HARK_SERVER"
+echo "run ${HARK_RUN_ID:+set}"
+for name in HARK_SESSION_ID HARK_SESSION_TOKEN HARK_PARENT_ID HARK_TOOL_CALL_ID HARK_WINDOW_ID HARK_CLIENT HARK_SERVER_TOKEN; do
+  eval "[ -z \"\${$name+x}\" ]" || echo "$name is set"
+done
+-- about --
+server $WORK/hark.sock
+run set
+
+-- long.sh --
+out=$(hark events $S --type run-ended | tail -n 1 | jq -r .data.stdout)
+path=$(printf '%s\n' "$out" | sed -n 's/.*full output at \(.*\.txt\)\. Narrow.*/\1/p')
+case $path in */sessions/$S/spill/stdout-*.txt) ;; *) echo "no spill file named: $path" >&2; exit 1 ;; esac
+seq 20000 | cmp - "$path"
+-- wait.sh --
+run=$(hark run --session $S --after turn-ended -- echo report)
+while read -r end; do
+  [[ $end == *$(jq -r .runId <<<"$run")* ]] && break
+done < <(timeout 600 hark events $S --type run-ended --since "$(jq .position <<<"$run")" --follow)
+jq .data <<<"$end"

@@ -68,6 +68,8 @@ type testServer struct {
 	err     error
 	listen  bool
 	effort  string
+	// holdLimit is how long a command may hold the next turn, the server's default when 0.
+	holdLimit time.Duration
 }
 
 // setup's server logs to $WORK/.server.log.
@@ -94,11 +96,17 @@ func setup(env *testscript.Env) error {
 }
 
 func serverCmd(ts *testscript.TestScript, neg bool, args []string) {
-	const usage = "usage: server start [--listen]|stop|restart|effort LEVEL"
+	const usage = "usage: server start [--listen]|stop|restart|effort LEVEL|hold-limit DURATION"
 	if len(args) == 2 && args[0] == "effort" && !neg {
 		effort, err := events.ParseEffort(args[1])
 		ts.Check(err)
 		ts.Value(serverKey{}).(*testServer).effort = effort.String()
+		return
+	}
+	if len(args) == 2 && args[0] == "hold-limit" && !neg {
+		limit, err := time.ParseDuration(args[1])
+		ts.Check(err)
+		ts.Value(serverKey{}).(*testServer).holdLimit = limit
 		return
 	}
 	if neg || len(args) == 0 || len(args) > 2 || len(args) == 2 && (args[0] != "start" || args[1] != "--listen") {
@@ -125,6 +133,7 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	}
 	cfg := servertest.Config(ts.Getenv("WORK"), s.newID, s.now)
 	cfg.Env = agentEnv(ts)
+	cfg.HoldLimit = s.holdLimit
 	log, err := os.OpenFile(filepath.Join(ts.Getenv("WORK"), ".server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	ts.Check(err)
 	cfg.Log = slog.New(slog.NewTextHandler(log, nil))

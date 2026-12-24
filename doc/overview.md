@@ -74,8 +74,8 @@ planned.
 | A session's events as a conversation, for every client | `client/conversation` |
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
-| Commands, one slice each | `sessions/*`, `messages/*`, `turns/*` |
-| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, compactions | `loop` |
+| Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
+| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, compactions, runs | `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
 | Raw stream-json archive | `rawlog` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
@@ -194,11 +194,12 @@ storage. The details of defining events are in the `event-modeling` skill.
   catalog. `runtime-session-bound`'s `copyOf` is `none` unless the turn copied
   another runtime session to run on. `session-compacted` has either a
   `turnId`, when the runtime compacted itself in a turn, or a `fork`, when hark
-  had a copy compacted. The Go zero value stays invalid, so "every field required, zero
-  rejected" still holds.
+  had a copy compacted. `run-ended` has either an `exitCode` or an `error`, and
+  the other is `none`. The Go zero value stays invalid, so "every field
+  required, zero rejected" still holds.
 - **Exception to "zero rejected": real zeros.** Values that may really be zero
   or empty (an exit code of 0, empty stdout, 0 tokens, a cost of 0, an empty
-  error list) use parsed types with an unexported "set" flag, like `Spawner`'s
+  error list, a `false`) use parsed types with an unexported "set" flag, like `Spawner`'s
   `none`. The JSON holds the plain zero; the Go zero value stays invalid, so a
   forgotten field is still refused.
 - Event types are past-tense Go types with hand-written names ending in `.v1`, such
@@ -302,6 +303,8 @@ live`).
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
   for a turn to run on, or to be compacted (a **compacted copy**). The stored
   `fork` of `session-compacted` is one.
+- A **run** is a command that the server runs once a session's turn has ended,
+  asked for with `hark run` by a session, its **asker**, or by the user.
 - A **replacement** is a text that stands for a session's history up to a
   position of the log, in all that the model receives from the next turn on. It is
   recorded with `hark session replace-context`, as `context-replaced`.

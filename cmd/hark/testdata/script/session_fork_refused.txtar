@@ -7,7 +7,7 @@ exec hark session new --runtime scripted --script turns.txt
 exec hark message send --session $S 'fork yourself'
 await $S turn-ended
 exec hark message read --session $S --last
-stdout 'error: session '$S' can''t fork itself yet: a fork starts from a finished turn, and the turn running this command isn''t finished'
+stdout 'error: session '$S' can''t fork itself yet: a fork starts from a finished turn, and the turn running this command isn''t finished; hark run can fork it once it is'
 
 exec hark message send --session $S wait
 await $S turn-started 2

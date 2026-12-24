@@ -64,6 +64,8 @@ type Config struct {
 	ContextFiles     []string
 	ContextSkills    []string
 	TextFlush        time.Duration
+	// HoldLimit is how long a command may hold its session's next turn, 30 seconds when it is 0.
+	HoldLimit time.Duration
 }
 
 func Run(ctx context.Context, cfg Config) error {
@@ -139,6 +141,7 @@ func Run(ctx context.Context, cfg Config) error {
 		Env:        cfg.Env,
 		TextFlush:  cfg.TextFlush,
 		Context:    cfg.contextObserver(),
+		HoldLimit:  cfg.HoldLimit,
 	})
 	defer manager.Stop()
 

@@ -91,9 +91,8 @@ func (t tools) chain(call events.ToolCallID, window core.WindowID) executor.Chai
 	if !window.IsNone() {
 		env = append(env, "HARK_WINDOW_ID="+window.String())
 	}
-	spill := filepath.Join(cfg.DataDir, "sessions", t.session.String(), "spill")
 	return executor.Chain{
-		Argv:      executor.ChainArgv(cfg.Middleware, executor.ExecArgv(cfg.HarkPath, cfg.MaxOutput, spill)),
+		Argv:      executor.ChainArgv(cfg.Middleware, executor.ExecArgv(cfg.HarkPath, cfg.MaxOutput, t.m.spillDir(t.session))),
 		Dir:       t.cwd,
 		Env:       env,
 		MaxOutput: cfg.MaxOutput,
@@ -101,15 +100,22 @@ func (t tools) chain(call events.ToolCallID, window core.WindowID) executor.Chai
 	}
 }
 
-var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN"}
+// spillDir is where the whole of an output that was cut is saved.
+func (m *Manager) spillDir(id events.SessionID) string {
+	return filepath.Join(m.cfg.DataDir, "sessions", id.String(), "spill")
+}
 
-func (t tools) env() []string {
-	base := t.m.cfg.Env
+var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID"}
+
+// env is what every command that hark runs gets: the server's environment, without what belongs to one session or to the
+// server alone.
+func (m *Manager) env() []string {
+	base := m.cfg.Env
 	if base == nil {
 		base = os.Environ()
 	}
 	var env []string
-	path := filepath.Dir(t.m.cfg.HarkPath)
+	path := filepath.Dir(m.cfg.HarkPath)
 	for _, entry := range base {
 		name, value, _ := strings.Cut(entry, "=")
 		switch {
@@ -119,12 +125,11 @@ func (t tools) env() []string {
 			env = append(env, entry)
 		}
 	}
-	env = append(env,
-		"PATH="+path,
-		"HARK_SESSION_ID="+t.session.String(),
-		"HARK_SERVER="+t.m.cfg.Socket,
-		"HARK_SESSION_TOKEN="+t.token,
-	)
+	return append(env, "PATH="+path, "HARK_SERVER="+m.cfg.Socket)
+}
+
+func (t tools) env() []string {
+	env := append(t.m.env(), "HARK_SESSION_ID="+t.session.String(), "HARK_SESSION_TOKEN="+t.token)
 	if spawner, ok := t.spawner.Session(); ok {
 		env = append(env, "HARK_PARENT_ID="+spawner.String())
 	}

@@ -51,6 +51,9 @@ func ExecArgv(hark string, maxOutput int64, spillDir string) []string {
 	return argv
 }
 
+// Interrupted is the response of a cancelled chain.
+var Interrupted = Response{ExitCode: 130, Stdout: "", Stderr: "hark: interrupted"}
+
 // Run never fails: a chain that breaks becomes a failed call the agent can read, and a cancelled one exit 130.
 func (c Chain) Run(ctx context.Context, req Request) Response {
 	input, err := json.Marshal(req)
@@ -94,7 +97,7 @@ func (c Chain) Run(ctx context.Context, req Request) Response {
 	<-stopped
 	if ctx.Err() != nil {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		return Response{ExitCode: 130, Stdout: "", Stderr: "hark: interrupted"}
+		return Interrupted
 	}
 	switch {
 	case errors.Is(err, exec.ErrWaitDelay):

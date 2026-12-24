@@ -20,6 +20,7 @@ import (
 	"hark/messages/read_messages"
 	"hark/messages/send_message"
 	"hark/prompt"
+	"hark/runs/request_run"
 	"hark/runtimes/scripted"
 	"hark/sessions"
 	"hark/sessions/append_client_event"
@@ -63,6 +64,7 @@ func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.Eve
 	mux.HandleFunc("GET /sessions/{id}/history", a.handle(a.sessionHistory))
 	mux.HandleFunc("POST /sessions/{id}/context", a.handle(a.replaceContext))
 	mux.HandleFunc("POST /sessions/{id}/fork", a.handle(a.forkSession))
+	mux.HandleFunc("POST /sessions/{id}/runs", a.handle(a.requestRun))
 	mux.HandleFunc("POST /sessions/{id}/title", a.handle(a.titleSession))
 	mux.HandleFunc("POST /sessions/{id}/interrupt", a.handle(a.interruptSession))
 	mux.HandleFunc("POST /sessions/{id}/subscribe", a.handle(a.subscribeSession))
@@ -651,6 +653,47 @@ func (a *api) replaceContext(w http.ResponseWriter, r *http.Request, c caller) e
 		SessionID events.SessionID `json:"sessionId"`
 		Position  int64            `json:"position"`
 	}{id, position})
+	return nil
+}
+
+func (a *api) requestRun(w http.ResponseWriter, r *http.Request, c caller) error {
+	id, err := pathSession(r)
+	if err != nil {
+		return err
+	}
+	var body struct {
+		After        string   `json:"after"`
+		HoldNextTurn bool     `json:"holdNextTurn"`
+		Command      []string `json:"command"`
+		Cwd          string   `json:"cwd"`
+	}
+	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
+		return badRequest(err)
+	}
+	cwd, err := events.ParseDir(cmp.Or(body.Cwd, a.cfg.Home))
+	if err == nil {
+		err = checkCwd(cwd)
+	}
+	if err != nil {
+		return badRequest(err)
+	}
+	runID, err := events.NewRunID(a.cfg.NewID())
+	if err != nil {
+		return err
+	}
+	command, err := request_run.Parse(id, runID, body.After, body.HoldNextTurn, body.Command, cwd, c.spawner)
+	if err != nil {
+		return badRequest(err)
+	}
+	position, err := request_run.Handle(r.Context(), a.store, c.actor, c.client, command)
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusCreated, struct {
+		SessionID events.SessionID `json:"sessionId"`
+		RunID     events.RunID     `json:"runId"`
+		Position  int64            `json:"position"`
+	}{id, runID, position})
 	return nil
 }
 

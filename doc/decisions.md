@@ -219,6 +219,27 @@ by accident.
   input price. After a turn that ends with a small message, almost everything is
   reused. Seen with 2.1.354.
 
+### Runs
+
+- What has to wait for a turn's end is a command that anyone asks for with
+  `hark run`, one general way, so the server needs no code for each kind of
+  thing that waits, and knows nothing of what the command does. An agent is
+  always in a turn when it asks, so without it, it could never fork itself.
+- A run belongs to whoever asked for it, not to the session it waits for. So
+  it acts as its asker and ends with it, and killing the session it waits for
+  only ends that session's turn, which is what it was waiting for.
+- `run-started` is recorded before the command starts, and a run that started
+  but that the server isn't running ends as failed. So a crash may lose a
+  command, but never runs one twice: hark can't tell whether that is safe. The
+  same rule frees a session whose next turn a lost command would hold forever.
+- The next turn waits for a command only when asked to, and at most 30 seconds:
+  a command that hangs, or waits for the very session it holds, must not keep it
+  from ever answering. Any other command may take as long as it likes.
+- An agent's command goes through the bash middleware, or `hark run` would be a
+  way around a guard. The user's doesn't, as nothing the user runs does.
+- A session isn't told of its runs, as a message would start a turn, or change
+  what the next one is about. A command that has news sends it itself.
+
 ### Forks
 
 - A Claude Code session that a fork's history has too is never written to again:

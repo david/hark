@@ -129,6 +129,19 @@ type Conversation struct {
 
 	// compacting is the line of a compaction that hasn't ended.
 	compacting *Item
+
+	// runs has the lines of commands asked for with hark run that haven't ended, by run ID.
+	runs map[string]*runLine
+}
+
+type runLine struct {
+	item    *Item
+	command string
+}
+
+func (l *runLine) show(state string) {
+	l.item.Text = "command " + state + ": " + l.command
+	l.item.Version++
 }
 
 type receipt struct {
@@ -139,7 +152,7 @@ type receipt struct {
 type span struct{ from, to time.Time }
 
 func New() *Conversation {
-	return &Conversation{messages: map[string]*Item{}, tools: map[string]*Item{}, status: Idle, received: map[string]receipt{}, requested: map[string]time.Time{}, skills: map[string]string{}}
+	return &Conversation{messages: map[string]*Item{}, tools: map[string]*Item{}, status: Idle, received: map[string]receipt{}, requested: map[string]time.Time{}, skills: map[string]string{}, runs: map[string]*runLine{}}
 }
 
 // ContextLeft is the percentage of the context window the last turn left free, 100 until a turn and a window are
@@ -289,6 +302,12 @@ func (c *Conversation) Apply(e client.Event) {
 			c.add(&Item{Kind: Notice, Text: text})
 		}
 		c.beside = nil
+		for _, it := range c.queued {
+			if it.Kind == Notice {
+				c.add(it)
+			}
+		}
+		c.queued = slices.DeleteFunc(c.queued, func(it *Item) bool { return it.Kind == Notice })
 		if c.status == Running {
 			c.status = Idle
 		}
@@ -341,6 +360,49 @@ func (c *Conversation) Apply(e client.Event) {
 			return
 		}
 		c.add(&Item{Kind: Notice, Text: text})
+	case "run-requested":
+		var d struct {
+			RunID   string   `json:"runId"`
+			Command []string `json:"command"`
+		}
+		if !decode(e.Data, &d) {
+			return
+		}
+		line := &runLine{item: &Item{Kind: Notice}, command: shortTo(oneLine(strings.Join(d.Command, " ")), 100)}
+		line.show("waiting")
+		c.runs[d.RunID] = line
+		// Below the running turn until it ends, as a line among its replies would cut one in two.
+		if c.status == Running {
+			c.queued = append(c.queued, line.item)
+		} else {
+			c.add(line.item)
+		}
+	case "run-started", "run-ended":
+		var d struct {
+			RunID    string         `json:"runId"`
+			ExitCode jsontext.Value `json:"exitCode"`
+			Error    string         `json:"error"`
+			Stderr   string         `json:"stderr"`
+		}
+		if !decode(e.Data, &d) || c.runs[d.RunID] == nil {
+			return
+		}
+		line := c.runs[d.RunID]
+		switch exit := string(d.ExitCode); {
+		case e.Name() == "run-started":
+			line.show("running")
+		case exit == "0":
+			line.show("done")
+		case exit == `"none"`:
+			line.show("failed")
+			line.item.Text += ": " + short(oneLine(d.Error))
+		default:
+			line.show("failed")
+			line.item.Text += ": " + short(oneLine("exit code "+exit+" "+d.Stderr))
+		}
+		if e.Name() == "run-ended" {
+			delete(c.runs, d.RunID)
+		}
 	case "session-created":
 		var d struct {
 			Cwd string `json:"cwd"`
@@ -417,6 +479,10 @@ func (c *Conversation) fork(original string) {
 	if c.compacting != nil {
 		c.items = slices.DeleteFunc(c.items, func(it *Item) bool { return it == c.compacting })
 	}
+	for _, line := range c.runs {
+		c.items = slices.DeleteFunc(c.items, func(it *Item) bool { return it == line.item })
+	}
+	clear(c.runs)
 	c.status, c.waiting, c.queued, c.beside, c.compacting = Idle, false, nil, nil, nil
 	c.began, c.ran = time.Time{}, nil
 	c.add(&Item{Kind: Forked, From: "session:" + original, Text: "forked here from session " + original})
@@ -437,11 +503,18 @@ func ForkedFrom(e client.Event) (string, bool) {
 
 // A crash's error holds its stderr, which can be very long.
 func short(reason string) string {
-	const most = 300
-	if r := []rune(reason); len(r) > most {
+	return shortTo(reason, 300)
+}
+
+func shortTo(text string, most int) string {
+	if r := []rune(text); len(r) > most {
 		return string(r[:most-1]) + "…"
 	}
-	return reason
+	return text
+}
+
+func oneLine(text string) string {
+	return strings.Join(strings.Fields(text), " ")
 }
 
 // A run of calls folds into one line once something other than a call follows it, except where it stopped: a turn's

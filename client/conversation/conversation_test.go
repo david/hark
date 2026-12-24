@@ -160,6 +160,55 @@ func TestAContextReplacedDuringATurnShowsAfterItAndOtherwiseAtOnce(t *testing.T)
 	}
 }
 
+func TestACommandShowsWaitingRunningAndHowItEnded(t *testing.T) {
+	e := (&events{}).add("run-requested.v1", `{"runId":"r1","command":["make","the  report"]}`)
+	check := func(step string, want, queued []string) {
+		t.Helper()
+		c := project(e)
+		var below []string
+		for _, it := range c.Queued() {
+			below = append(below, it.Text)
+		}
+		if got := items(c); !slices.Equal(got, want) || !slices.Equal(below, queued) {
+			t.Errorf("%s: got %q and below it %q, want %q and %q", step, got, below, want, queued)
+		}
+	}
+	check("requested", []string{"command waiting: make the report"}, nil)
+	e.add("run-started.v1", `{"runId":"r1"}`)
+	check("started", []string{"command running: make the report"}, nil)
+
+	e.add("turn-started.v1", `{"messageIds":[]}`).
+		add("assistant-text-appended.v1", `{"messageId":"a1","text":"Let me "}`).
+		add("run-requested.v1", `{"runId":"r2","command":["false"]}`).
+		add("run-requested.v1", `{"runId":"r3","command":["sleep","60"]}`).
+		add("run-ended.v1", `{"runId":"r1","exitCode":0,"error":"none","stdout":"","stderr":"a warning"}`).
+		add("assistant-text-appended.v1", `{"messageId":"a1","text":"look."}`)
+	check("during a turn", []string{"command done: make the report", "Let me look."}, []string{"command waiting: false", "command waiting: sleep 60"})
+
+	e.add("turn-ended.v1", `{"reason":"completed","errors":[]}`).
+		add("run-started.v1", `{"runId":"r2"}`).
+		add("run-started.v1", `{"runId":"r3"}`).
+		add("run-ended.v1", `{"runId":"r2","exitCode":1,"error":"none","stdout":"","stderr":"no\n luck\n"}`).
+		add("run-ended.v1", `{"runId":"r3","exitCode":"none","error":"it was stopped","stdout":"","stderr":""}`)
+	check("after it", []string{"command done: make the report", "Let me look.", "completed", "command failed: false: exit code 1 no luck", "command failed: sleep 60: it was stopped"}, nil)
+}
+
+func TestAForkShowsNoCommandOfItsOriginalAsUnfinished(t *testing.T) {
+	e := (&events{}).
+		add("run-requested.v1", `{"runId":"r1","command":["true"]}`).
+		add("run-ended.v1", `{"runId":"r1","exitCode":0,"error":"none","stdout":"","stderr":""}`).
+		add("run-requested.v1", `{"runId":"r2","command":["sleep","60"]}`).
+		add("run-started.v1", `{"runId":"r2"}`).
+		add("turn-started.v1", `{"messageIds":[]}`).
+		add("run-requested.v1", `{"runId":"r3","command":["hark","session","fork"]}`).
+		add("turn-ended.v1", `{"reason":"completed","errors":[]}`).
+		add("session-created.v1", `{"cwd":"/w","forkedFrom":{"sessionId":"a","position":1}}`)
+	want := []string{"command done: true", "completed", "forked here from session a"}
+	if got := items(project(e)); !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing.T) {
 	for name, end := range map[string]struct{ event, data, line string }{
 		"done":   {"session-compacted.v1", `{"turnId":"none"}`, "context compacted"},

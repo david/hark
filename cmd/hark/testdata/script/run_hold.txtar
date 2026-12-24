@@ -1,0 +1,75 @@
+# With a message waiting, the next turn doesn't wait for a command, unless it
+# was asked for with --hold-next-turn. Commands for the same turn run side by
+# side.
+server hold-limit 20s
+server start
+env S=00000000-0000-7000-8000-000000000001
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session $S one
+await $S tool-call-requested
+exec hark message send --session $S two
+exec hark run --session $S --after turn-ended -- sh -c 'while [ ! -e free ]; do sleep 0.01; done'
+exec touch go1
+await $S tool-call-requested 2
+exec sh -c 'hark events $S --type run-ended | wc -l'
+stdout '^0$'
+
+# Each of the two commands waits for the other to run. The first also sends the
+# session a message and forks it, which doesn't block, and the turn that these
+# messages wait for starts after both.
+exec hark message send --session $S three
+exec hark run --session $S --after turn-ended --hold-next-turn -- sh -c 'touch a; while [ ! -e b ]; do sleep 0.01; done; hark message send --session 00000000-0000-7000-8000-000000000001 four; hark session fork 00000000-0000-7000-8000-000000000001'
+exec hark run --session $S --after turn-ended --hold-next-turn -- sh -c 'touch b; while [ ! -e a ]; do sleep 0.01; done'
+exec touch go2
+await $S turn-ended 3
+exec sh -c 'hark events $S --type turn-started,run-started,run-ended,turn-ended | jq -r .type'
+cmp stdout order
+exec sh -c 'hark events $S --type run-ended | jq -c "[.data.exitCode, .data.error]" | sort -u'
+stdout '^\[0,"none"\]$'
+exec hark message read --session $S --last
+stdout '"text":"user: three\\nuser: four"'
+exec touch free
+await $S run-ended 3
+
+# A command that holds the next turn for too long is stopped, with all that it
+# started, and recorded as failed, and the turn starts. One that doesn't hold it
+# has no limit.
+server stop
+server hold-limit 500ms
+server start
+exec hark run --session $S --after turn-ended -- sh -c 'sleep 1.5; echo unhurried'
+exec hark run --session $S --after turn-ended --hold-next-turn -- sh -c 'echo $$ > pid; sleep 600'
+exec hark message send --session $S five
+await $S turn-ended 4
+exec sh -c 'hark events $S --type run-ended,turn-started | tail -n 2 | jq -c "[.type, .data.exitCode, .data.error]"'
+cmp stdout stopped
+exec sh -c '! kill -0 $(cat pid) 2>/dev/null'
+await $S run-ended 5
+exec sh -c 'hark events $S --type run-ended | tail -n 1 | jq -c "[.data.exitCode, .data.stdout]"'
+stdout '^\[0,"unhurried\\n"\]$'
+
+-- turns.txt --
+bash {"command":"while [ ! -e go1 ]; do sleep 0.01; done","description":"Wait for the file go1"}
+reply one
+---
+bash {"command":"while [ ! -e go2 ]; do sleep 0.01; done","description":"Wait for the file go2"}
+reply two
+---
+reply-input
+---
+reply five
+-- order --
+turn-started.v1
+turn-ended.v1
+run-started.v1
+turn-started.v1
+turn-ended.v1
+run-started.v1
+run-started.v1
+run-ended.v1
+run-ended.v1
+turn-started.v1
+turn-ended.v1
+-- stopped --
+["run-ended.v1","none","the command held the next turn for over 500ms, so it was stopped"]
+["turn-started.v1",null,null]

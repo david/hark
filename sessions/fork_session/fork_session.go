@@ -42,7 +42,7 @@ type ErrRunning struct {
 
 func (e ErrRunning) Error() string {
 	if e.Self {
-		return fmt.Sprintf("session %s can't fork itself yet: a fork starts from a finished turn, and the turn running this command isn't finished", e.SessionID)
+		return fmt.Sprintf("session %s can't fork itself yet: a fork starts from a finished turn, and the turn running this command isn't finished; hark run can fork it once it is", e.SessionID)
 	}
 	return fmt.Sprintf("session %s is running: a fork starts from a finished turn; wait for its turn to end, or interrupt it first", e.SessionID)
 }

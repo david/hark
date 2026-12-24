@@ -3,6 +3,7 @@ package loop
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 	"uuid"
@@ -40,6 +41,8 @@ type Config struct {
 	Context    send_context_changes.Observer
 	// ExitTimeout is how long a turn waits for another process to leave the runtime session it starts from.
 	ExitTimeout time.Duration
+	// HoldLimit is how long a command may hold its session's next turn.
+	HoldLimit time.Duration
 }
 
 type Manager struct {
@@ -59,6 +62,8 @@ type Manager struct {
 	windows map[events.MessageID]sentFrom
 	// compactions holds what stops each running compaction.
 	compactions map[events.SessionID]context.CancelFunc
+	// runs holds what stops each run that this server started or is ending.
+	runs map[events.RunID]context.CancelCauseFunc
 }
 
 type worker struct {
@@ -176,6 +181,9 @@ func Start(ctx context.Context, cfg Config) *Manager {
 	if cfg.ExitTimeout == 0 {
 		cfg.ExitTimeout = 10 * time.Second
 	}
+	if cfg.HoldLimit == 0 {
+		cfg.HoldLimit = defaultHoldLimit
+	}
 	m := &Manager{
 		cfg:         cfg,
 		ctx:         ctx,
@@ -188,6 +196,7 @@ func Start(ctx context.Context, cfg Config) *Manager {
 		groups:      map[events.SessionID][]int{},
 		windows:     map[events.MessageID]sentFrom{},
 		compactions: map[events.SessionID]context.CancelFunc{},
+		runs:        map[events.RunID]context.CancelCauseFunc{},
 	}
 	m.wg.Go(m.supervise)
 	return m
@@ -218,6 +227,7 @@ type projection struct {
 	killedBy    *caller
 	archived    bool
 	compaction  *compaction
+	runs        []*run
 	subscribers map[events.SessionID]events.SubscribedEvents
 }
 
@@ -239,6 +249,9 @@ var watched = core.Query{{Types: []string{
 	events.CompactionStarted{}.Type(),
 	events.SessionCompacted{}.Type(),
 	events.CompactionFailed{}.Type(),
+	events.RunRequested{}.Type(),
+	events.RunStarted{}.Type(),
+	events.RunEnded{}.Type(),
 }}}
 
 func (m *Manager) supervise() {
@@ -346,6 +359,36 @@ func (s *state) apply(batch []core.StoredEvent) error {
 				return err
 			}
 			at(e.SessionID).compaction = nil
+		case events.RunRequested{}.Type():
+			e, err := core.Decode[events.RunRequested](stored.Data)
+			if err != nil {
+				return err
+			}
+			by, _, err := core.ParseMetadata(stored.Metadata)
+			if err != nil {
+				return err
+			}
+			r, err := newRun(e, by)
+			if err != nil {
+				return err
+			}
+			p := at(e.SessionID)
+			p.runs = append(p.runs, r)
+		case events.RunStarted{}.Type():
+			e, err := core.Decode[events.RunStarted](stored.Data)
+			if err != nil {
+				return err
+			}
+			if r := at(e.SessionID).run(e.RunID); r != nil {
+				r.started = true
+			}
+		case events.RunEnded{}.Type():
+			e, err := core.Decode[events.RunEnded](stored.Data)
+			if err != nil {
+				return err
+			}
+			p := at(e.SessionID)
+			p.runs = slices.DeleteFunc(p.runs, func(r *run) bool { return r.id == e.RunID })
 		case events.SessionKilled{}.Type():
 			e, err := core.Decode[events.SessionKilled](stored.Data)
 			if err != nil {
@@ -437,6 +480,8 @@ func (m *Manager) answered(id events.SessionID, turn events.TurnID) bool {
 }
 
 func (m *Manager) reconcile(sessions map[events.SessionID]*projection) {
+	// Before a killed session's processes are killed, so that a run ends with that as its reason.
+	m.reconcileRuns(sessions)
 	for id, p := range sessions {
 		if p.compaction.waits() && (p.openTurn == nil || p.killedBy != nil || p.archived) {
 			p.compaction.started = m.startCompaction(id)
@@ -450,7 +495,7 @@ func (m *Manager) reconcile(sessions map[events.SessionID]*projection) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, p := range sessions {
-		if p.killedBy != nil || p.archived || p.openTurn != nil || p.pending <= 0 || m.workers[id] != nil {
+		if p.killedBy != nil || p.archived || p.openTurn != nil || p.pending <= 0 || p.held() || m.workers[id] != nil {
 			continue
 		}
 		w, err := m.newWorker(id)
