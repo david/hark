@@ -183,6 +183,9 @@ func TestAnInterruptBeforeTheTurnStartsLeavesItsMessagesPending(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	m := start(t, store, replying)
+	// The second send waits for the manager's first pass, whose recovery would end the turn run below.
+	m.wake <- struct{}{}
+	m.wake <- struct{}{}
 	w, err := m.newWorker(session)
 	if err != nil {
 		t.Fatal(err)
