@@ -2,7 +2,7 @@ package main
 
 import (
 	"bytes"
-	"math"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,17 +60,16 @@ type blockCache struct {
 	width   int
 	refs    string
 	blocks  []cachedBlock
-	code    []int
 	marks   marks
 	renders int
 }
 
 type cachedBlock struct {
 	source string
-	lines  []string
+	lines  []row
 }
 
-func (s styles) markdown(text string, width int, cache *blockCache) []string {
+func (s styles) markdown(text string, width int, cache *blockCache) []row {
 	r := markdown{ansi: s.ansi, src: []byte(text), theme: s.theme, message: s.message}
 	pc := parser.NewContext()
 	parse := markdownParser
@@ -90,22 +89,12 @@ func (s styles) markdown(text string, width int, cache *blockCache) []string {
 		cache.width, cache.refs, cache.blocks = width, key, nil
 	}
 	var used []cachedBlock
-	cache.code = cache.code[:0]
-	lines := r.join(doc, func(n ast.Node, at int) []string {
-		block := r.cached(n, text, width, cache, &used)
-		switch n.(type) {
-		case *ast.CodeBlock, *ast.FencedCodeBlock:
-			for i := range block {
-				cache.code = append(cache.code, at+i)
-			}
-		}
-		return block
-	})
+	lines := r.join(doc, func(n ast.Node) []row { return r.cached(n, text, width, cache, &used) })
 	cache.blocks = used
 	return lines
 }
 
-func (r markdown) cached(n ast.Node, text string, width int, cache *blockCache, used *[]cachedBlock) []string {
+func (r markdown) cached(n ast.Node, text string, width int, cache *blockCache, used *[]cachedBlock) []row {
 	end := len(text)
 	if next := n.NextSibling(); next != nil {
 		end = next.Pos()
@@ -125,25 +114,21 @@ func (r markdown) cached(n ast.Node, text string, width int, cache *blockCache, 
 	return block
 }
 
-func (r markdown) blocks(parent ast.Node, width, depth int) []string {
-	return r.join(parent, func(n ast.Node, _ int) []string { return r.block(n, width, depth) })
+func (r markdown) blocks(parent ast.Node, width, depth int) []row {
+	return r.join(parent, func(n ast.Node) []row { return r.block(n, width, depth) })
 }
 
-func (r markdown) join(parent ast.Node, draw func(n ast.Node, at int) []string) []string {
-	var lines []string
+func (r markdown) join(parent ast.Node, draw func(n ast.Node) []row) []row {
+	var lines []row
 	blank := false
 	for n := parent.FirstChild(); n != nil; n = n.NextSibling() {
 		blank = blank || r.blankBefore(n)
-		at := len(lines)
-		if lines != nil && blank {
-			at++
-		}
-		block := draw(n, at)
+		block := draw(n)
 		if block == nil {
 			continue
 		}
 		if lines != nil && blank {
-			lines = append(lines, "")
+			lines = append(lines, row{})
 		}
 		lines, blank = append(lines, block...), false
 	}
@@ -164,21 +149,21 @@ func (r markdown) blankBefore(n ast.Node) bool {
 	return len(bytes.Trim(r.src[start:end], " \t\r>")) == 0
 }
 
-func (r markdown) block(n ast.Node, width, depth int) []string {
+func (r markdown) block(n ast.Node, width, depth int) []row {
 	switch n := n.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
 		var lead string
 		if r.message {
 			r.column, lead = r.margin(n)
 		}
-		return r.wrap(lead+r.inlines(n, r.base), width)
+		return r.wrap(lead+r.inlines(n, r.base), width, proseRow)
 	case *ast.Heading:
-		return r.wrap(r.inlines(n, r.heading(n.Level)), width)
+		return r.wrap(r.inlines(n, r.heading(n.Level)), width, proseRow)
 	case *ast.ThematicBreak:
 		if width <= 0 {
 			width = 3
 		}
-		return []string{r.paint(r.theme.dim, strings.Repeat("─", width))}
+		return []row{{text: r.paint(r.theme.dim, strings.Repeat("─", width)), kind: lineRow, first: true}}
 	case *ast.CodeBlock, *ast.FencedCodeBlock:
 		return r.code(n, width)
 	case *ast.Blockquote:
@@ -186,10 +171,9 @@ func (r markdown) block(n ast.Node, width, depth int) []string {
 		quoted.base = r.base.with(r.theme.quote)
 		lines := quoted.blocks(n, narrow(width, 2), depth)
 		for i, line := range lines {
-			if line == "" {
-				lines[i] = r.paint(r.theme.dim, "│")
-			} else {
-				lines[i] = r.paint(r.theme.dim, "│ ") + line
+			lines[i] = line.indented(r.paint(r.theme.dim, "│ "))
+			if line.text == "" {
+				lines[i].text = r.paint(r.theme.dim, "│")
 			}
 		}
 		return lines
@@ -203,7 +187,7 @@ func (r markdown) block(n ast.Node, width, depth int) []string {
 	if n.Type() == ast.TypeBlock && n.Lines().Len() == 0 && n.HasChildren() {
 		return r.blocks(n, width, depth)
 	}
-	return r.wrap(r.source(n), width)
+	return r.wrap(r.source(n), width, lineRow)
 }
 
 // A message keeps the indentation of its lines, as a pasted log has, which Markdown drops from a paragraph's: all of it
@@ -238,23 +222,35 @@ func (r markdown) source(n ast.Node) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func (r markdown) code(n ast.Node, width int) []string {
-	var out []string
+func (r markdown) code(n ast.Node, width int) []row {
+	var out []row
+	add := func(rows ...row) {
+		for _, line := range rows {
+			line.first = len(out) == 0
+			out = append(out, line)
+		}
+	}
 	lines := n.Lines()
 	for i := range lines.Len() {
 		line := expandTabs(strings.TrimRight(r.text(lines.At(i)), "\r\n"))
 		if line == "" {
-			out = append(out, "")
+			add(row{kind: lineRow, code: true, left: codeShift, start: codeShift})
 			continue
 		}
-		if width > codeShift {
-			line = ansi.Hardwrap(line, width-codeShift, true)
+		parts := rowsOf(line, wrapParts(line, func(line string) string {
+			if width <= codeShift {
+				return line
+			}
+			return ansi.Hardwrap(line, width-codeShift, true)
+		}), lineRow)
+		for j := range parts {
+			parts[j].code = true
+			parts[j].text = strings.Repeat(" ", codeShift) + r.paint(r.theme.code, parts[j].text)
+			parts[j] = parts[j].shifted(codeShift)
 		}
-		for part := range strings.SplitSeq(line, "\n") {
-			out = append(out, strings.Repeat(" ", codeShift)+r.paint(r.theme.code, part))
-		}
+		add(parts...)
 	}
-	for len(out) > 0 && out[len(out)-1] == "" {
+	for len(out) > 0 && out[len(out)-1].text == "" {
 		out = out[:len(out)-1]
 	}
 	return out
@@ -279,8 +275,8 @@ func expandTabs(line string) string {
 	return b.String()
 }
 
-func (r markdown) list(l *ast.List, width, depth int) []string {
-	var out []string
+func (r markdown) list(l *ast.List, width, depth int) []row {
+	var out []row
 	number := l.Start
 	for item := l.FirstChild(); item != nil; item = item.NextSibling() {
 		marker, role := bullet, r.theme.bullet
@@ -294,50 +290,45 @@ func (r markdown) list(l *ast.List, width, depth int) []string {
 		indent := strings.Repeat(" ", ansi.StringWidth(marker)+1)
 		lines := r.blocks(item, narrow(width, len(indent)), depth+1)
 		if len(lines) == 0 {
-			lines = []string{""}
+			lines = []row{{}}
 		}
 		if out != nil && !l.IsTight {
-			out = append(out, "")
+			out = append(out, row{})
 		}
 		for i, line := range lines {
 			switch {
 			case i == 0:
-				out = append(out, strings.TrimRight(r.paint(role, marker)+" "+line, " "))
-			case line != "":
-				out = append(out, indent+line)
-			default:
-				out = append(out, "")
+				line = line.indented(r.paint(role, marker) + " ")
+				line.text = strings.TrimRight(line.text, " ")
+			case line.text != "":
+				line = line.indented(indent)
 			}
+			out = append(out, line)
 		}
 	}
 	return out
 }
 
-func (r markdown) table(t *east.Table, width int) []string {
-	var header []string
-	var rows [][]string
+func (r markdown) table(t *east.Table, width int) []row {
+	var lines [][]string
 	columns := 0
 	for row := t.FirstChild(); row != nil; row = row.NextSibling() {
 		_, isHeader := row.(*east.TableHeader)
-		var cells []string
+		var line []string
 		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			cells = append(cells, strings.ReplaceAll(r.inlines(cell, r.cell(isHeader)), "\n", " "))
+			line = append(line, strings.ReplaceAll(r.inlines(cell, r.cell(isHeader)), "\n", " "))
 		}
-		columns = max(columns, len(cells))
-		if isHeader {
-			header = cells
-		} else {
-			rows = append(rows, cells)
-		}
+		columns = max(columns, len(line))
+		lines = append(lines, line)
 	}
 	if width > 0 && width < columns*minColumn+1 {
 		var text []string
-		for _, cells := range append([][]string{header}, rows...) {
-			text = append(text, strings.Join(cells, " | "))
+		for _, line := range lines {
+			text = append(text, strings.Join(line, " | "))
 		}
-		return r.wrap(strings.Join(text, "\n"), width)
+		return r.wrap(strings.Join(text, "\n"), width, lineRow)
 	}
-	tb := table.New().Headers(header...).Rows(rows...).StyleFunc(func(_, col int) lipgloss.Style {
+	tb := table.New().Headers(lines[0]...).Rows(lines[1:]...).StyleFunc(func(_, col int) lipgloss.Style {
 		style := lipgloss.NewStyle().Padding(0, 1)
 		if col < len(t.Alignments) {
 			switch t.Alignments[col] {
@@ -355,7 +346,64 @@ func (r markdown) table(t *east.Table, width int) []string {
 	if width > 0 {
 		tb.Width(width).FitContent()
 	}
-	return strings.Split(tb.String(), "\n")
+	var out []row
+	for i, line := range strings.Split(tb.String(), "\n") {
+		out = append(out, row{text: line, kind: lineRow, first: i == 0})
+	}
+	setColumns(out, lines)
+	return out
+}
+
+// setColumns wraps each cell as the table did, to know which rows of it belong together. The table's own rows say how
+// wide its columns are. A header is cut, never wrapped.
+func setColumns(drawn []row, lines [][]string) {
+	var columns []column
+	at := 0
+	for border := range strings.SplitSeq(strings.Trim(unstyled(drawn[0].text), "┌┐"), "┬") {
+		width := ansi.StringWidth(border)
+		columns = append(columns, column{from: at + 2, to: at + width})
+		at += width + 1
+	}
+	var out [][]column
+	for i, written := range lines {
+		height := 1
+		var parts [][]part
+		for j, text := range written {
+			if j >= len(columns) {
+				return
+			}
+			inner := columns[j].to - columns[j].from
+			parts = append(parts, wrapParts(text, func(line string) string {
+				if i == 0 {
+					return ansi.Truncate(line, inner, "")
+				}
+				return wrap(line, inner)
+			}))
+			height = max(height, len(parts[j]))
+		}
+		for n := range height {
+			line := slices.Clone(columns)
+			for j := range parts {
+				if n >= len(parts[j]) {
+					continue
+				}
+				line[j].nth = n + 1
+				if n > 0 {
+					line[j].gap = unstyled(written[j])[parts[j][n-1].to:parts[j][n].from]
+				}
+			}
+			out = append(out, line)
+		}
+		if i == 0 {
+			out = append(out, nil)
+		}
+	}
+	if len(out)+2 != len(drawn) {
+		return
+	}
+	for i, line := range out {
+		drawn[i+1].columns = line
+	}
 }
 
 func (r markdown) heading(level int) look {
@@ -465,18 +513,22 @@ func (r markdown) paint(p look, text string) string {
 	return b.String()
 }
 
-// lipgloss.Wrap closes and reopens a style at each line break, so every line stands alone in the viewport.
-func (r markdown) wrap(text string, width int) []string {
-	switch {
-	case r.ansi:
-		if width <= 0 {
-			width = math.MaxInt
-		}
-		text = lipgloss.Wrap(text, width, "")
-	case width > 0:
-		text = ansi.Wrap(text, width, "")
+func (r markdown) wrap(text string, width int, kind rowKind) []row {
+	rows := wrapped(text, width, kind)
+	if !r.ansi {
+		return rows
 	}
-	return strings.Split(text, "\n")
+	// The writer closes and reopens a style at each line break, so every line stands alone in the viewport.
+	var b strings.Builder
+	w := lipgloss.NewWrapWriter(&b)
+	io.WriteString(w, joined(rows))
+	w.Close()
+	if lines := strings.Split(b.String(), "\n"); len(lines) == len(rows) {
+		for i, line := range lines {
+			rows[i].text = line
+		}
+	}
+	return rows
 }
 
 func (r markdown) text(s gtext.Segment) string {

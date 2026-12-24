@@ -129,7 +129,7 @@ func TestAFailedMessageShowsWhyBetweenTheEmptyRowAndTheFooter(t *testing.T) {
 }
 
 func TestACopyOfAFailedMessageHoldsOnlyItsText(t *testing.T) {
-	for _, text := range []string{"short", "one\ntwo\nthree\nfour"} {
+	for text, want := range map[string]string{"short": "short", "one\ntwo\nthree\nfour": "one\ntwo\nthree"} {
 		m := testModel(t, &fakeAPI{err: errors.New("first\nsecond\nthird\nfourth")})
 		var copied []string
 		m.copier = func(s string) error {
@@ -139,7 +139,7 @@ func TestACopyOfAFailedMessageHoldsOnlyItsText(t *testing.T) {
 		m.Update(result(m.enter(text)))
 		top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
 		drag(t, m, 0, top, 79, m.ends[0]-1)
-		if want := []string{text}; !slices.Equal(copied, want) {
+		if want := []string{want}; !slices.Equal(copied, want) {
 			t.Errorf("copied %q, want %q", copied, want)
 		}
 		// From inside the error, there is nothing of the message to copy.

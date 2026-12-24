@@ -48,7 +48,7 @@ func TestAReplyWrapsWhereYourOwnMessagesTextDoes(t *testing.T) {
 		for _, width := range []int{12, 20, 33} {
 			var mineRows []string
 			for _, row := range colored.messageText(text, width, nil, defaultTheme.you, 0).rows {
-				mineRows = append(mineRows, ansi.Strip(row))
+				mineRows = append(mineRows, ansi.Strip(row.text))
 			}
 			var reply []string
 			for _, row := range replyRows(text, width) {

@@ -210,7 +210,7 @@ func TestACopyOfOneRowMessagesHoldsOnlyTheirText(t *testing.T) {
 		"only the time":                 {34, 1, 38, 1, ""},
 		"across both":                   {0, 0, 39, 6, "alpha beta\n\n移動 delta"},
 		"text to the second's text":     {10, 1, 7, 5, "beta\n\n移動"},
-		"time to the second's icon":     {35, 1, 1, 5, "\n\n"},
+		"time to the second's icon":     {35, 1, 1, 5, ""},
 		"icon to the second's time":     {1, 1, 36, 5, "alpha beta\n\n移動 delta"},
 		"past the last message's edges": {4, 5, 39, 6, "移動 delta"},
 	} {

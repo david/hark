@@ -168,8 +168,9 @@ func TestAMessageLooksTheSameWhileItIsSentAndOnceItArrives(t *testing.T) {
 	}
 }
 
-func TestACopyOfYourMessageIsWhatYouTyped(t *testing.T) {
+func TestACopyOfYourMessageIsWhatItShows(t *testing.T) {
 	const list = "**Fix** the `build`:\n- run go vet\n- run go test"
+	const shownList = "Fix the build:\n· run go vet\n· run go test"
 	const long = "# Title\n\n**one** two three\n\nfour\n\n- five"
 	const code = "run:\n```sh\ngo build ./...\ngo test\n```"
 	const table = "| name | size |\n|---|---|\n| a | 1 |"
@@ -179,35 +180,35 @@ func TestACopyOfYourMessageIsWhatYouTyped(t *testing.T) {
 		x0, y0, x1, y1 int
 		want           string
 	}{
-		"all of a list":            {list, 0, 0, 39, 5, list},
-		"backwards":                {list, 39, 5, 0, 0, list},
-		"a row with bold":          {list, 0, 1, 39, 1, "**Fix** the `build`:"},
-		"a list item":              {list, 0, 2, 39, 2, "- run go vet"},
-		"two list items":           {list, 0, 2, 39, 3, "- run go vet\n- run go test"},
+		"all of a list":            {list, 0, 0, 39, 5, shownList},
+		"backwards":                {list, 39, 5, 0, 0, shownList},
+		"a row with bold":          {list, 0, 1, 39, 1, "Fix the build:"},
+		"a list item":              {list, 0, 2, 39, 2, "· run go vet"},
+		"two list items":           {list, 0, 2, 39, 3, "· run go vet\n· run go test"},
 		"a word":                   {list, 5, 1, 7, 1, "the"},
 		"inline code's text":       {list, 9, 1, 13, 1, "build"},
-		"from bold on":             {list, 1, 1, 7, 1, "**Fix** the"},
-		"from a word to the end":   {list, 10, 2, 39, 3, "vet\n- run go test"},
-		"a first word in bold":     {list, 1, 1, 3, 1, "**Fix**"},
+		"from bold on":             {list, 1, 1, 7, 1, "Fix the"},
+		"from a word to the end":   {list, 10, 2, 39, 3, "vet\n· run go test"},
+		"a first word in bold":     {list, 1, 1, 3, 1, "Fix"},
 		"inside a bold run":        {"is **very important**", 4, 1, 39, 1, "very important"},
-		"up to a bold word":        {"it is **important**", 4, 1, 39, 1, "is **important**"},
-		"a link's line":            {"see [docs](u)\nnow", 0, 1, 39, 1, "see [docs](u)"},
-		"all of a cut one":         {long, 0, 0, 39, 6, long},
-		"a cut one's first row":    {long, 0, 1, 39, 1, "# Title"},
-		"from the cut row":         {long, 1, 3, 39, 3, "**one** two three\n\nfour\n\n- five"},
-		"to inside the cut row":    {long, 0, 0, 7, 3, "# Title\n\n**one** two"},
-		"all of code":              {code, 0, 0, 39, 5, code},
+		"up to a bold word":        {"it is **important**", 4, 1, 39, 1, "is important"},
+		"a link's line":            {"see [docs](u)\nnow", 0, 1, 39, 1, "see docs (u)"},
+		"all of a cut one":         {long, 0, 0, 39, 6, "Title\n\none two three"},
+		"a cut one's first row":    {long, 0, 1, 39, 1, "Title"},
+		"from the cut row":         {long, 1, 3, 39, 3, "one two three"},
+		"to inside the cut row":    {long, 0, 0, 7, 3, "Title\n\none two"},
+		"all of code":              {code, 0, 0, 39, 5, "run:\ngo build ./...\ngo test"},
 		"a code line":              {code, 0, 2, 39, 2, "go build ./..."},
 		"the code's lines":         {code, 0, 2, 39, 3, "go build ./...\ngo test"},
-		"a table":                  {table, 0, 0, 39, 6, table},
-		"an indented line":         {log, 0, 2, 39, 2, "\tat y"},
+		"a table":                  {table, 0, 0, 39, 6, "┌──────┬──────┐\n│ name │ size │\n├──────┼──────┤"},
+		"an indented line":         {log, 0, 2, 39, 2, "    at y"},
 		"from an indented word":    {log, 5, 2, 39, 2, "at y"},
 		"a repeated word":          {"go go go", 7, 1, 8, 1, "go"},
-		"all of one row":           {"**go** `ahead`", 0, 1, 39, 1, "**go** `ahead`"},
+		"all of one row":           {"**go** `ahead`", 0, 1, 39, 1, "go ahead"},
 		"one row's second word":    {"**go** `ahead`", 7, 1, 39, 1, "ahead"},
-		"a row of one rule":        {"---", 0, 0, 39, 4, "---"},
+		"a row of one rule":        {"---", 0, 0, 39, 4, strings.Repeat("─", 38)},
 		"a blank row":              {"a\n\nb", 0, 2, 39, 2, ""},
-		"an entity, as typed":      {"a &amp; b", 0, 1, 39, 1, "a &amp; b"},
+		"an entity":                {"a &amp; b", 0, 1, 39, 1, "a & b"},
 		"an image tag, as written": {"[image 1]: broken", 0, 1, 39, 1, "[image 1]: broken"},
 	} {
 		m, copied := copying(t, 40)
@@ -219,12 +220,12 @@ func TestACopyOfYourMessageIsWhatYouTyped(t *testing.T) {
 	}
 }
 
-func TestACopyOfAMessageBeingSentIsWhatYouTyped(t *testing.T) {
+func TestACopyOfAMessageBeingSentIsWhatItShows(t *testing.T) {
 	m, copied := copying(t, 40)
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
 	m.enter("**one**\ntwo\nthree\nfour")
 	drag(t, m, 0, 0, 39, m.ends[0]-1)
-	if want := []string{"**one**\ntwo\nthree\nfour"}; !slices.Equal(*copied, want) {
+	if want := []string{"one\ntwo\nthree"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }
@@ -261,8 +262,8 @@ func TestAForksOriginalConversationAndWhereItBeganWorkWithTheBands(t *testing.T)
 	}
 
 	drag(t, m, 0, 0, 49, len(m.lines)-1)
-	all := "**my** note\n\ntheir note\nover two lines\n\n"
-	if len(*copied) != 1 || !strings.HasPrefix((*copied)[0], all) || !strings.Contains((*copied)[0], "forked here from session \"the *original*\"\n\nafter `the` fork") {
+	all := "my note\n\ntheir note\nover two lines\n\n"
+	if len(*copied) != 1 || !strings.HasPrefix((*copied)[0], all) || !strings.Contains((*copied)[0], "forked here from session \"the *original*\"\n\nafter the fork") {
 		t.Errorf("copied %q", *copied)
 	}
 	*copied = nil
@@ -277,7 +278,7 @@ func TestASelectedListItemCopiesThatItemNotALaterMatch(t *testing.T) {
 	for _, c := range []struct {
 		from, to int
 		want     string
-	}{{1, 1, "- build"}, {2, 2, "- test"}, {1, 2, "- build\n- test"}} {
+	}{{1, 1, "· build"}, {2, 2, "· test"}, {1, 2, "· build\n· test"}} {
 		m, copied := copying(t, 60)
 		m.events(fromYou(1, "m1", text))
 		drag(t, m, 0, c.from, 59, c.to)
@@ -304,7 +305,7 @@ func (m *model) newestBand(t *testing.T) []string {
 }
 
 func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
-	for _, text := range []string{"**go** `ahead`", "**Fix** the `build`:\n- run vet\n- run tests\n- land it"} {
+	for text, shown := range map[string]string{"**go** `ahead`": "go ahead", "**Fix** the `build`:\n- run vet\n- run tests\n- land it": "Fix the build:\n· run vet\n· run tests"} {
 		m := newSessionModel(t, &fakeAPI{newID: "s1", id: "m1", titles: map[string]string{"s1": ""}})
 		var copied []string
 		m.copier = func(s string) error {
@@ -315,7 +316,7 @@ func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
 		sending := m.newestBand(t)
 		checkColours(t, "creating", sending, 80, defaultTheme.youQueued)
 		drag(t, m, 0, 0, 79, m.ends[0]-1)
-		if !slices.Equal(copied, []string{text}) {
+		if !slices.Equal(copied, []string{shown}) {
 			t.Errorf("while the session is created, copied %q", copied)
 		}
 		m.Update(result(create))

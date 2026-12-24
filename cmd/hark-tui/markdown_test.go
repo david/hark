@@ -152,8 +152,8 @@ func TestAStreamedReplyLooksTheSameAsOneRenderedAtOnce(t *testing.T) {
 		runes := []rune(streamed)
 		for i := range len(runes) + 1 {
 			prefix := string(runes[:i])
-			got := strings.Join(colored.markdown(prefix, width, &cache), "\n")
-			if want := strings.Join(colored.markdown(prefix, width, nil), "\n"); got != want {
+			got := joined(colored.markdown(prefix, width, &cache))
+			if want := joined(colored.markdown(prefix, width, nil)); got != want {
 				t.Fatalf("at %d columns, after %q:\ngot\n%s\nwant\n%s", width, prefix, got, want)
 			}
 		}
@@ -194,11 +194,17 @@ func TestACachedBlockDoesntHoldOnToTheReply(t *testing.T) {
 func TestTheCacheKnowsWhichLinesAreCodeAfterADelta(t *testing.T) {
 	var cache blockCache
 	text := "# Title\n\n- one\n- two\n\n```\ncode\nmore\n```\n\nlast"
+	var code []int
 	for _, delta := range []string{text, text + " line\n\n    indented"} {
-		colored.markdown(delta, 40, &cache)
+		code = nil
+		for i, r := range colored.markdown(delta, 40, &cache) {
+			if r.kind == lineRow && r.left == codeShift {
+				code = append(code, i)
+			}
+		}
 	}
-	if want := []int{5, 6, 10}; !slices.Equal(cache.code, want) {
-		t.Errorf("code lines %v, want %v", cache.code, want)
+	if want := []int{5, 6, 10}; !slices.Equal(code, want) {
+		t.Errorf("code lines %v, want %v", code, want)
 	}
 }
 

@@ -127,8 +127,12 @@ type model struct {
 	atEnd      bool
 	sel        selection
 	dragTicks  int
+	clicks     clicks
+	toCopy     *string
+	copyTicks  int
 	lines      []string
 	parts      []any
+	partRows   [][]row
 	starts     []int
 	ends       []int
 	copier     func(string) error
@@ -163,6 +167,7 @@ type rendered struct {
 	version, width int
 	cell           cellSize
 	title, text    string
+	rows           []row
 	blocks         blockCache
 }
 
@@ -263,14 +268,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *model) update(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
-		m.sel = selection{}
+		m.sel, m.clicks = selection{}, clicks{}
 		m.width, m.height = msg.Width, msg.Height
 		m.input.SetWidth(msg.Width - 1)
 		m.view.SetWidth(msg.Width)
 		return nil
 	case tea.ImageSupportMsg:
 		if cell := (cellSize{msg.CellWidth, msg.CellHeight}); cell != m.styles.cell {
-			m.sel = selection{}
+			m.sel, m.clicks = selection{}, clicks{}
 			m.styles.cell = cell
 		}
 		return nil
@@ -278,7 +283,8 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		m.expire(msg)
 		return nil
 	case tea.KeyPressMsg:
-		return m.key(msg)
+		m.clicks = clicks{}
+		return tea.Batch(m.copyNow(), m.key(msg))
 	case tea.MouseWheelMsg:
 		switch msg.Button {
 		case tea.MouseWheelUp:
@@ -290,6 +296,11 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, dragTick:
 		return m.mouse(msg)
+	case copyDue:
+		if int(msg) != m.copyTicks {
+			return nil
+		}
+		return m.copyNow()
 	case copiedMsg:
 		if msg.err != nil {
 			return m.say("copied with OSC 52 only: " + msg.err.Error())
@@ -757,16 +768,20 @@ func (m *model) changed() bool {
 
 func (m *model) rebuild() {
 	var b strings.Builder
-	m.parts, m.starts, m.ends, m.placed = m.parts[:0], m.starts[:0], m.ends[:0], m.placed[:0]
+	m.parts, m.partRows, m.starts, m.ends, m.placed = m.parts[:0], m.partRows[:0], m.starts[:0], m.ends[:0], m.placed[:0]
 	line := 0
 	m.each(func(part any) {
 		var text string
+		var rows []row
 		switch it := part.(type) {
 		case working:
-			text = colored.dim(colored.marker(workingFrames[0], "⠋") + workingText)
+			rows = colored.single(colored.dim, workingFrames[0], "⠋", workingText)
+			rows[0].kind = hiddenRow
+			text = joined(rows)
 			m.parts = append(m.parts, it)
 		case *pendingSend:
-			text = pendingLine(m.styles, it, m.conv.Status() == conversation.Running, m.width)
+			rows = pendingRows(m.styles, it, m.conv.Status() == conversation.Running, m.width)
+			text = joined(rows)
 			m.parts = append(m.parts, it)
 		case *conversation.Item:
 			title := m.titleOf(it)
@@ -777,11 +792,13 @@ func (m *model) rebuild() {
 					m.renders[it] = r
 				}
 				r.version, r.width, r.cell, r.title = it.Version, m.width, m.styles.cell, title
-				r.text = m.styles.draw(it, m.width, &r.blocks, title)
+				r.rows = m.styles.rows(it, m.width, &r.blocks, title)
+				r.text = joined(r.rows)
 			}
-			text = r.text
+			text, rows = r.text, r.rows
 			m.parts = append(m.parts, it)
 		}
+		m.partRows = append(m.partRows, rows)
 		if n := len(m.parts); n > 1 {
 			if stacked(m.parts[n-2], m.parts[n-1]) {
 				b.WriteString("\n")

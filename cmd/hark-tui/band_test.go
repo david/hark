@@ -214,7 +214,7 @@ func TestACopyOfAnotherSessionsMessageLeavesOutTheSenderName(t *testing.T) {
 			m.Update(m.lookUp(id)())
 			first := inside(ansi.Strip(m.lines[1]))
 			want := strings.TrimRight(ansi.Truncate(sender, width-2*bandEdge, "…"), " ")
-			if m.oneRow(0) {
+			if m.ends[0] == oneRowBand {
 				want = noticeIcon + "  " + sender + "  hello"
 				first = first[:min(len(first), len(want))]
 			}
@@ -449,7 +449,7 @@ func TestAQueuedMessageKeepsItsTextRowsWhenItsTurnStarts(t *testing.T) {
 	}
 	top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
 	drag(t, m, 0, top, 39, top+6)
-	if want := []string{text}; !slices.Equal(copied, want) {
+	if want := []string{"one\ntwo\nthree"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
 	m.events(e.list[2:]...)
@@ -476,20 +476,21 @@ func TestACopyOfAQueuedMessageHoldsOnlyItsText(t *testing.T) {
 	}
 }
 
-func TestACopyOfACutMessageHoldsAllOfIt(t *testing.T) {
+func TestACopyOfACutMessageHoldsWhatItShows(t *testing.T) {
 	const text = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen\nfifteen sixteen"
-	all := func(from string) string { return text[strings.Index(text, from):] }
+	shown, _, _ := strings.Cut(text, "\n")
+	all := func(from string) string { return shown[strings.Index(shown, from):] }
 	for name, c := range map[string]struct {
 		x0, y0, x1, y1 int
 		want           string
 	}{
-		"the whole band":            {0, 0, 29, 6, text},
+		"the whole band":            {0, 0, 29, 6, shown},
 		"from the first row":        {9, 1, 29, 3, all("three")},
 		"from the first row, below": {9, 1, 5, 5, all("three")},
 		"from the second row":       {7, 2, 29, 3, all("eight")},
 		"from the third row":        {8, 3, 29, 3, all("thirteen")},
 		"the first row only":        {1, 1, 7, 1, "one two"},
-		"to the ellipsis":           {1, 1, 29, 3, text},
+		"to the ellipsis":           {1, 1, 29, 3, shown},
 		"ending inside row two":     {1, 1, 5, 2, "one two three four five six seven"},
 		"ending inside row three":   {1, 1, 6, 3, text[:strings.Index(text, " thirteen")]},
 	} {
@@ -537,15 +538,15 @@ func TestEveryEntryKeepsItsIconInColumnTwoAndItsTextInColumnFive(t *testing.T) {
 	}
 }
 
-func TestACopyOfACutMessageKeepsItsTabsAndIndents(t *testing.T) {
-	const text = "all:\n\tgo build ./...\n\tgo test ./...\n\tgo vet ./..."
+func TestACopyOfACutMessageKeepsItsIndents(t *testing.T) {
+	const shown = "all:\n    go build ./...\n    go test ./..."
 	for name, c := range map[string]struct {
 		x0, y0, x1, y1 int
 		want           string
 	}{
-		"the whole band":             {0, 0, 39, 5, text},
-		"from an indented row":       {5, 2, 39, 3, text[strings.Index(text, "go build"):]},
-		"ending inside an indented":  {1, 1, 6, 3, "all:\n\tgo build ./...\n\tgo"},
+		"the whole band":             {0, 0, 39, 5, shown},
+		"from an indented row":       {5, 2, 39, 3, shown[strings.Index(shown, "go build"):]},
+		"ending inside an indented":  {1, 1, 6, 3, "all:\n    go build ./...\n    go"},
 		"from the third into its go": {5, 3, 6, 3, "go"},
 	} {
 		m := testModel(t, &fakeAPI{})

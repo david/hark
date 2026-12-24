@@ -177,8 +177,8 @@ func TestAFailedTurnsErrorCanBeCopied(t *testing.T) {
 	}{
 		"short":                {"boom", 0, 0, 39, 5, sentence + "\nboom"},
 		"the error alone":      {"boom", 0, 3, 39, 3, "boom"},
-		"cut":                  {"first\nsecond\nthird\nfourth", 0, 0, 39, 7, sentence + "\nfirst\nsecond\nthird\nfourth"},
-		"from the second row":  {"first\nsecond\nthird\nfourth", 0, 4, 39, 5, "second\nthird\nfourth"},
+		"cut":                  {"first\nsecond\nthird\nfourth", 0, 0, 39, 7, sentence + "\nfirst\nsecond\nthird"},
+		"from the second row":  {"first\nsecond\nthird\nfourth", 0, 4, 39, 5, "second\nthird"},
 		"ending in the second": {"first\nsecond\nthird\nfourth", 0, 3, 3, 4, "first\nsec"},
 		"the footer":           {"first\nsecond\nthird\nfourth", 0, 6, 39, 7, ""},
 	} {

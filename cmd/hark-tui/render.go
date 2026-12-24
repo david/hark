@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"image"
-	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -99,17 +98,22 @@ func (s styles) render(it *conversation.Item, width int) string {
 	return s.draw(it, width, nil, "")
 }
 
-// title is the sender's, for a message from another session, or the original's, for where a fork begins; "" when it isn't known.
 func (s styles) draw(it *conversation.Item, width int, cache *blockCache, title string) string {
+	return joined(s.rows(it, width, cache, title))
+}
+
+// title is the sender's, for a message from another session, or the original's, for where a fork begins; "" when it isn't known.
+func (s styles) rows(it *conversation.Item, width int, cache *blockCache, title string) []row {
 	switch it.Kind {
 	case conversation.UserMessage:
 		if s.ansi {
 			return s.messageBand(it, width, cache, title)
 		}
+		text := senderText(it, title)
 		if yours(it) {
-			return wrap("you: "+userText(it), width)
+			text = "you: " + userText(it)
 		}
-		return wrap(senderText(it, title), width)
+		return wrapped(text, width, proseRow)
 	case conversation.AssistantText:
 		// The plain style keeps a mark, which is all that tells a reply from the rest there.
 		left, right := "● ", 0
@@ -119,47 +123,50 @@ func (s styles) draw(it *conversation.Item, width int, cache *blockCache, title 
 		return hang(left, s.markdown(it.Text, narrow(width, ansi.StringWidth(left)+right), cache))
 	case conversation.BashCall:
 		if it.Folded > 0 {
-			return s.dim(s.marker(foldedGlyph, "≡") + fmt.Sprintf("Ran %d commands", it.Folded))
+			return s.single(s.dim, foldedGlyph, "≡", fmt.Sprintf("Ran %d commands", it.Folded))
 		}
 		return s.bashCall(it, width)
 	case conversation.TurnEnd:
 		switch it.Reason {
 		case "completed":
-			return s.dim(s.marker(doneGlyph, "·") + s.turnWords(it))
+			return s.single(s.dim, doneGlyph, "·", s.turnWords(it))
 		case "interrupted":
-			return s.dim(s.marker(stoppedGlyph, "·") + s.turnWords(it))
+			return s.single(s.dim, stoppedGlyph, "·", s.turnWords(it))
 		default:
-			header := indent(s.pad(), s.turnWords(it), width)
-			lines := []string{s.failed(s.marker(failedGlyph, "✗") + strings.TrimPrefix(header[0], s.pad()))}
-			for _, part := range header[1:] {
-				lines = append(lines, s.failed(part))
-			}
+			lines := s.marked(s.failed, failedGlyph, "✗", s.turnWords(it), width)
 			for _, err := range it.Errors {
 				for _, part := range indent(s.pad(), err, width) {
-					lines = append(lines, s.failed(part))
+					part.text = s.failed(part.text)
+					lines = append(lines, part)
 				}
 			}
-			return strings.Join(lines, "\n")
+			return lines
 		}
 	case conversation.ContextChanged:
-		parts := indent(s.pad(), it.Text, width)
-		lines := []string{s.dim(s.marker(contextGlyph, "↻") + strings.TrimPrefix(parts[0], s.pad()))}
-		for _, part := range parts[1:] {
-			lines = append(lines, s.dim(part))
-		}
-		return strings.Join(lines, "\n")
+		return s.marked(s.dim, contextGlyph, "↻", it.Text, width)
 	default:
 		text := it.Text
 		if it.Kind == conversation.Forked && title != "" {
 			text = `forked here from session "` + title + `"`
 		}
-		parts := indent(s.pad(), text, width)
-		lines := []string{s.dim(s.marker("·", "·") + strings.TrimPrefix(parts[0], s.pad()))}
-		for _, part := range parts[1:] {
-			lines = append(lines, s.dim(part))
-		}
-		return strings.Join(lines, "\n")
+		return s.marked(s.dim, "·", "·", text, width)
 	}
+}
+
+func (s styles) single(p paint, glyph, plainMark, text string) []row {
+	n := ansi.StringWidth(s.pad())
+	return []row{{text: p(s.marker(glyph, plainMark) + text), kind: lineRow, first: true, left: n, start: n}}
+}
+
+func (s styles) marked(p paint, glyph, plainMark, text string, width int) []row {
+	rows := indent(s.pad(), text, width)
+	for i := range rows {
+		if i == 0 {
+			rows[i].text = s.marker(glyph, plainMark) + strings.TrimPrefix(rows[i].text, s.pad())
+		}
+		rows[i].text = p(rows[i].text)
+	}
+	return rows
 }
 
 func yours(it *conversation.Item) bool { return conversation.Sender(it.From) == "you" }
@@ -167,7 +174,7 @@ func yours(it *conversation.Item) bool { return conversation.Sender(it.From) == 
 // Another session's message is a band like yours, told apart by its colours and its icon. It shows in full, apart from
 // its sender's name, and yours three rows at most: they matter less than the replies they'd push off the screen. Both
 // show their Markdown rendered. A notice is a plain sentence that has no name.
-func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache, title string) string {
+func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache, title string) []row {
 	_, thumbs := s.cell.boxes(shapes(it.Images), width)
 	if yours(it) {
 		look := s.theme.you
@@ -185,7 +192,7 @@ func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache,
 	text = strings.TrimRightFunc(text, unicode.IsSpace)
 	var words bandText
 	if sender == "" {
-		_, words.rows = bandLines(text, width)
+		words.rows = literalRows(text, width, proseRow)
 	} else {
 		words = s.messageText(text, width, cache, look, 0)
 		words.sender = sender
@@ -193,9 +200,8 @@ func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache,
 	return band(words, noticeIcon, s.details(it), errorRows(why, width), width, look, thumbs)
 }
 
-// messageText is a message's Markdown as a band's rows, on its colours, at most the given number of them, or all with 0.
-// When there are more, the last one ends in …. It leaves in the cache which of another session's band's rows are code,
-// as a reply's cache does, for a copy.
+// messageText is a message's Markdown as a band's rows, on its colours: yours with the most rows it may have, of which
+// the last then ends in …, or another session's, which shows in full, with 0.
 func (s styles) messageText(text string, width int, cache *blockCache, c bandLook, most int) bandText {
 	if cache == nil {
 		cache = &blockCache{}
@@ -220,36 +226,29 @@ func (s styles) messageText(text string, width int, cache *blockCache, c bandLoo
 	drawn := s.markdown(text, inner, cache)
 	// Such as an empty code block alone, which would leave nothing of the message.
 	if len(drawn) == 0 {
-		drawn = strings.Split(wrap(text, inner), "\n")
+		drawn = wrapped(text, inner, proseRow)
 	}
-	var lines []string
-	var code []int
-	for i, line := range drawn {
-		parts := []string{line}
-		// Nesting alone can be wider than a narrow window.
-		if ansi.StringWidth(line) > inner {
-			parts = strings.Split(lipgloss.Wrap(line, inner, ""), "\n")
+	var out bandText
+	for _, whole := range drawn {
+		parts := []row{whole}
+		if ansi.StringWidth(whole.text) > inner {
+			parts = whole.broken(inner)
 		}
-		_, isCode := slices.BinarySearch(cache.code, i)
-		for _, part := range parts {
-			if isCode {
-				code = append(code, 1+titleRows+len(lines))
-			}
-			lines = append(lines, ansi.Truncate(part, inner, ""))
+		for _, r := range parts {
+			r.text = ansi.Truncate(r.text, inner, "")
+			out.tall = out.tall || r.code
+			out.rows = append(out.rows, r)
 		}
 	}
-	cache.code = code
-	cut := most > 0 && len(lines) > most
-	if cut {
-		lines = lines[:most]
-		lines[most-1] = ansi.Truncate(lines[most-1], inner-1, "") + ansi.ResetStyle + "…"
+	if most > 0 {
+		out.rows = cutRows(out.rows, width)
 	}
 	on := look{fg: c.text, bg: c.fill}.sgr()
-	for i, line := range lines {
+	for i := range out.rows {
 		// Every reset in the Markdown would otherwise end the band's colours too.
-		lines[i] = on + strings.ReplaceAll(line, ansi.ResetStyle, ansi.ResetStyle+on) + ansi.ResetStyle
+		out.rows[i].text = on + strings.ReplaceAll(out.rows[i].text, ansi.ResetStyle, ansi.ResetStyle+on) + ansi.ResetStyle
 	}
-	return bandText{rows: lines, tall: len(code) > 0, cut: cut}
+	return out
 }
 
 // The details say when the message was received, and what the turn a notice tells of took, as a turn's end line does.
@@ -267,26 +266,37 @@ func (s styles) stamp(queued bool, at time.Time) string {
 	return dotted(state, s.clock.stamp(at))
 }
 
-func (s styles) bashCall(it *conversation.Item, width int) string {
+func (s styles) bashCall(it *conversation.Item, width int) []row {
 	shown, more := head(it.Description, headlineLines)
 	if len(shown) == 0 {
 		shown = []string{""}
 	}
 	prefix := s.pad()
-	var lines []string
+	n := ansi.StringWidth(prefix)
+	var lines []row
 	for i, line := range shown {
 		for j, part := range indent(prefix, line, width) {
 			if i == 0 && j == 0 {
-				lines = append(lines, s.callMarker(it)+s.bash(strings.TrimPrefix(part, prefix)))
+				part.text = s.callMarker(it) + s.bash(strings.TrimPrefix(part.text, prefix))
 			} else {
-				lines = append(lines, s.bash(part))
+				part.text = s.bash(part.text)
 			}
+			part.first = i == 0 && j == 0
+			lines = append(lines, part)
 		}
 	}
 	if more > 0 {
-		lines = append(lines, s.dim(prefix+fmt.Sprintf("… %d more lines", more)))
+		lines = append(lines, row{text: s.dim(prefix + fmt.Sprintf("… %d more lines", more)), kind: lineRow, first: true, left: n, start: n})
 	}
-	return wrap(strings.Join(lines, "\n"), width)
+	var out []row
+	for _, line := range lines {
+		if width <= 0 || ansi.StringWidth(line.text) <= width {
+			out = append(out, line)
+			continue
+		}
+		out = append(out, wrapped(line.text, width, lineRow)...)
+	}
+	return out
 }
 
 // Every marker is as wide as the text's indent, so a call's layout doesn't move when it finishes.
@@ -301,17 +311,17 @@ func (s styles) callMarker(it *conversation.Item) string {
 	}
 }
 
-func indent(prefix, line string, width int) []string {
+func indent(prefix, line string, width int) []row {
 	n := ansi.StringWidth(prefix)
-	parts := strings.Split(wrap(line, narrow(width, n)), "\n")
-	for i := range parts {
-		if i == 0 {
-			parts[i] = prefix + parts[i]
-		} else {
-			parts[i] = strings.Repeat(" ", n) + parts[i]
+	rows := wrapped(line, narrow(width, n), lineRow)
+	for i := range rows {
+		if i > 0 {
+			prefix = strings.Repeat(" ", n)
 		}
+		rows[i].text = prefix + rows[i].text
+		rows[i] = rows[i].shifted(n)
 	}
-	return parts
+	return rows
 }
 
 func head(text string, n int) ([]string, int) {
@@ -326,19 +336,21 @@ func head(text string, n int) ([]string, int) {
 	return lines[:n], len(lines) - n
 }
 
-func hang(marker string, lines []string) string {
+func hang(marker string, lines []row) []row {
 	if len(lines) == 0 {
-		lines = []string{""}
+		lines = []row{{}}
 	}
-	indent := strings.Repeat(" ", ansi.StringWidth(marker))
+	n := ansi.StringWidth(marker)
+	indent := strings.Repeat(" ", n)
 	for i := range lines {
 		if i == 0 {
-			lines[i] = marker + lines[i]
-		} else if lines[i] != "" {
-			lines[i] = indent + lines[i]
+			lines[i].text = marker + lines[i].text
+		} else if lines[i].text != "" {
+			lines[i].text = indent + lines[i].text
 		}
+		lines[i] = lines[i].shifted(n)
 	}
-	return strings.Join(lines, "\n")
+	return lines
 }
 
 func wrap(text string, width int) string {
@@ -355,13 +367,22 @@ func pendingText(p *pendingSend) string {
 	return p.text + " (sending…)"
 }
 
-// queued is whether the message will be queued when it arrives.
 func pendingLine(s styles, p *pendingSend, queued bool, width int) string {
+	return joined(pendingRows(s, p, queued, width))
+}
+
+// queued is whether the message will be queued when it arrives.
+func pendingRows(s styles, p *pendingSend, queued bool, width int) []row {
 	if !s.ansi {
-		return wrap("you: "+pendingText(p), width)
+		text := "you: " + pendingText(p)
+		return wrapped(text, width, proseRow)
 	}
 	if p.err != nil {
-		return band(s.messageText(p.text, width, nil, s.theme.unsent, userRows), bandIcon, "not sent", errorRows(p.err.Error(), width), width, s.theme.unsent, 0)
+		problem := errorRows(p.err.Error(), width)
+		for i := range problem {
+			problem[i].kind = hiddenRow
+		}
+		return band(s.messageText(p.text, width, nil, s.theme.unsent, userRows), bandIcon, "not sent", problem, width, s.theme.unsent, 0)
 	}
 	// Blanks as wide as the details it will show once it arrives keep its height from changing then, but for pictures.
 	blank := strings.Repeat(" ", ansi.StringWidth(s.stamp(queued, p.sentAt)))
@@ -372,27 +393,13 @@ const userRows = 3
 
 func bandInner(width int) int { return max(width, 2*bandEdge+1) - 2*bandEdge }
 
-// The wrapped rows of a band's literal text, a notice's or why something failed, and what shows of an error: three
-// rows, the third ending in …. selection.go copies the whole text.
-func bandLines(text string, width int) (shown, full []string) {
-	inner := bandInner(width)
-	full = strings.Split(wrap(strings.ReplaceAll(text, "\t", "    "), inner), "\n")
-	if len(full) <= userRows {
-		return full, full
-	}
-	shown = slices.Clone(full[:userRows])
-	shown[userRows-1] = ansi.Truncate(shown[userRows-1], inner-1, "") + "…"
-	return shown, full
-}
-
 // The rows of why something failed, cut like your own text.
-func errorRows(why string, width int) []string {
+func errorRows(why string, width int) []row {
 	why = cleanError(why)
 	if why == "" {
 		return nil
 	}
-	rows, _ := bandLines(why, width)
-	return rows
+	return cutRows(literalRows(why, width, lineRow), width)
 }
 
 func blankControl(r rune) rune {
@@ -416,11 +423,9 @@ func cleanError(why string) string {
 type bandText struct {
 	// sender is the name of the session that sent it, or "" for your message and a notice.
 	sender string
-	rows   []string
+	rows   []row
 	// tall keeps the rows from sharing one with the details, however short they are, as a code block does.
 	tall bool
-	// cut is whether there are more rows than these, so that the last one ends in ….
-	cut bool
 }
 
 // A band is a full-width block: a row of ▅, the text between two columns of █, thumbs rows for its pictures, an empty
@@ -430,11 +435,9 @@ type bandText struct {
 // A sender's name is on the darker title colour. Above the text it is a bar of one row, cut to fit: the ▅ takes its
 // colour, and a row of ▄ parts it from the text, its lower half in the text's colour. In one row it is a label before the
 // text.
-// selection.go skips the edge rows, the title bar and its ▄, the empty row, the footer and the columns of █ when it
-// copies, and the rows of problem when they say why your message wasn't sent.
 // The icon is followed by a space in its own colours: kitty draws a Private Use Area glyph two cells wide when a plain
 // space follows it, so the icon spreads over the cell, which looks the same elsewhere.
-func band(t bandText, icon, details string, problem []string, width int, c bandLook, thumbs int) string {
+func band(t bandText, icon, details string, problem []row, width int, c bandLook, thumbs int) []row {
 	width = max(width, 2*bandEdge+1)
 	edge := lipgloss.NewStyle().Foreground(c.fill).Render
 	dim := lipgloss.NewStyle().Foreground(c.icon).Background(c.fill).Render
@@ -442,41 +445,47 @@ func band(t bandText, icon, details string, problem []string, width int, c bandL
 	wrong := lipgloss.NewStyle().Foreground(c.problem).Background(c.fill).Render
 	solid := edge("█")
 	inner := bandInner(width)
-	row := func(paint func(...string) string, text string) string {
+	fill := func(paint func(...string) string, text string) string {
 		return solid + paint(text) + body(strings.Repeat(" ", max(0, inner-ansi.StringWidth(text)))) + solid
 	}
-	top, bottom := edge(strings.Repeat("▅", width)), edge(strings.Repeat("▀", width))
+	hidden := func(text string) row { return row{text: text, kind: hiddenRow} }
+	top, bottom := hidden(edge(strings.Repeat("▅", width))), hidden(edge(strings.Repeat("▀", width)))
 	lead, leadWidth := dim(icon+"  "), ansi.StringWidth(icon+"  ")
-	var title []string
+	lines := []row{top}
 	if t.sender != "" {
 		shade := lipgloss.NewStyle().Foreground(c.title).Render
 		name := lipgloss.NewStyle().Foreground(c.text).Background(c.title).Render
 		lead = dim(icon+" ") + name(" "+t.sender+" ") + body(" ")
 		leadWidth += ansi.StringWidth(t.sender) + labelGap
-		top = shade(strings.Repeat("▅", width))
 		short := ansi.Truncate(t.sender, inner, "…")
-		title = []string{
-			shade("█") + name(short+strings.Repeat(" ", max(0, inner-ansi.StringWidth(short)))) + shade("█"),
-			lipgloss.NewStyle().Foreground(c.fill).Background(c.title).Render(strings.Repeat("▄", width)),
+		lines = []row{
+			hidden(shade(strings.Repeat("▅", width))),
+			hidden(shade("█") + name(short+strings.Repeat(" ", max(0, inner-ansi.StringWidth(short)))) + shade("█")),
+			hidden(lipgloss.NewStyle().Foreground(c.fill).Background(c.title).Render(strings.Repeat("▄", width))),
 		}
 	}
-	space := inner - leadWidth - ansi.StringWidth(t.rows[0]+details)
+	space := inner - leadWidth - ansi.StringWidth(t.rows[0].text+details)
 	if len(t.rows) == 1 && !t.tall && len(problem) == 0 && thumbs == 0 && space >= footGap {
-		return strings.Join([]string{edge(strings.Repeat("▅", width)), solid + lead + body(t.rows[0]) + body(strings.Repeat(" ", space)) + dim(details) + solid, bottom}, "\n")
+		only := t.rows[0].shifted(bandEdge + leadWidth)
+		only.margin += space + ansi.StringWidth(details) + bandEdge
+		only.text = solid + lead + body(only.text) + body(strings.Repeat(" ", space)) + dim(details) + solid
+		return []row{top, only, bottom}
 	}
-	lines := append([]string{top}, title...)
-	for _, line := range t.rows {
-		lines = append(lines, row(body, line))
+	add := func(rows []row, paint func(...string) string) {
+		for _, r := range rows {
+			r.margin += max(0, inner-ansi.StringWidth(r.text)) + bandEdge
+			r.text = fill(paint, r.text)
+			lines = append(lines, r.shifted(bandEdge))
+		}
 	}
+	add(t.rows, body)
 	for range thumbs {
-		lines = append(lines, row(body, ""))
+		lines = append(lines, hidden(fill(body, "")))
 	}
-	lines = append(lines, row(body, ""))
-	for _, line := range problem {
-		lines = append(lines, row(wrong, line))
-	}
+	lines = append(lines, hidden(fill(body, "")))
+	add(problem, wrong)
 	footer := ansi.Truncate(icon+"  "+strings.TrimRight(details, " "), inner, "…")
-	return strings.Join(append(lines, row(dim, footer), bottom), "\n")
+	return append(lines, hidden(fill(dim, footer)), bottom)
 }
 
 // thumbsAt is where a message's thumbnails are in its text drawn at width: the first one's row, below the empty

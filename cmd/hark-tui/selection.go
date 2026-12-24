@@ -1,16 +1,13 @@
 package main
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-
-	"hark/client/conversation"
 )
 
 type point struct{ line, col int }
@@ -25,7 +22,27 @@ type selection struct {
 	shown        bool
 	anchor, head point
 	x, y, edge   int
+	// A multi-click's pieces are those it chose; a drag's follow from its ends.
+	pieces []piece
 }
+
+// A piece is one row's part of the selection: the columns to highlight, and the text to copy for them, with what joins
+// it to the piece before.
+type piece struct {
+	line, left, right int
+	text              string
+}
+
+// The terminal reports only single clicks, so they are counted by time and place.
+type clicks struct {
+	n  int
+	at time.Time
+	p  point
+}
+
+type copyDue int
+
+const clickEvery = 400 * time.Millisecond
 
 type dragTick int
 
@@ -47,11 +64,7 @@ func (m *model) point(x, y int) point {
 func (m *model) mouse(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.MouseClickMsg:
-		m.sel = selection{}
-		if msg.Button == tea.MouseLeft && msg.Y < m.view.Height() {
-			p := m.point(msg.X, msg.Y)
-			m.sel = selection{dragging: true, anchor: p, head: p}
-		}
+		return m.click(msg)
 	case tea.MouseMotionMsg:
 		if m.sel.dragging {
 			return m.drag(msg.X, msg.Y)
@@ -67,20 +80,63 @@ func (m *model) mouse(msg tea.Msg) tea.Cmd {
 		if !m.sel.dragging {
 			return nil
 		}
-		m.drag(msg.X, msg.Y)
+		// A click on the top row isn't a drag to the edge.
+		if m.sel.shown || msg.X != m.sel.x || msg.Y != m.sel.y {
+			m.drag(msg.X, msg.Y)
+		}
 		m.sel.dragging = false
 		if !m.sel.shown {
 			return nil
 		}
-		text := m.selectedText()
-		return tea.Batch(tea.SetClipboard(text), func() tea.Msg {
-			if m.copier == nil {
-				return copiedMsg{}
-			}
-			return copiedMsg{m.copier(text)}
-		})
+		m.clicks = clicks{}
+		return m.copy(m.selectedText())
 	}
 	return nil
+}
+
+func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
+	m.sel = selection{}
+	if msg.Button != tea.MouseLeft || msg.Y >= m.view.Height() {
+		m.clicks = clicks{}
+		return m.copyNow()
+	}
+	p, now, last := m.point(msg.X, msg.Y), m.now(), m.clicks
+	if last.n == 0 || now.Sub(last.at) >= clickEvery || p.line != last.p.line || max(p.col-last.p.col, last.p.col-p.col) > 1 {
+		m.clicks = clicks{1, now, p}
+		m.sel = selection{dragging: true, anchor: p, head: p, x: msg.X, y: msg.Y}
+		return m.copyNow()
+	}
+	m.clicks = clicks{last.n + 1, now, last.p}
+	m.toCopy = nil
+	m.copyTicks++
+	pieces := m.clicked(last.p, last.n+1)
+	if len(pieces) == 0 {
+		return nil
+	}
+	end := pieces[len(pieces)-1]
+	m.sel = selection{shown: true, pieces: pieces, anchor: point{pieces[0].line, pieces[0].left}, head: point{end.line, end.right - 1}}
+	text, n := m.selectedText(), m.copyTicks
+	m.toCopy = &text
+	return tea.Tick(clickEvery, func(time.Time) tea.Msg { return copyDue(n) })
+}
+
+// copyNow copies what a multi-click chose, once no further click can change it.
+func (m *model) copyNow() tea.Cmd {
+	if m.toCopy == nil {
+		return nil
+	}
+	text := *m.toCopy
+	m.toCopy = nil
+	return m.copy(text)
+}
+
+func (m *model) copy(text string) tea.Cmd {
+	return tea.Batch(tea.SetClipboard(text), func() tea.Msg {
+		if m.copier == nil {
+			return copiedMsg{}
+		}
+		return copiedMsg{m.copier(text)}
+	})
 }
 
 // The view has nothing above its top row, so that row is the top edge; held at an edge, the drag keeps scrolling.
@@ -120,440 +176,182 @@ func (m *model) scrollEdge() {
 }
 
 func (m *model) selectedText() string {
-	from, to := m.sel.span()
-	var lines []string
-	for i := from.line; i <= to.line && i < len(m.lines); i++ {
-		if text, last, ok := m.ownCopy(i, from, to); ok {
-			lines = append(lines, text)
-			i = last
+	var b strings.Builder
+	for _, p := range m.selected() {
+		b.WriteString(p.text)
+	}
+	return b.String()
+}
+
+// selected is the selection's one account of itself: the copy is its text and the highlight its columns.
+func (m *model) selected() []piece {
+	if m.sel.pieces != nil {
+		return m.sel.pieces
+	}
+	return m.between(m.sel.span())
+}
+
+// between is what a drag from one point to the other selects, less the empty rows at its ends.
+func (m *model) between(from, to point) []piece {
+	var out []piece
+	end := 0
+	for i := max(0, from.line); i <= to.line && i < len(m.lines); i++ {
+		r := m.rowAt(i)
+		if r.kind == hiddenRow {
 			continue
 		}
-		if text, last, ok := m.truncatedCopy(i, from, to); ok {
-			lines = append(lines, text)
-			i = last
-			continue
-		}
-		if m.skipRow(i) {
-			continue
-		}
-		line := ansi.Strip(m.lines[i])
-		left, right := 0, m.copyTo(i, ansi.StringWidth(line))
+		left, right := r.left, math.MaxInt
 		if i == from.line {
-			left = from.col
+			left = max(left, from.col)
 		}
 		if i == to.line {
-			right = min(right, to.col+1)
+			right = to.col + 1
 		}
-		left = max(left, m.copyFrom(i))
-		var text string
-		if left < right {
-			text = ansi.Cut(line, left, right)
+		cells := slices.DeleteFunc(r.cells(i, r.left), func(c cell) bool { return !c.within(left, right) })
+		for len(cells) > 0 && strings.Trim(cells[len(cells)-1].text, " \t\r") == "" {
+			cells = cells[:len(cells)-1]
 		}
-		lines = append(lines, strings.TrimRight(text, " "))
-	}
-	return strings.Join(lines, "\n")
-}
-
-// Messages and the agent's replies have a cell before their text, every other entry and a one-row message the columns
-// for its icon, so its text starts in column 5. Those, a sender's name and a code block's own indent are layout, so a
-// copy leaves them out.
-func (m *model) copyFrom(line int) int {
-	i, _ := slices.BinarySearch(m.starts, line+1)
-	if i == 0 {
-		return gutter
-	}
-	it, ok := m.parts[i-1].(*conversation.Item)
-	if isBand(m.parts[i-1]) {
-		if m.oneRow(i - 1) {
-			if sender := m.sender(i - 1); sender != "" {
-				return gutter + ansi.StringWidth(sender) + labelGap
+		if len(out) == 0 && len(cells) == 0 {
+			continue
+		}
+		p := piece{line: i}
+		if len(out) > 0 {
+			p.text = r.separator()
+		}
+		for j, c := range cells {
+			if j == 0 {
+				p.left = c.col
 			}
-			return gutter
+			p.right = c.col + c.width
+			p.text += c.text
 		}
-	} else if !ok || it.Kind != conversation.AssistantText {
-		return gutter
-	}
-	from := bandEdge
-	if ok {
-		if r := m.renders[it]; r != nil {
-			if _, code := slices.BinarySearch(r.blocks.code, line-m.starts[i-1]); code {
-				from += codeShift
-			}
+		out = append(out, p)
+		if len(cells) > 0 {
+			end = len(out)
 		}
 	}
-	return from
+	return out[:end]
 }
 
-func isBand(part any) bool {
-	switch it := part.(type) {
-	case *conversation.Item:
-		return it.Kind == conversation.UserMessage
-	case *pendingSend:
-		return true
-	}
-	return false
-}
-
-// A copy leaves out a band's edge rows, empty row and footer, why your message wasn't sent, the title bar of another
-// session's message and the row below it, and the rows its thumbnails cover, with the empty ones between them.
-func (m *model) skipRow(line int) bool {
-	if slices.ContainsFunc(m.placed, func(p placement) bool { return line >= p.line-p.above && line < p.line+p.rows }) {
-		return true
-	}
+func (m *model) rowAt(line int) row {
 	i, _ := slices.BinarySearch(m.starts, line+1)
-	if i == 0 || line >= m.ends[i-1] || !isBand(m.parts[i-1]) {
-		return false
+	if i == 0 || line-m.starts[i-1] >= len(m.partRows[i-1]) {
+		return row{}
 	}
-	if m.oneRow(i - 1) {
-		return line != m.starts[i-1]+1
-	}
-	footer := m.ends[i-1] - 2
-	if line == m.starts[i-1] || line >= footer {
-		return true
-	}
-	empty := footer - 1 - len(errorRows(m.why(i-1), m.width))
-	if _, sending := m.parts[i-1].(*pendingSend); sending {
-		return line >= empty
-	}
-	return line == empty || line <= m.starts[i-1]+titleRows && m.sender(i-1) != ""
+	return m.partRows[i-1][line-m.starts[i-1]]
 }
 
-// sender is the name a band shows apart from its message: "" for yours and a notice.
-func (m *model) sender(part int) string {
-	it, ok := m.parts[part].(*conversation.Item)
-	if !ok || it.Kind != conversation.UserMessage || yours(it) {
-		return ""
+// clicked is what the nth click at a point selects: a word, then its sentence or line, then its block.
+func (m *model) clicked(p point, n int) []piece {
+	i, _ := slices.BinarySearch(m.starts, p.line+1)
+	if i == 0 || p.line-m.starts[i-1] >= len(m.partRows[i-1]) {
+		return nil
 	}
-	sender, _, _ := senderWords(it, m.titleOf(it))
-	return sender
+	rows, at := m.partRows[i-1], p.line-m.starts[i-1]
+	kind := rows[at].kind
+	if kind == hiddenRow || kind == blankRow {
+		return nil
+	}
+	if rows[at].columns != nil {
+		return choose(tableCell(rows, at, m.starts[i-1], p.col), p, n, proseRow)
+	}
+	first := at
+	for !rows[first].first && first > 0 && rows[first-1].kind == kind {
+		first--
+	}
+	var cells []cell
+	for j := first; j < len(rows) && rows[j].kind == kind && (j == first || !rows[j].first); j++ {
+		if j > first {
+			cells = append(cells, cell{text: rows[j].separator(), line: -1})
+		}
+		cells = append(cells, rows[j].cells(m.starts[i-1]+j, rows[j].start)...)
+	}
+	return choose(cells, p, n, kind)
 }
 
-// why is what a band says above its footer went wrong: why your message wasn't sent, or a subagent's turn failed.
-func (m *model) why(part int) string {
-	switch p := m.parts[part].(type) {
-	case *pendingSend:
-		if p.err != nil {
-			return p.err.Error()
-		}
-	case *conversation.Item:
-		if p.Kind == conversation.UserMessage && !yours(p) {
-			_, _, why := senderWords(p, m.titleOf(p))
-			return why
-		}
+// tableCell is the text of the cell at a row and column of a table, or nothing between cells.
+func tableCell(rows []row, at, line, col int) []cell {
+	j := slices.IndexFunc(rows[at].columns, func(c column) bool {
+		return col >= rows[at].start+c.from-1 && col <= rows[at].start+c.to
+	})
+	if j < 0 || rows[at].columns[j].nth == 0 {
+		return nil
 	}
-	return ""
+	first := at - rows[at].columns[j].nth + 1
+	var out []cell
+	for k := first; k < len(rows) && rows[k].columns != nil && rows[k].columns[j].nth == k-first+1; k++ {
+		c := rows[k].columns[j]
+		if k > first {
+			out = append(out, cell{text: c.gap, line: -1})
+		}
+		cells := slices.DeleteFunc(rows[k].cells(line+k, rows[k].start+c.from), func(d cell) bool { return d.col >= rows[k].start+c.to })
+		for len(cells) > 0 && cells[0].text == " " {
+			cells = cells[1:]
+		}
+		for len(cells) > 0 && cells[len(cells)-1].text == " " {
+			cells = cells[:len(cells)-1]
+		}
+		out = append(out, cells...)
+	}
+	return out
 }
 
-// Your own message shows as rendered Markdown, cut to three rows, but copies as you typed it: the selected cells are
-// found in its text. Reaching the … of a cut one takes everything to the end. It returns the copied text and the last
-// line it covered.
-func (m *model) ownCopy(line int, from, to point) (string, int, bool) {
-	i, _ := slices.BinarySearch(m.starts, line+1)
-	if i == 0 || line >= m.ends[i-1] {
-		return "", 0, false
-	}
-	var text string
-	switch p := m.parts[i-1].(type) {
-	case *conversation.Item:
-		if p.Kind != conversation.UserMessage || !yours(p) {
-			return "", 0, false
+// choose is the part of the cells around a point that the nth click there selects.
+func choose(cells []cell, p point, n int, kind rowKind) []piece {
+	var text strings.Builder
+	offsets := make([]int, len(cells))
+	at, exact := -1, false
+	for i, c := range cells {
+		offsets[i] = text.Len()
+		text.WriteString(c.text)
+		if c.line == p.line && !exact && (at < 0 || c.col <= p.col) {
+			at, exact = i, c.col <= p.col && p.col < c.col+c.width
 		}
-		text = p.Text
-	case *pendingSend:
-		text = p.text
+	}
+	from, to := 0, 0
+	switch {
+	case n > 3:
+		from, to = trimLines(text.String())
+	case at < 0 || n == 2 && !exact:
+		return nil
+	case n == 2:
+		from, to = wordAt(text.String(), offsets[at])
+	case kind == proseRow:
+		from, to = sentenceAt(text.String(), offsets[at])
 	default:
-		return "", 0, false
+		from, to = lineAt(text.String(), offsets[at])
 	}
-	shown := m.styles.messageText(text, m.width, nil, m.styles.theme.you, userRows)
-	first, last := m.starts[i-1]+1, m.starts[i-1]+len(shown.rows)
-	if line < first || line > last {
-		return "", 0, false
-	}
-	left := bandEdge
-	if m.oneRow(i - 1) {
-		left = gutter
-	}
-	// The drawn runes but for spaces, of which those in [a, b) are selected.
-	var drawn []rune
-	a, b := 0, 0
-	reached, indented := false, false
-	for k, row := range shown.rows {
-		row = ansi.Strip(row)
-		if shown.cut && first+k == last {
-			reached = to.line > last || to.line == last && to.col >= left+ansi.StringWidth(row)-1
-			row = strings.TrimSuffix(row, "…")
+	lo, _ := slices.BinarySearch(offsets, from)
+	hi, _ := slices.BinarySearch(offsets, to)
+	var out []piece
+	joint := ""
+	for _, c := range cells[lo:hi] {
+		if c.line < 0 {
+			joint += c.text
+			continue
 		}
-		before := func(col int) int { return len(drawn) + len(unspacedRunes(ansi.Truncate(row, max(col-left, 0), ""))) }
-		if from.line == first+k {
-			a = before(from.col)
-			indent := len(row) - len(strings.TrimLeft(row, " "))
-			indented = indent > 0 && from.col-left >= indent
+		if len(out) == 0 || out[len(out)-1].line != c.line {
+			out = append(out, piece{line: c.line, left: c.col})
 		}
-		if to.line == first+k {
-			b = before(to.col + 1)
-		}
-		drawn = append(drawn, unspacedRunes(row)...)
+		last := &out[len(out)-1]
+		last.right = max(last.right, c.col+c.width)
+		last.text += joint + c.text
+		joint = ""
 	}
-	if to.line > last {
-		b = len(drawn)
-	}
-	toEnd := reached || !shown.cut && b == len(drawn) && a < b
-	if a == 0 && toEnd {
-		return strings.TrimRight(text, " "), min(to.line, last), true
-	}
-	return typed(text, drawn, a, b, indented, shown.cut, reached), min(to.line, last), true
-}
-
-func unspacedRunes(s string) []rune {
-	return slices.DeleteFunc([]rune(s), unicode.IsSpace)
-}
-
-// typed is the part of a text that shows as drawn[a:b], of which the text has more when it is cut, or from a on to the
-// text's end. The start of a line comes with the Markdown before it, but not with its indentation when the selection
-// started past that, and a whole line comes with the Markdown after it too.
-func typed(text string, drawn []rune, a, b int, indented, cut, toEnd bool) string {
-	if a >= b && !toEnd {
-		return ""
-	}
-	at := align(drawn, text)
-	found := func(i int) bool { return i >= 0 }
-	// The last found before a, where the selection's text starts after, and the first from b, where it ends before.
-	prev, next := -1, -1
-	for _, i := range slices.Backward(at[:a]) {
-		if found(i) {
-			prev = i
-			break
-		}
-	}
-	if j := slices.IndexFunc(at[max(a, b):], found); j >= 0 {
-		next = at[max(a, b)+j]
-	}
-	start, end := -1, -1
-	for _, i := range at[a:max(a, b)] {
-		if found(i) {
-			if start < 0 {
-				start = i
-			}
-			_, size := utf8.DecodeRuneInString(text[i:])
-			end = i + size
-		}
-	}
-	after := 0
-	if prev >= 0 {
-		_, size := utf8.DecodeRuneInString(text[prev:])
-		after = prev + size
-	}
-	switch {
-	case start < 0 && !toEnd:
-		return ""
-	case start < 0:
-		return strings.Trim(text[after:], " \n")
-	case a == 0:
-		start = 0
-	case strings.Contains(text[after:start], "\n"):
-		if line := strings.LastIndexByte(text[:start], '\n') + 1; !indented || strings.TrimSpace(text[line:start]) != "" {
-			start = line
-		}
-	}
-	switch {
-	case toEnd:
-		end = len(text)
-	case prev <= strings.LastIndexByte(text[:end], '\n') && (next < 0 && !cut || next >= 0 && strings.Contains(text[end:next], "\n")):
-		if n := strings.IndexByte(text[end:], '\n'); n >= 0 {
-			end += n
-		} else {
-			end = len(text)
-		}
-	}
-	start, end = paired(text, start, end)
-	return strings.TrimRight(text[start:end], " ")
-}
-
-// A part of a text that holds one of a pair of Markdown's marks beside one of its ends takes the other one too.
-func paired(text string, start, end int) (int, int) {
-	mirrored := func(marks string) string {
-		b := []byte(marks)
-		slices.Reverse(b)
-		return strings.NewReplacer("[", "]", "]", "[").Replace(string(b))
-	}
-	part := text[start:end]
-	if open := text[len(strings.TrimRight(text[:start], "*_~`[")):start]; open != "" && strings.Contains(part, mirrored(open)) {
-		start -= len(open)
-	}
-	if closing := text[end : len(text)-len(strings.TrimLeft(text[end:], "*_~`]"))]; closing != "" && strings.Contains(part, mirrored(closing)) {
-		end += len(closing)
-	}
-	return start, end
-}
-
-// align finds where each drawn rune is in a text, spaces aside, or -1 for one that the Markdown added, such as a bullet.
-// Of the ways to match them it takes one that finds the most, in the longest runs, the earliest of those.
-func align(drawn []rune, text string) []int {
-	// What is drawn is at the text's start, so a long paste needn't be searched to its end.
-	limit := 8*len(drawn) + 1000
-	var source []rune
-	var offset []int
-	for i, r := range text {
-		if !unicode.IsSpace(r) && len(source) < limit {
-			source, offset = append(source, r), append(offset, i)
-		}
-	}
-	n, m := len(drawn), len(source)
-	// More than all the runs can add, so a rune found always counts for more.
-	const one = int32(1 << 16)
-	best := make([]int32, (n+1)*(m+1)*2)
-	cell := func(i, j int, run int32) int { return (i*(m+1)+j)*2 + int(run) }
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			for run := range int32(2) {
-				score := max(best[cell(i+1, j, 0)], best[cell(i, j+1, 0)])
-				if drawn[i] == source[j] {
-					score = max(score, one+run+best[cell(i+1, j+1, 1)])
-				}
-				best[cell(i, j, run)] = score
-			}
-		}
-	}
-	at := slices.Repeat([]int{-1}, n)
-	for i, j, run := 0, 0, int32(0); i < n && j < m; {
-		switch {
-		case drawn[i] == source[j] && best[cell(i, j, run)] == one+run+best[cell(i+1, j+1, 1)]:
-			at[i] = offset[j]
-			i, j, run = i+1, j+1, 1
-		case best[cell(i, j+1, 0)] > best[cell(i+1, j, 0)]:
-			j, run = j+1, 0
-		default:
-			i, run = i+1, 0
-		}
-	}
-	return at
-}
-
-// A failed turn's error shows three rows at most, so a cut one's copy comes from the text itself, not from the rows:
-// reaching the third row, even at its …, takes everything to the end. It returns the copied text and the last line it
-// covered.
-func (m *model) truncatedCopy(line int, from, to point) (string, int, bool) {
-	text, first, shown, full, ok := m.cutText(line)
-	if !ok {
-		return "", 0, false
-	}
-	// The rows show tabs as spaces, so the offsets are counted in the expanded text and mapped back to the message's own.
-	var runes []rune
-	var origin []int
-	for k, r := range []rune(text) {
-		for _, e := range []rune(strings.ReplaceAll(string(r), "\t", "    ")) {
-			runes = append(runes, e)
-			origin = append(origin, k)
-		}
-	}
-	third := first + userRows - 1
-	last := min(to.line, third)
-	starts, ok := rowStarts(runes, full[:userRows])
-	if !ok {
-		// Better too much than a copy that silently lacks what was cut.
-		return text, last, true
-	}
-	offset := func(row, col int) int {
-		return starts[row] + utf8.RuneCountInString(ansi.Truncate(full[row], max(col-bandEdge, 0), ""))
-	}
-	start, end := 0, len(runes)
-	if from.line >= first {
-		start = offset(from.line-first, from.col)
-	}
-	ellipsis := bandEdge + ansi.StringWidth(shown[userRows-1]) - 1
-	if to.line < third || to.line == third && to.col < ellipsis {
-		end = offset(to.line-first, to.col+1)
-	}
-	if start > end {
-		return "", last, true
-	}
-	original := []rune(text)
-	from0, to0 := len(original), len(original)
-	if start < len(runes) {
-		from0 = origin[start]
-	}
-	if end < len(runes) {
-		to0 = origin[end]
-	}
-	return strings.TrimRight(string(original[from0:to0]), " "), last, true
-}
-
-// rowStarts is where each of a wrapped text's rows begins in it. Wrapping drops only the space it breaks at, so a row
-// is at its first match past the row before.
-func rowStarts(text []rune, rows []string) ([]int, bool) {
-	var starts []int
-	pos := 0
-	for _, row := range rows {
-		want := []rune(row)
-		for !hasPrefix(text[pos:], want) {
-			if pos == len(text) || !unicode.IsSpace(text[pos]) {
-				return nil, false
-			}
-			pos++
-		}
-		starts = append(starts, pos)
-		pos += len(want)
-	}
-	return starts, true
-}
-
-func hasPrefix(text, prefix []rune) bool {
-	return len(text) >= len(prefix) && slices.Equal(text[:len(prefix)], prefix)
-}
-
-// The error whose cut rows hold the line, with its first line and its rows as shown and in full.
-func (m *model) cutText(line int) (text string, first int, shown, full []string, ok bool) {
-	i, _ := slices.BinarySearch(m.starts, line+1)
-	if i == 0 || line >= m.ends[i-1] {
-		return "", 0, nil, nil, false
-	}
-	if p, isItem := m.parts[i-1].(*conversation.Item); !isItem || p.Kind != conversation.UserMessage || yours(p) {
-		return "", 0, nil, nil, false
-	}
-	text = cleanError(m.why(i - 1))
-	// Its three rows are above the footer and the bottom edge.
-	first = m.ends[i-1] - 2 - userRows
-	shown, full = bandLines(text, m.width)
-	return text, first, shown, full, len(full) > userRows && line >= first && line < first+userRows
-}
-
-// A copy leaves out the cell after a band's text, and a one-row band's details.
-func (m *model) copyTo(line, width int) int {
-	i, _ := slices.BinarySearch(m.starts, line+1)
-	if i == 0 || line >= m.ends[i-1] || !isBand(m.parts[i-1]) {
-		return width
-	}
-	if it, ok := m.parts[i-1].(*conversation.Item); ok && m.oneRow(i-1) {
-		width -= ansi.StringWidth(m.styles.details(it))
-	}
-	return width - bandEdge
-}
-
-// Asking the drawn height, not whether the text fits, keeps a copy in step with what is on screen.
-func (m *model) oneRow(part int) bool {
-	return isBand(m.parts[part]) && m.ends[part]-m.starts[part] == oneRowBand
+	return out
 }
 
 func (m *model) highlight(lines []string) []string {
 	if !m.sel.shown {
 		return lines
 	}
-	from, to := m.sel.span()
 	lines = append([]string(nil), lines...)
-	for i := max(0, from.line); i <= to.line && i < len(lines); i++ {
-		width := ansi.StringWidth(lines[i])
-		left, right := 0, width
-		if i == from.line {
-			left = min(from.col, width)
-		}
-		if i == to.line {
-			right = min(width, to.col+1)
-		}
-		if left >= right {
+	for _, p := range m.selected() {
+		if p.left >= p.right || p.line >= len(lines) {
 			continue
 		}
-		line := lines[i]
-		lines[i] = ansi.Truncate(line, left, "") + "\x1b[m" + colored.selected(ansi.Strip(ansi.Cut(line, left, right))) + ansi.TruncateLeft(line, right, "")
+		line := lines[p.line]
+		lines[p.line] = ansi.Truncate(line, p.left, "") + "\x1b[m" + colored.selected(ansi.Strip(ansi.Cut(line, p.left, p.right))) + ansi.TruncateLeft(line, p.right, "")
 	}
 	return lines
 }

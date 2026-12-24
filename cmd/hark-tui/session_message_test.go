@@ -308,14 +308,13 @@ func TestAnUnterminatedEscapeLosesNoLines(t *testing.T) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
 
-	const text = "before\n\x1b]0;x\nlost line one\nlost line two"
 	m, copied = copying(t, 40)
-	m.events(fromYou(1, "m1", text))
+	m.events(fromYou(1, "m1", "before\n\x1b]0;x\nlost line one\nlost line two"))
 	if shown := ansi.Strip(strings.Join(m.lines, "\n")); !strings.Contains(shown, "lost line one") {
 		t.Errorf("your message lost lines: %q", shown)
 	}
 	drag(t, m, 0, 0, 39, m.ends[0]-1)
-	if !slices.Equal(*copied, []string{text}) {
-		t.Errorf("copied %q, want %q", *copied, text)
+	if want := []string{"before\n\nlost line one"}; !slices.Equal(*copied, want) {
+		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }

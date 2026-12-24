@@ -49,9 +49,15 @@ Keys:
   End (empty input), Ctrl-End   go back to the end, and follow it again
   drag with the mouse           select text and copy it to the clipboard
                                 (OSC 52, and wl-copy or xclip when there is
-                                one); at the top or bottom edge it scrolls;
+                                one), without the line breaks that wrapping
+                                added; at the top or bottom edge it scrolls;
                                 most terminals still select natively with
                                 Shift held down
+  double-click                  select and copy a word, path or URL
+  triple-click                  the sentence; in code or output, the line
+  quadruple-click               the paragraph, list item, table cell or code
+                                block; a multi-click copies after a short
+                                pause in clicking
   Ctrl-C, Ctrl-D                quit; the session keeps running
 
 Settings are in $XDG_CONFIG_HOME/hark/tui.toml, else ~/.config/hark/tui.toml,
