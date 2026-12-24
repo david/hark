@@ -33,14 +33,18 @@ func Decide(_ core.Actor, command Command, exists bool) ([]core.Event, error) {
 	return []core.Event{command.event}, nil
 }
 
+func sessionExists(id events.SessionID, exists *bool) core.Fact {
+	return core.NewFact(exists, []core.Tag{id.Tag()},
+		core.On(func(bool, events.SessionCreated) bool { return true }),
+	)
+}
+
 func Handle(ctx context.Context, store *core.EventStore, actor core.Actor, client core.ClientLabel, command Command) (int64, error) {
 	for {
 		var exists bool
 		position, err := core.ExecuteAt(ctx, store, actor, client,
 			func() ([]core.Event, error) { return Decide(actor, command, exists) },
-			core.NewFact(&exists, []core.Tag{command.event.SessionID.Tag()},
-				core.On(func(bool, events.SessionCreated) bool { return true }),
-			),
+			sessionExists(command.event.SessionID, &exists),
 		)
 		if !errors.Is(err, core.ErrConflict) {
 			return position, err

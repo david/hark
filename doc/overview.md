@@ -72,7 +72,7 @@ planned.
 | The CLI and its help | `cmd/hark` |
 | HTTP API, SSE, socket and TCP, auth | `server`, `client` |
 | A session's events as a conversation, for every client | `client/conversation` |
-| Event store, transient events, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
+| Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*` |
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, compactions | `loop` |
@@ -212,12 +212,18 @@ storage. The details of defining events are in the `event-modeling` skill.
   can't be subscribed to, and never reach an agent's conversation.
 - **Exception: transient events.** An event of which only the latest matters
   is published to followers and never stored. `rate-limit-observed` is the only
-  one. It is a registered type like any other, with the same envelope, filters
+  one the server remembers. It is a registered type like any other, with the same envelope, filters
   and streams, but has no position: its envelope has no `position` and its SSE
   frame no id, so a client never resumes from it or drops it as a duplicate.
   The server keeps the latest in memory only, and sends it to a client that
   starts following. Without `follow` none is returned, and nothing hark decides
   may depend on one: it is gone after a restart.
+- **Exception: events for a window.** `hark events append --window` sends a
+  client event to one window that shows the session, and doesn't store it. It
+  is transient too, with no position, but it isn't remembered: whoever follows
+  later never gets it, and it never replaces the latest `rate-limit-observed`.
+  A window is reached only through its stream of that one session's events. A
+  session may send only to windows that show it.
 - Every field is a parsed type and required. Encoding uses `encoding/json/v2`.
   Unknown members and zero fields are rejected.
 - No upcasting. The user's database is never deleted, and a migration on
@@ -280,8 +286,8 @@ live`).
 
 - A **slice** is only a vertical slice: one package per command, which
   parses, decides and appends.
-- A **transient event** is one the server passes to whoever follows and never
-  stores; every other event is stored in the log.
+- A **transient event** is one the server passes to whoever follows, or to one
+  window, and never stores; every other event is stored in the log.
 - A **window** is one running client the user types in, such as a `hark tui`.
   It makes a UUID at start and sends it with every request in the
   `Hark-Window` header. The bash calls of a turn that a message from it

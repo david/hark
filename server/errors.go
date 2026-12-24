@@ -9,6 +9,7 @@ import (
 	"hark/messages/read_messages"
 	"hark/messages/send_message"
 	"hark/sessions"
+	"hark/sessions/append_client_event"
 	"hark/sessions/archive_session"
 	"hark/sessions/create_session"
 	"hark/sessions/fork_session"
@@ -51,6 +52,8 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	var noReply read_messages.ErrNoReply
 	var unknownSkill add_skill.ErrUnknownSkill
 	var loop subscribe_session.ErrLoop
+	var notShown append_client_event.ErrNotShown
+	var notTaking append_client_event.ErrNotTaking
 	var imageUsed send_message.ErrImageNumberUsed
 	switch {
 	case errors.As(err, &httpErr):
@@ -68,8 +71,10 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		status = http.StatusConflict
 	case errors.Is(err, create_session.ErrSessionExists):
 		status = http.StatusConflict
-	case errors.As(err, &loop), errors.Is(err, subscribe_session.ErrSelf), errors.As(err, &imageUsed):
+	case errors.As(err, &loop), errors.Is(err, subscribe_session.ErrSelf), errors.As(err, &imageUsed), errors.As(err, &notShown), errors.As(err, &notTaking):
 		status = http.StatusConflict
+	case errors.Is(err, append_client_event.ErrOtherSession):
+		status = http.StatusForbidden
 	default:
 		log.Error("request failed", "err", err)
 	}

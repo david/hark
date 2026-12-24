@@ -17,18 +17,27 @@ import (
 
 var eventsAppendCommand = command{
 	name:    "events append",
-	args:    "--session ID --type client:NAME --payload JSON",
-	summary: `→ {"position"}. Record a fact of your own about a session, as a client:NAME event, for a policy or tool to read back with hark events.`,
-	about:   `Append an event of a type of your own to session ID's log and print {"position":N}, the event's position. hark stores it without interpreting it: its type is client:NAME, NAME 1-63 characters of kebab-case (a-z, 0-9 and single '-', starting with a letter), with no version; its data is {"sessionId","payload"}, tagged session:ID, with the caller as actor and HARK_CLIENT as client in its metadata, as every event; the payload is any JSON object of at most 65536 bytes without its whitespace, stored without whitespace. Any caller may append to any session that exists, killed or archived too. A type without the client: prefix, a payload that isn't a JSON object or is too big, or a missing session fails with error: ..., and nothing is recorded. hark events ID --type client:NAME reads them back, exactly by name. Client events never reach a session's agent: they are not messages, and session subscribe can't name them.`,
-	run:     eventsAppend,
+	args:    "--session ID --type client:NAME --payload JSON [--window ID]",
+	summary: `→ {"position"}. Record a fact of your own about a session, as a client:NAME event, for a policy or tool to read back with hark events. With --window → {"delivered"}: send it to one hark tui window instead, stored nowhere.`,
+	about: `Append an event of a type of your own to session ID's log and print {"position":N}, the event's position. hark stores it without interpreting it: its type is client:NAME, NAME 1-63 characters of kebab-case (a-z, 0-9 and single '-', starting with a letter), with no version; its data is {"sessionId","payload"}, tagged session:ID, with the caller as actor and HARK_CLIENT as client in its metadata, as every event; the payload is any JSON object of at most 65536 bytes without its whitespace, stored without whitespace. Any caller may append to any session that exists, killed or archived too. A type without the client: prefix, a payload that isn't a JSON object or is too big, or a missing session fails with error: ..., and nothing is recorded. hark events ID --type client:NAME reads them back, exactly by name. Client events never reach a session's agent: they are not messages, and session subscribe can't name them.
+
+With --window W the event is sent to that window only and stored nowhere, so hark events never prints it, and it prints {"delivered":true}. W is the window's ID, $HARK_WINDOW_ID in a turn the user started from hark tui; note it if you need it in a later turn, as one started by anything else, such as a subagent's notice, has none. The window must be showing session ID, and a session may send only to a window that shows the session itself. It fails at once with error: ... when the window was closed, shows another session or is reconnecting; only the last is worth trying again, after a few seconds. It also fails when too many events already wait for the window (isn't taking events). delivered means the window's connection took the event, not that the window acted on it, and a machine that just went to sleep may still count as connected. The envelope is a stored event's, without "position".`,
+	run: eventsAppend,
 }
 
 func eventsAppend(fs *flag.FlagSet, args []string, out io.Writer) error {
 	session := fs.String("session", "", "the session the event is about")
 	eventType := fs.String("type", "", "the event's type, client:NAME")
 	payload := fs.String("payload", "", "the event's payload, a JSON object")
+	window := fs.String("window", "", "send the event to this window only, and don't store it")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
+	}
+	toWindow := false
+	fs.Visit(func(f *flag.Flag) { toWindow = toWindow || f.Name == "window" })
+	// An unset variable mustn't turn into storing the event.
+	if toWindow && *window == "" {
+		return errors.New("--window is empty: HARK_WINDOW_ID is set only in a turn that a message typed in hark tui started")
 	}
 	if *session == "" || *eventType == "" || *payload == "" {
 		return usageError{errors.New("--session, --type and --payload are required")}
@@ -38,7 +47,11 @@ func eventsAppend(fs *flag.FlagSet, args []string, out io.Writer) error {
 		return events.ErrPayloadNotJSON
 	}
 	path := "/sessions/" + url.PathEscape(*session) + "/events"
-	return call(out, http.MethodPost, path, map[string]any{"type": *eventType, "payload": value})
+	body := map[string]any{"type": *eventType, "payload": value}
+	if toWindow {
+		body["window"] = *window
+	}
+	return call(out, http.MethodPost, path, body)
 }
 
 var eventsCommand = command{

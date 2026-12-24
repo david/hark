@@ -112,6 +112,7 @@ func Run(ctx context.Context, cfg Config) error {
 
 	store := core.NewEventStore(db, cfg.Now)
 	transients := core.NewTransients(cfg.Now)
+	windows := core.NewWindows(cfg.Now)
 	raw := rawlog.Start(db, time.Now, cfg.Log)
 	defer raw.Close()
 	available := cfg.runtimes(raw)
@@ -144,7 +145,7 @@ func Run(ctx context.Context, cfg Config) error {
 	if _, _, err := prompt.Render(cfg.SystemPromptFile, cfg.BasePrompt.String(), prompt.Loaded{}, prompt.Data{TopLevel: true, Runtime: "claude-code", Model: cfg.DefaultModel.String(), Effort: cfg.DefaultEffort.String(), Cwd: cfg.Home}); err != nil {
 		cfg.Log.Warn("the system prompt template doesn't render; new sessions are refused until it does", "error", err)
 	}
-	handler := routes(cfg, available, store, transients, manager)
+	handler := routes(cfg, available, store, transients, windows, manager)
 	baseContext := func(net.Listener) context.Context { return ctx }
 	servers := []*http.Server{{Handler: handler, BaseContext: baseContext}}
 	listeners := []net.Listener{listener}

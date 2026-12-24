@@ -11,6 +11,22 @@ await $S turn-ended 2
 exec cat windows
 cmp stdout want
 
+# An event for a window fails when the window isn't showing the session, and
+# an empty --window, as from an unset variable, never stores the event instead.
+env W=11111111-1111-4111-8111-111111111111
+! exec hark events append --session $S --window $W --type client:note --payload '{}'
+stderr '^error: window '$W' isn''t showing session '$S': it was closed, shows another session, or is reconnecting; try again in a few seconds$'
+! exec hark events append --session $S --window '' --type client:note --payload '{}'
+stderr '^error: --window is empty: HARK_WINDOW_ID is set only in a turn that a message typed in hark tui started$'
+! exec hark events append --session $S --window nope --type client:note --payload '{}'
+stderr '^error: invalid window ID "nope"$'
+! exec hark events append --session 00000000-0000-7000-8000-000000000099 --window $W --type client:note --payload '{}'
+stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
+! exec hark events append --session $S --window $W --type note --payload '{}'
+stderr '^error: invalid client event type "note"'
+exec hark events --all --type client:note
+! stdout .
+
 -- want --
 unset
 unset

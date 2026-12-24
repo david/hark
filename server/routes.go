@@ -41,11 +41,12 @@ type api struct {
 	runtimes   map[events.RuntimeName]Runtime
 	store      *core.EventStore
 	transients *core.Transients
+	windows    *core.Windows
 	manager    *loop.Manager
 }
 
-func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.EventStore, transients *core.Transients, manager *loop.Manager) http.Handler {
-	a := &api{cfg: cfg, runtimes: runtimes, store: store, transients: transients, manager: manager}
+func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.EventStore, transients *core.Transients, windows *core.Windows, manager *loop.Manager) http.Handler {
+	a := &api{cfg: cfg, runtimes: runtimes, store: store, transients: transients, windows: windows, manager: manager}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sessions", a.handle(a.createSession))
 	mux.HandleFunc("GET /sessions", a.handle(a.listSessions))
@@ -474,6 +475,7 @@ func (a *api) appendClientEvent(w http.ResponseWriter, r *http.Request, c caller
 	var body struct {
 		Type    string         `json:"type"`
 		Payload jsontext.Value `json:"payload"`
+		Window  *string        `json:"window"`
 	}
 	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
 		return badRequest(err)
@@ -481,6 +483,17 @@ func (a *api) appendClientEvent(w http.ResponseWriter, r *http.Request, c caller
 	command, err := append_client_event.Parse(id, body.Type, body.Payload)
 	if err != nil {
 		return badRequest(err)
+	}
+	if body.Window != nil {
+		window, err := core.ParseWindowID(*body.Window)
+		if err != nil {
+			return badRequest(err)
+		}
+		if err := append_client_event.Deliver(r.Context(), a.store, a.windows, window, c.actor, c.client, command); err != nil {
+			return err
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"delivered": true})
+		return nil
 	}
 	position, err := append_client_event.Handle(r.Context(), a.store, c.actor, c.client, command)
 	if err != nil {

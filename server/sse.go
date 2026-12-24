@@ -37,10 +37,10 @@ func (a *api) allEvents(w http.ResponseWriter, r *http.Request, _ caller) error 
 	if r.URL.Query().Get("history") != "" {
 		return badRequest(errors.New("history is of one session: every session's events hold all of them already"))
 	}
-	return a.stream(w, r, item, core.Query{item}, since, nil)
+	return a.stream(w, r, item, core.Query{item}, since, nil, nil)
 }
 
-func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -53,14 +53,20 @@ func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, _ caller) er
 		return err
 	}
 	item.Tags = []string{id.Tag().String()}
+	var toWindow <-chan core.StoredEvent
+	if following(r) && !c.window.IsNone() {
+		var stop func()
+		toWindow, stop = a.windows.Follow(c.window, item)
+		defer stop()
+	}
 	if r.URL.Query().Get("history") == "1" {
 		history, err := sessions.HistoryOf(r.Context(), a.store, id)
 		if err != nil {
 			return err
 		}
-		return a.stream(w, r, item, history.Query(item.Types...), since, history.Includes)
+		return a.stream(w, r, item, history.Query(item.Types...), since, history.Includes, toWindow)
 	}
-	return a.stream(w, r, item, core.Query{item}, since, nil)
+	return a.stream(w, r, item, core.Query{item}, since, nil, toWindow)
 }
 
 func streamParams(r *http.Request) (core.QueryItem, int64, error) {
@@ -86,9 +92,13 @@ func streamParams(r *http.Request) (core.QueryItem, int64, error) {
 	return item, position, nil
 }
 
-// stream sends the stored events that match the query and that include, if given, accepts, and the transient ones that
-// match live.
-func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem, query core.Query, since int64, include func(core.StoredEvent) bool) error {
+func following(r *http.Request) bool {
+	return r.URL.Query().Get("follow") == "1"
+}
+
+// stream sends the stored events that match the query and that include, if given, accepts, the transient ones that match
+// live, and those sent to the one window that follows, if toWindow isn't nil.
+func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem, query core.Query, since int64, include func(core.StoredEvent) bool, toWindow <-chan core.StoredEvent) error {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return errors.New("streaming is not supported")
@@ -97,7 +107,7 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
-	follow := r.URL.Query().Get("follow") == "1"
+	follow := following(r)
 	var transients <-chan core.StoredEvent
 	if follow {
 		var stop func()
@@ -133,22 +143,26 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem
 		if !follow {
 			return nil
 		}
+		var unstored core.StoredEvent
 		select {
 		case <-changed:
-		case event := <-transients:
-			if err := writeFrame(w, event); err != nil {
-				a.streamFailed(w, err)
-				return nil
-			}
-			flusher.Flush()
+			continue
+		case unstored = <-transients:
+		case unstored = <-toWindow:
 		case <-ticker.C:
 			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
 				return nil
 			}
 			flusher.Flush()
+			continue
 		case <-r.Context().Done():
 			return nil
 		}
+		if err := writeFrame(w, unstored); err != nil {
+			a.streamFailed(w, err)
+			return nil
+		}
+		flusher.Flush()
 	}
 }
 

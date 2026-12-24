@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func (s *testServer) windowOfTurn(t *testing.T, id string, turn int) string {
@@ -45,12 +46,32 @@ func TestATurnKnowsTheWindowItsMessageWasTypedIn(t *testing.T) {
 		t.Errorf("a message from outside a window brings %q", got)
 	}
 
+	deliver := func(window string) error {
+		_, err := c.Call(t.Context(), "POST", "/sessions/"+id+"/events", map[string]any{"type": "client:note", "payload": map[string]int{}, "window": window})
+		return err
+	}
+	if err := deliver(other); err != nil {
+		t.Errorf("an open window can't be reached: %v", err)
+	}
+	b.quit("ctrl+c")
+	for deadline := time.Now().Add(waitTimeout); ; time.Sleep(5 * time.Millisecond) {
+		if err := deliver(other); err != nil && strings.Contains(err.Error(), "isn't showing session") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("a closed window can still be reached")
+		}
+	}
+
 	s.shutdown()
 	a.waitFor(t, "offline")
 	s.start()
 	a.wait(t, "reconnection", func(text string) bool { return !strings.Contains(text, "offline") })
 	if again := windowOf(func() { a.typeLine("four") }); again != first {
 		t.Errorf("after a reconnect the window is %q, want still %q", again, first)
+	}
+	if err := deliver(first); err != nil {
+		t.Errorf("the window can't be reached after a reconnect: %v", err)
 	}
 }
 

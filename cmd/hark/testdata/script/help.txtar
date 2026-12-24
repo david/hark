@@ -43,7 +43,7 @@ stdout '^Usage: hark events '
 stdout 'hark events append --help'
 stdout 'live only: hark never stores it, so it needs --follow'
 exec hark events append --help
-stdout '^Usage: hark events append --session ID --type client:NAME --payload JSON$'
+stdout '^Usage: hark events append --session ID --type client:NAME --payload JSON \[--window ID\]$'
 
 # Each hark-NAME on PATH is listed with the first line of its --help, the
 # first on PATH wins, and a built-in group's name is never listed.

@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"bufio"
+	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -153,4 +155,164 @@ func TestABadWindowIDIsRefused(t *testing.T) {
 			t.Errorf("%s: got %d %s", bad, status, got)
 		}
 	}
+}
+
+// showing follows a session as the window does, and sends each frame's data that has no position.
+func (s *testServer) showing(t *testing.T, session, window string) (frames <-chan string, stop func()) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://hark/sessions/"+session+"/events?follow=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Hark-Window", window)
+	resp, err := s.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := make(chan string, 16)
+	go func() {
+		defer close(out)
+		defer resp.Body.Close()
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			if data, ok := strings.CutPrefix(scanner.Text(), "data: "); ok && !strings.HasPrefix(data, `{"position":`) {
+				out <- data
+			}
+		}
+	}()
+	t.Cleanup(cancel)
+	return out, cancel
+}
+
+func (s *testServer) deliver(t *testing.T, session, window string, header ...string) (int, string) {
+	t.Helper()
+	return s.request(t, "POST", "/sessions/"+session+"/events", `{"type":"client:note","payload":{},"window":"`+window+`"}`, header...)
+}
+
+func (s *testServer) expectDelivery(t *testing.T, session, window string, header ...string) {
+	t.Helper()
+	if status, got := s.deliver(t, session, window, header...); status != http.StatusOK || got != `{"delivered":true}` {
+		t.Errorf("delivering got %d %s", status, got)
+	}
+}
+
+func (s *testServer) expectNotShown(t *testing.T, session, window string) {
+	t.Helper()
+	want := `{"error":"window ` + window + ` isn't showing session ` + session + `: it was closed, shows another session, or is reconnecting; try again in a few seconds"}`
+	if status, got := s.deliver(t, session, window); status != http.StatusConflict || got != want {
+		t.Errorf("got %d %s, want 409 %s", status, got, want)
+	}
+}
+
+// awaitGone waits until the server has noticed that the window's connection ended.
+func (s *testServer) awaitGone(t *testing.T, session, window string) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, got := s.deliver(t, session, window); strings.Contains(got, "isn't showing session") {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the window still counts as connected after 30s")
+		}
+	}
+}
+
+func expectNote(t *testing.T, frames <-chan string) {
+	t.Helper()
+	select {
+	case got := <-frames:
+		if !strings.HasPrefix(got, `{"type":"client:note","tags":["session:`+sessionA+`"],"data":{"sessionId":"`+sessionA+`","payload":{}},`) {
+			t.Errorf("got %s", got)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("no event after 30s")
+	}
+}
+
+func expectNothing(t *testing.T, frames <-chan string) {
+	t.Helper()
+	select {
+	case got := <-frames:
+		t.Errorf("got %s, want nothing", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestAnEventForAWindowReachesOnlyThatWindowAndIsNotStored(t *testing.T) {
+	srv := startServer(t)
+	srv.createSession(t)
+	inV, _ := srv.showing(t, sessionA, windowV)
+	inW, _ := srv.showing(t, sessionA, windowW)
+
+	srv.expectDelivery(t, sessionA, windowV)
+
+	expectNote(t, inV)
+	expectNothing(t, inV)
+	expectNothing(t, inW)
+	later, _ := srv.showing(t, sessionA, windowV)
+	expectNothing(t, later)
+	if _, body := srv.request(t, "GET", "/events", ""); strings.Contains(body, "client:note") {
+		t.Errorf("the event is stored:\n%s", body)
+	}
+}
+
+func TestAnEventForAWindowThatIsNotShowingTheSessionIsRefused(t *testing.T) {
+	srv := startServer(t)
+	srv.createSession(t)
+	srv.createSession(t)
+	const sessionB = "00000000-0000-7000-8000-000000000002"
+	srv.expectNotShown(t, sessionA, windowV)
+	other, _ := srv.showing(t, sessionB, windowV)
+	srv.follow(t, "/events?follow=1", http.Header{"Hark-Window": {windowV}})
+	srv.expectNotShown(t, sessionA, windowV)
+	expectNothing(t, other)
+
+	if status, got := srv.deliver(t, "00000000-0000-7000-8000-000000000099", windowV); status != http.StatusNotFound || got != `{"error":"session 00000000-0000-7000-8000-000000000099 not found"}` {
+		t.Errorf("a missing session: got %d %s", status, got)
+	}
+	for _, bad := range []string{"", "nope"} {
+		if status, got := srv.deliver(t, sessionA, bad); status != http.StatusBadRequest {
+			t.Errorf("window %q: got %d %s", bad, status, got)
+		}
+	}
+}
+
+func TestAWindowThatReconnectsIsReachedAgainByTheSameID(t *testing.T) {
+	srv := startServer(t)
+	srv.createSession(t)
+	_, stop := srv.showing(t, sessionA, windowV)
+	srv.expectDelivery(t, sessionA, windowV)
+	stop()
+	srv.awaitGone(t, sessionA, windowV)
+	srv.expectNotShown(t, sessionA, windowV)
+
+	again, _ := srv.showing(t, sessionA, windowV)
+	expectNothing(t, again)
+	srv.expectDelivery(t, sessionA, windowV)
+	expectNote(t, again)
+}
+
+func TestOnlyTheSessionAWindowShowsMaySendToIt(t *testing.T) {
+	srv, dir := windowServer(t)
+	open(t, dir)
+	srv.newScripted(t, 1)
+	srv.say(t, sessionA)
+	srv.expectWindow(t, sessionA, 1, "unset")
+	token, err := os.ReadFile(filepath.Join(dir, sessionA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, created := srv.request(t, "POST", "/sessions", `{"cwd":"`+t.TempDir()+`"}`)
+	sessionB := strings.Split(created, `"`)[3]
+	inA, _ := srv.showing(t, sessionA, windowV)
+	inB, _ := srv.showing(t, sessionB, windowW)
+
+	if status, got := srv.deliver(t, sessionB, windowW, "Hark-Session-Token", string(token)); status != http.StatusForbidden || got != `{"error":"a session can send events only to windows that show it: --session must be the calling session"}` {
+		t.Errorf("another session: got %d %s", status, got)
+	}
+	expectNothing(t, inB)
+	srv.expectDelivery(t, sessionA, windowV, "Hark-Session-Token", string(token))
+	expectNote(t, inA)
+	srv.expectDelivery(t, sessionB, windowW)
 }

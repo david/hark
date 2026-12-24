@@ -19,6 +19,16 @@ import (
 
 func startWithFakeClaude(t *testing.T, fixtures ...string) *client.Client {
 	t.Helper()
+	c, err := client.New(serveFakeClaude(t, fixtures...), "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+// serveFakeClaude returns the server's socket.
+func serveFakeClaude(t *testing.T, fixtures ...string) string {
+	t.Helper()
 	dir, err := os.MkdirTemp("", "hark")
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +52,12 @@ func startWithFakeClaude(t *testing.T, fixtures ...string) *client.Client {
 	cfg := servertest.Config(dir, harktest.IDs(), time.Now)
 	cfg.Claude.Env = []string{"FAKE_CLAUDE_DIR=" + fake}
 	cfg.Claude.ConfigDir = filepath.Join(fake, "claude-config")
+	serve(t, cfg)
+	return cfg.Socket
+}
+
+func serve(t *testing.T, cfg server.Config) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
 	go func() {
@@ -54,11 +70,6 @@ func startWithFakeClaude(t *testing.T, fixtures ...string) *client.Client {
 	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
 		t.Fatal(err)
 	}
-	c, err := client.New(cfg.Socket, "", "", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return c
 }
 
 func TestAStreamedReplyArrivesAsFewTextEventsWhileClaudeIsWriting(t *testing.T) {

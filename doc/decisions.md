@@ -344,6 +344,14 @@ by accident.
   turn that a subagent's message or notice starts has none. The window sends
   it as a header, not in the message's body, because an older server refuses
   members it doesn't know.
+- An event for a window (`hark events append --window`) goes through
+  `core.Windows`, apart from the `Transients` that keep the rate limits:
+  those keep one latest event for later followers. An event for a window would
+  replace the limits there, and act again on a window opened later. It fails
+  at once when the window isn't connected, rather than waiting for a
+  reconnect, so an agent soon knows that its user closed the window. Only the
+  session a window shows may send to it: any other could take the window from
+  under a user who is talking to someone else.
 - The base prompt is embedded in the binary, so it matches its version.
   hark has no skill for agents outside it: only its own sessions are taught
   the CLI.
