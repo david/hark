@@ -598,3 +598,13 @@ func TestACopyIsTheTextAtAnyWidth(t *testing.T) {
 var spacesAtBreaks = regexp.MustCompile(`[ \t\r]*(\n|$)`)
 
 func tidy(text string) string { return spacesAtBreaks.ReplaceAllString(text, "$1") }
+
+func TestATabDoesntShiftTheHighlight(t *testing.T) {
+	m, copied := selecting(t, 60, nil)
+	m.events(appended(1, "aaa\tbbb ccc ddd"))
+	x, y := find(t, m, "bbb")
+	multiClick(t, m, x, y, 2)
+	if want := []string{"bbb"}; !slices.Equal(*copied, want) || !slices.Equal(highlighted(m), want) {
+		t.Errorf("copied %q and highlighted %q, want %q", *copied, highlighted(m), want)
+	}
+}

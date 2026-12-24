@@ -350,7 +350,7 @@ func (m *model) highlight(lines []string) []string {
 		if p.left >= p.right || p.line >= len(lines) {
 			continue
 		}
-		line := lines[p.line]
+		line := strings.ReplaceAll(lines[p.line], "\t", "    ")
 		lines[p.line] = ansi.Truncate(line, p.left, "") + "\x1b[m" + colored.selected(ansi.Strip(ansi.Cut(line, p.left, p.right))) + ansi.TruncateLeft(line, p.right, "")
 	}
 	return lines
