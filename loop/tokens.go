@@ -29,6 +29,11 @@ func (t *tokens) revoke(id events.SessionID) {
 	}
 }
 
+// drop revokes one token, and leaves the session's others.
+func (t *tokens) drop(token string) {
+	delete(t.bySum, sha256.Sum256([]byte(token)))
+}
+
 func (m *Manager) SessionFor(token string) (events.SessionID, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

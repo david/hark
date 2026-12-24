@@ -68,7 +68,7 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 	session, err := spec.runtime.Open(m.ctx, spec.SessionSpec, tools{m: m, session: id, cwd: spec.Cwd, token: token, spawner: spec.spawner})
 	if err != nil {
 		m.mu.Lock()
-		m.tokens.revoke(id)
+		m.tokens.drop(token)
 		m.mu.Unlock()
 		return nil, err
 	}
