@@ -14,6 +14,9 @@ import (
 
 var ErrMessageExists = errors.New("the message already exists")
 
+// ErrNotTheUser keeps a session from hiding behind a schedule: only what comes from outside every session may be one.
+var ErrNotTheUser = errors.New("a session can't send as a schedule")
+
 // ErrImageNumberUsed refuses an [image n] tag that already names an image in the session, so a tag names one picture
 // for the whole conversation.
 type ErrImageNumberUsed struct {
@@ -117,6 +120,12 @@ func Decide(actor core.Actor, command Command, facts facts) ([]core.Event, error
 	from, err := events.SenderOf(actor)
 	if err != nil {
 		return nil, err
+	}
+	if command.schedule.IsSchedule() {
+		if actor != core.UserActor() {
+			return nil, ErrNotTheUser
+		}
+		from = command.schedule
 	}
 	return []core.Event{events.MessageReceived{
 		SessionID: command.sessionID,

@@ -536,26 +536,22 @@ func cmdRun(name string) error {
 	if p.Check != "" {
 		return runCheckSchedule(name, p)
 	}
-	text := p.Text
-	if p.Session != "" {
-		text = "Message from hark schedule " + name + ", set for " + p.At + ":\n\n" + text
-	}
-	return deliver(name, p, text)
+	return deliver(name, p, "set-for:"+strings.Join(strings.Fields(p.At), " "), p.Text)
 }
 
-func deliver(name string, p payload, text string) error {
+func deliver(name string, p payload, why, text string) error {
 	if p.Session == "" {
-		return startSession(name, p, text)
+		return startSession(name, p, why, text)
 	}
 	if s, err := sessionStatus(p.Session); err == nil && gone(s) {
 		fmt.Fprintf(os.Stderr, "session %s is %s; nothing sent, removing the schedule\n", p.Session, s)
 		return nil
 	}
-	return send(p.Session, text)
+	return send(p.Session, name, why, text)
 }
 
-func send(session, text string) error {
-	c := exec.Command("hark", "message", "send", "--session", session, "--stdin")
+func send(session, name, why, text string) error {
+	c := exec.Command("hark", "message", "send", "--session", session, "--schedule", name+":"+why, "--stdin")
 	c.Stdin = strings.NewReader(text)
 	var eb bytes.Buffer
 	c.Stderr = &eb
@@ -565,7 +561,7 @@ func send(session, text string) error {
 	return nil
 }
 
-func startSession(name string, p payload, text string) error {
+func startSession(name string, p payload, why, text string) error {
 	args := []string{"session", "new"}
 	for _, f := range [][2]string{{"--cwd", p.Cwd}, {"--model", p.Model}, {"--effort", p.Effort}} {
 		if f[1] != "" {
@@ -583,7 +579,7 @@ func startSession(name string, p payload, text string) error {
 	if err := json.Unmarshal([]byte(out), &s); err != nil || s.SessionID == "" {
 		return fmt.Errorf("hark session new printed no session id: %q", out)
 	}
-	if err := send(s.SessionID, text); err != nil {
+	if err := send(s.SessionID, name, why, text); err != nil {
 		command("hark", "session", "kill", s.SessionID)
 		return err
 	}

@@ -429,6 +429,11 @@ func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, c caller) erro
 	if err != nil {
 		return badRequest(err)
 	}
+	if schedule := r.Header.Get("Hark-Schedule"); schedule != "" {
+		if command, err = command.FromSchedule(schedule); err != nil {
+			return badRequest(err)
+		}
+	}
 	if err := a.manager.SendFrom(c.window, id, messageID, func() error {
 		return send_message.Handle(r.Context(), a.store, c.actor, c.client, command)
 	}); err != nil {

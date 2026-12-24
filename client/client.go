@@ -23,6 +23,7 @@ type Client struct {
 	sessionToken string
 	serverToken  string
 	window       string
+	schedule     string
 	http         *http.Client
 	dial         Dial
 	idle         time.Duration
@@ -46,6 +47,12 @@ func WithIdleTimeout(d time.Duration) Option {
 // starts can then act on that window.
 func WithWindow(id string) Option {
 	return func(c *Client) { c.window = id }
+}
+
+// WithSchedule sends messages as from a schedule, given as NAME:WHY. An older server ignores it, and the message is then
+// from the user, rather than refused and lost.
+func WithSchedule(schedule string) Option {
+	return func(c *Client) { c.schedule = schedule }
 }
 
 func New(server, label, sessionToken, serverToken string, options ...Option) (*Client, error) {
@@ -141,6 +148,9 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	}
 	if c.window != "" {
 		req.Header.Set("Hark-Window", c.window)
+	}
+	if c.schedule != "" {
+		req.Header.Set("Hark-Schedule", c.schedule)
 	}
 	if c.tcp && c.serverToken != "" {
 		req.Header.Set("Authorization", "Bearer "+c.serverToken)

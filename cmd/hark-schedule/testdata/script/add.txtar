@@ -15,7 +15,7 @@ exec sh -c 'sed -n "s/^Environment=HARK_SCHEDULE=//p" config/systemd/user/hark-s
 exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run weekly-cost'
 cmp sent.txt text.txt
 grep 'hark session new --cwd .* --model sonnet --effort low' calls.log
-grep 'hark message send --session S1 --stdin' calls.log
+grep 'hark message send --session S1 --schedule .* --stdin' calls.log
 
 # the text as an argument
 exec hark-schedule add arg --at '2099-01-01 09:00' -- '-starts with a dash'

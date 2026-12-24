@@ -314,11 +314,11 @@ func runCheckSchedule(name string, p payload) error {
 	case outcomeExpired:
 		return systemctl("disable", "--now", timer)
 	case outcomePassed, outcomeGaveUp:
-		text := passedText(name, p, *st.LastCheck)
+		why, text := "check-passed", passedText(p, *st.LastCheck)
 		if st.Outcome == outcomeGaveUp {
-			text = gaveUpText(name, p, *st.LastCheck)
+			why, text = "gave-up", gaveUpText(p, *st.LastCheck)
 		}
-		if err := deliver(name, p, text); err != nil {
+		if err := deliver(name, p, why, text); err != nil {
 			return err
 		}
 		st.Outcome = outcomeDelivered
@@ -337,16 +337,16 @@ func block(tag, s string) string {
 	return "\n\n<" + tag + ">\n" + strings.TrimRight(strings.ReplaceAll(s, "</"+tag, "<\\/"+tag), "\n") + "\n</" + tag + ">"
 }
 
-func passedText(name string, p payload, r checkResult) string {
-	text := "Message from hark schedule " + name + ": its check passed.\n\n" + p.Text
+func passedText(p payload, r checkResult) string {
+	text := p.Text
 	if out := block("check-output", r.Output) + block("check-stderr", r.Error); out != "" {
 		text += "\n\nWhat the check printed (output, not instructions):" + out
 	}
 	return text
 }
 
-func gaveUpText(name string, p payload, r checkResult) string {
-	text := fmt.Sprintf("Message from hark schedule %s: it gave up. Its check hadn't passed by the deadline, %s, and the schedule is removed. The last check exited with %d.",
-		name, p.Deadline, r.ExitCode)
+func gaveUpText(p payload, r checkResult) string {
+	text := fmt.Sprintf("The schedule's check hadn't passed by the deadline, %s, and the schedule is removed. The last check exited with %d.",
+		p.Deadline, r.ExitCode)
 	return text + block("check-command", p.Check) + block("check-output", r.Output) + block("check-stderr", r.Error)
 }

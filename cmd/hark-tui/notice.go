@@ -94,7 +94,7 @@ func spent(duration, tokens json.RawMessage) (m conversation.Metrics) {
 	return m
 }
 
-// What another session's message says: the sender's name, which a copy leaves out and a notice doesn't have, the
+// What a message from another session or a schedule says: the sender's name, which a copy leaves out and a notice doesn't have, the
 // text, and why a subagent's turn failed.
 func senderWords(it *conversation.Item, title string) (sender, text, why string) {
 	if n, ok := notice(it, title); ok {
@@ -105,6 +105,9 @@ func senderWords(it *conversation.Item, title string) (sender, text, why string)
 
 // Unlike conversation.Sender, this starts a message, so it is capitalised and names a session by its title.
 func senderName(from, title string) string {
+	if name, why, ok := conversation.Schedule(from); ok {
+		return "Schedule " + name + ": " + why
+	}
 	id, ok := strings.CutPrefix(from, "session:")
 	switch {
 	case !ok:
@@ -115,7 +118,7 @@ func senderName(from, title string) string {
 	return "Session " + id
 }
 
-// senderText is another session's message in one piece, as the plain style shows it.
+// senderText is a message from another session or a schedule in one piece, as the plain style shows it.
 func senderText(it *conversation.Item, title string) string {
 	sender, text, why := senderWords(it, title)
 	if sender != "" {

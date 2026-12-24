@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"hark/client"
 )
 
 var sessionNewCommand = command{
@@ -359,8 +361,8 @@ func sessionInterrupt(fs *flag.FlagSet, args []string, out io.Writer) error {
 	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(positional[0])+"/interrupt", nil)
 }
 
-func call(out io.Writer, method, path string, body any) error {
-	c, err := connect()
+func call(out io.Writer, method, path string, body any, options ...client.Option) error {
+	c, err := connect(options...)
 	if err != nil {
 		return err
 	}

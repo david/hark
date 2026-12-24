@@ -155,12 +155,12 @@ func parse(fs *flag.FlagSet, args []string, positionals int) ([]string, error) {
 	return positional, nil
 }
 
-func connect() (*client.Client, error) {
+func connect(options ...client.Option) (*client.Client, error) {
 	server, err := client.ServerAddress(os.Getenv)
 	if err != nil {
 		return nil, err
 	}
-	return client.New(server, os.Getenv("HARK_CLIENT"), os.Getenv("HARK_SESSION_TOKEN"), os.Getenv("HARK_SERVER_TOKEN"))
+	return client.New(server, os.Getenv("HARK_CLIENT"), os.Getenv("HARK_SESSION_TOKEN"), os.Getenv("HARK_SERVER_TOKEN"), options...)
 }
 
 func printCommandUsage(w io.Writer, cmd command, fs *flag.FlagSet) {

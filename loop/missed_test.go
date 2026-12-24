@@ -111,6 +111,14 @@ func TestLostImagesComeNewestFirstWhileThereIsRoomAndTheOthersAreNamed(t *testin
 	}
 }
 
+func TestASchedulesMessageIsARequestAndNotNews(t *testing.T) {
+	for from, want := range map[string]bool{"user": false, "schedule:job:check-passed": false, "system": true, "session:" + sessionID: true} {
+		if got := tellsNews(storetest.Must(events.ParseSender(from))); got != want {
+			t.Errorf("tellsNews(%q) = %v", from, got)
+		}
+	}
+}
+
 func TestAShortenedHistoryKeepsTheNoteOfALostTurn(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))

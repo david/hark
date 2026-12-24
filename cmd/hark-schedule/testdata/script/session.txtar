@@ -14,6 +14,7 @@ stdout '"name":"job","state":"pending","at":"2099-01-01 09:00","cwd":"","model":
 exec fire job
 exec sh -c 'echo >> sent.txt'
 cmp sent.txt at.txt
+grep '^hark message send --session S1 --schedule job:set-for:2099-01-01 09:00 --stdin$' calls.log
 ! grep 'session new' calls.log
 
 # a killed session: nothing sent, and the run succeeds, so the service cancels the schedule
@@ -87,8 +88,6 @@ killed
 -- archived --
 archived
 -- at.txt --
-Message from hark schedule job, set for 2099-01-01 09:00:
-
 hi
 -- bin/systemctl --
 #!/bin/sh

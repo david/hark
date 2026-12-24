@@ -137,7 +137,7 @@ func (i *checkpointItem) set(text, short string) {
 }
 
 // checkpointTurn's first item is its note, blank unless the runtime may never have received the turn's messages. others
-// says that some of them weren't from the user.
+// says that some of them may tell news.
 type checkpointTurn struct {
 	items  []*checkpointItem
 	others bool
@@ -203,7 +203,7 @@ func renderTurns(history []core.StoredEvent, current events.TurnID, after int64)
 				line := func(text string) string {
 					return fmt.Sprintf("[message from %s] %s%s", m.From, text, imagesNote(m.Images))
 				}
-				t.others = t.others || m.From.String() != "user"
+				t.others = t.others || tellsNews(m.From)
 				add(e.TurnID, messageItem).set(line(m.Text.String()), line(clip(m.Text.String(), message.Position)))
 			}
 		case events.AssistantTextAppended{}.Type():

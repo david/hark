@@ -171,7 +171,7 @@ func (s styles) marked(p paint, glyph, plainMark, text string, width int) []row 
 
 func yours(it *conversation.Item) bool { return conversation.Sender(it.From) == "you" }
 
-// Another session's message is a band like yours, told apart by its colours and its icon. It shows in full, apart from
+// A message from another session or a schedule is a band like yours, told apart by its colours and its icon. It shows in full, apart from
 // its sender's name, and yours three rows at most: they matter less than the replies they'd push off the screen. Both
 // show their Markdown rendered. A notice is a plain sentence that has no name.
 func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache, title string) []row {
@@ -421,7 +421,7 @@ func cleanError(why string) string {
 
 // bandText is what a band says above its footer, but for why something failed.
 type bandText struct {
-	// sender is the name of the session that sent it, or "" for your message and a notice.
+	// sender is the name of the session or schedule that sent it, or "" for your message and a notice.
 	sender string
 	rows   []row
 	// tall keeps the rows from sharing one with the details, however short they are, as a code block does.

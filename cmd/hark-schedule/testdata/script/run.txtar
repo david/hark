@@ -16,6 +16,7 @@ exec sh -c 'sed -n "s/^Environment=HARK_SCHEDULE=//p" config/systemd/user/hark-s
 exec sh -c 'HARK_SCHEDULE=$(cat payload) hark-schedule run job'
 grep '^hi$' sent.txt
 grep '^hark session new --cwd .* --title job$' calls.log
+grep '^hark message send --session S1 --schedule job:set-for:2099-01-01 09:00 --stdin$' calls.log
 ! grep '^Wants=' config/systemd/user/hark-schedule-job.service
 exec hark-schedule cancel job
 grep '^systemctl --user stop hark-schedule-job.service$' calls.log

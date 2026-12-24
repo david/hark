@@ -9,7 +9,8 @@ env U=config/systemd/user/hark-schedule-
 exec hark-schedule add job --every 5min --for 2s --check 'echo half; echo still building >&2; exit 1' --session S1 'carry on'
 exec sleep 2
 exec fire job
-grep '^Message from hark schedule job: it gave up\. .* The last check exited with 1\.$' sent.txt
+grep '^hark message send --session S1 --schedule job:gave-up --stdin$' calls.log
+grep '^The schedule.s check hadn.t passed by the deadline, 20.*, and the schedule is removed\. The last check exited with 1\.$' sent.txt
 grep '^still building$' sent.txt
 ! grep 'carry on' sent.txt
 exec cat sends

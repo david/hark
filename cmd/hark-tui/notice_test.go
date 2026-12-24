@@ -86,6 +86,7 @@ func TestAMessageFromASessionIsHeadedByItsTitleOrItsID(t *testing.T) {
 		{"session:abc", "Move to new repo", `Session "Move to new repo": hi`},
 		{"session:abc", "", "Session abc: hi"},
 		{"system", "", "system: hi"},
+		{"schedule:job:check-passed", "", "Schedule job: check passed: hi"},
 	} {
 		it := &conversation.Item{Kind: conversation.UserMessage, From: c.from, Text: "hi"}
 		if got := senderText(it, c.title); got != c.want {

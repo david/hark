@@ -104,9 +104,9 @@ told that the schedule gave up, with the last exit code and output, and the
 schedule is removed. Without --session no session starts: checking stops, and
 list shows "expired" until you cancel it.
 
-A message to an existing session, and any after a check, starts by naming
-hark schedule NAME, since hark records it as from the user. A fresh session at
-TIME is sent TEXT alone.
+hark records the message as from schedule:NAME:WHY, not from the user, and the
+session is told so before the text. WHY is check-passed, gave-up or
+set-for:TIME.
 
 Refused, with nothing written: an invalid name, time, interval or cwd, a time
 not in the future, empty text, a NAME that already exists, a broken check, and a

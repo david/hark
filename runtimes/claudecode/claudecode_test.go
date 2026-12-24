@@ -147,8 +147,9 @@ func TestMessagesFromOtherSessionsSayWhoSentThem(t *testing.T) {
 	got := newUserLine(runtimes.TurnInput{TurnID: "t-1", Messages: []runtimes.InputMessage{
 		{From: "user", Text: "hi"},
 		{From: "session:00000000-0000-7000-8000-000000000009", Text: "done"},
+		{From: "schedule:job:check-passed", Text: "go on"},
 	}}, nil)
-	want := []contentBlock{{Type: "text", Text: "hi"}, {Type: "text", Text: "Message from session:00000000-0000-7000-8000-000000000009:\n\ndone"}}
+	want := []contentBlock{{Type: "text", Text: "hi"}, {Type: "text", Text: "Message from session:00000000-0000-7000-8000-000000000009:\n\ndone"}, {Type: "text", Text: "Message from schedule:job:check-passed:\n\ngo on"}}
 	if got.UUID != "t-1" || !got.ClientComposed || !reflect.DeepEqual(got.Message.Content, want) {
 		t.Errorf("got %+v", got)
 	}

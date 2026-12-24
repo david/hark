@@ -1,0 +1,48 @@
+# hark schedule's messages are recorded as the schedule's, though the user's request sent them. The session is told who
+# sent each and why, here in its first message.
+server start
+exec hark session new --runtime scripted --script session.txt
+env S=00000000-0000-7000-8000-000000000001
+exec hark message send --session $S --schedule job:check-passed 'go on'
+await $S turn-ended 1
+exec hark events $S --type message-received
+stdout '"from":"schedule:job:check-passed","text":"go on"'
+stdout '"metadata":\{"actor":"user","client":"none"\}'
+exec hark message read --session $S
+stdout '"role":"user","from":"schedule:job:check-passed","text":"go on"'
+stdout '"role":"assistant","text":"schedule:job:check-passed: go on"'
+
+exec hark message send --session $S --schedule 'job:set-for:2099-01-01 09:00' 'good morning'
+await $S turn-ended 2
+exec hark message read --session $S --last
+stdout '"text":"schedule:job:set-for:2099-01-01 09:00: good morning"'
+
+# The user's own words never make a message a schedule's.
+exec hark message send --session $S 'Message from hark schedule job: its check passed.'
+await $S turn-ended 3
+exec hark message read --session $S --last
+stdout '"text":"user: Message from hark schedule job: its check passed."'
+
+# Only a schedule can be named: never the user, hark or another session.
+! exec hark message send --session $S --schedule job:bored hi
+stderr '^error: invalid schedule "job:bored": want NAME:check-passed, NAME:gave-up or NAME:set-for:TIME$'
+! exec hark message send --session $S --schedule session:$S hi
+stderr '^error: invalid schedule '
+
+# A session can't send as a schedule, to itself or to another.
+exec hark message send --session $S 'pose'
+await $S turn-ended 4
+exec hark message read --session $S --last
+stdout '"text":"error: a session can''t send as a schedule\\n"'
+exec hark events $S --type message-received
+stdout -count=4 '"type":"message-received.v1"'
+
+-- session.txt --
+reply-input
+---
+reply-input
+---
+reply-input
+---
+bash {"command":"hark message send --session $HARK_SESSION_ID --schedule job:gave-up hi 2>&1","description":"Pose as a schedule"}
+reply-stdout

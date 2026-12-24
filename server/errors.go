@@ -82,7 +82,7 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		status = http.StatusConflict
 	case errors.As(err, &loop), errors.Is(err, subscribe_session.ErrSelf), errors.As(err, &imageUsed), errors.As(err, &notShown), errors.As(err, &notTaking):
 		status = http.StatusConflict
-	case errors.Is(err, append_client_event.ErrOtherSession):
+	case errors.Is(err, append_client_event.ErrOtherSession), errors.Is(err, send_message.ErrNotTheUser):
 		status = http.StatusForbidden
 	default:
 		log.Error("request failed", "err", err)

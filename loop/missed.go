@@ -12,7 +12,8 @@ import (
 )
 
 // lostNote tells the model whether to act on the messages of a turn it may never have received. One that was stopped is
-// off; one that a fault ended was cancelled by nobody. others says that some of its messages weren't from the user.
+// off; one that a fault ended was cancelled by nobody. others says that some of its messages tell news
+// rather than ask for something.
 func lostNote(reason events.TurnEndReason, others bool) string {
 	note := "This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise."
 	if reason == events.TurnInterrupted {
@@ -22,6 +23,11 @@ func lostNote(reason events.TurnEndReason, others bool) string {
 		note += " Notices about changed files, skills or other sessions still hold."
 	}
 	return note
+}
+
+// tellsNews is whether a sender's messages may be notices. A schedule's are requests, like the user's.
+func tellsNews(from events.Sender) bool {
+	return from.String() != "user" && !from.IsSchedule()
 }
 
 // toldAgainNote is for a lost turn in a history that goes on: what became of its messages is told by the later turns.
@@ -45,7 +51,7 @@ func (m *Manager) missedTurns(w *worker, lost []start_turn.Turn, added []runtime
 	missed := make([]runtimes.MissedTurn, len(lost))
 	texts := make([]*checkpointTurn, len(lost))
 	for i, turn := range slices.Backward(lost) {
-		others := slices.ContainsFunc(turn.Messages, func(m events.MessageReceived) bool { return m.From.String() != "user" })
+		others := slices.ContainsFunc(turn.Messages, func(m events.MessageReceived) bool { return tellsNews(m.From) })
 		missed[i] = runtimes.MissedTurn{Number: turn.Number, Note: lostNote(turn.Reason, others), Messages: make([]runtimes.InputMessage, len(turn.Messages))}
 		texts[i] = &checkpointTurn{items: make([]*checkpointItem, len(turn.Messages))}
 		for j, message := range slices.Backward(turn.Messages) {

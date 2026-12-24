@@ -681,7 +681,23 @@ func actor(metadata jsontext.Value) string {
 	return m.Actor
 }
 
+// Schedule is the name of the hark schedule that sent a message and why it fired, in words.
+func Schedule(from string) (name, why string, ok bool) {
+	raw, ok := strings.CutPrefix(from, "schedule:")
+	if !ok {
+		return "", "", false
+	}
+	name, why, _ = strings.Cut(raw, ":")
+	if at, timed := strings.CutPrefix(why, "set-for:"); timed {
+		return name, "set for " + at, true
+	}
+	return name, strings.ReplaceAll(why, "-", " "), true
+}
+
 func Sender(from string) string {
+	if name, why, ok := Schedule(from); ok {
+		return "schedule " + name + ": " + why
+	}
 	if id, ok := strings.CutPrefix(from, "session:"); ok {
 		return "session " + id
 	}

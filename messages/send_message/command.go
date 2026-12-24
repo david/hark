@@ -29,6 +29,7 @@ type Command struct {
 	messageID events.MessageID
 	text      events.MessageText
 	images    events.ImageList
+	schedule  events.Sender
 	stored    []core.Image
 }
 
@@ -59,6 +60,13 @@ func Parse(sessionID events.SessionID, messageID, text string, uploads []Upload)
 		return Command{}, err
 	}
 	return command, nil
+}
+
+// FromSchedule makes the message a schedule's, NAME:WHY, rather than its actor's.
+func (c Command) FromSchedule(raw string) (Command, error) {
+	var err error
+	c.schedule, err = events.ParseSchedule(raw)
+	return c, err
 }
 
 func parseUpload(upload Upload) (events.Image, error) {

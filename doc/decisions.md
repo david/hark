@@ -422,6 +422,15 @@ by accident.
   holding the whole brief, so removing them removes it. The brief travels
   base64-encoded in one `Environment=` line, because systemd treats `$`, `%`,
   quotes and backslashes specially and escaping arbitrary text is error-prone.
+- A schedule's message has the schedule as its sender, `schedule:NAME:WHY`, so a
+  client knows it from data, never by its text, which a user could type too. The
+  event's actor stays the user, on whose authority it is sent. Anything outside
+  a session may claim to be a schedule, as it already acts as the user; a
+  request with a session's token is refused, so that a session can't hide who
+  it is. The claim is a header, not a member of the message's body, because an
+  older server refuses members it doesn't know, and the message would be lost.
+  Schedule messages from before are recorded as from the user: only their text
+  tells them apart, and rewriting them from it would be a guess.
 - Whether a schedule starts a fresh session or wakes an existing one
   (`--session`) is an explicit choice, with no default from
   `HARK_SESSION_ID`. It once always started a fresh one: after a long wait an
