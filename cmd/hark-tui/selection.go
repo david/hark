@@ -157,20 +157,23 @@ func (m *model) copyFrom(line int) int {
 	if i == 0 {
 		return gutter
 	}
-	if isBand(m.parts[i-1]) {
-		if row, col := m.senderEnd(i - 1); line-m.starts[i-1] == row {
-			return col
-		}
-		return m.textCol(i - 1)
-	}
 	it, ok := m.parts[i-1].(*conversation.Item)
-	if !ok || it.Kind != conversation.AssistantText {
+	if isBand(m.parts[i-1]) {
+		if m.oneRow(i - 1) {
+			if sender := m.sender(i - 1); sender != "" {
+				return gutter + ansi.StringWidth(sender) + labelGap
+			}
+			return gutter
+		}
+	} else if !ok || it.Kind != conversation.AssistantText {
 		return gutter
 	}
 	from := bandEdge
-	if r := m.renders[it]; r != nil {
-		if _, code := slices.BinarySearch(r.blocks.code, line-m.starts[i-1]); code {
-			from += codeShift
+	if ok {
+		if r := m.renders[it]; r != nil {
+			if _, code := slices.BinarySearch(r.blocks.code, line-m.starts[i-1]); code {
+				from += codeShift
+			}
 		}
 	}
 	return from
@@ -186,9 +189,8 @@ func isBand(part any) bool {
 	return false
 }
 
-// A copy leaves out a band's edge rows, empty row and footer, why your message wasn't sent, the rows of another
-// session's message that hold only its sender's name, and the rows its thumbnails cover, with the empty ones
-// between them.
+// A copy leaves out a band's edge rows, empty row and footer, why your message wasn't sent, the title bar of another
+// session's message and the row below it, and the rows its thumbnails cover, with the empty ones between them.
 func (m *model) skipRow(line int) bool {
 	if slices.ContainsFunc(m.placed, func(p placement) bool { return line >= p.line-p.above && line < p.line+p.rows }) {
 		return true
@@ -208,8 +210,17 @@ func (m *model) skipRow(line int) bool {
 	if _, sending := m.parts[i-1].(*pendingSend); sending {
 		return line >= empty
 	}
-	row, _ := m.senderEnd(i - 1)
-	return line-m.starts[i-1] < row || line == empty
+	return line == empty || line <= m.starts[i-1]+titleRows && m.sender(i-1) != ""
+}
+
+// sender is the name a band shows apart from its message: "" for yours and a notice.
+func (m *model) sender(part int) string {
+	it, ok := m.parts[part].(*conversation.Item)
+	if !ok || it.Kind != conversation.UserMessage || yours(it) {
+		return ""
+	}
+	sender, _, _ := senderWords(it, m.titleOf(it))
+	return sender
 }
 
 // why is what a band says above its footer went wrong: why your message wasn't sent, or a subagent's turn failed.
@@ -345,58 +356,6 @@ func (m *model) copyTo(line, width int) int {
 func (m *model) oneRow(part int) bool {
 	return isBand(m.parts[part]) && m.ends[part]-m.starts[part] == oneRowBand
 }
-
-// The column a band's text starts in.
-func (m *model) textCol(part int) int {
-	if m.oneRow(part) {
-		return gutter
-	}
-	return bandEdge
-}
-
-// The sender's name starts another session's message and wraps with it, over as many rows as the window needs. This
-// finds where it ends: the row, counted from the message's first, its top edge, and the column. The wrap swallows the
-// spaces it breaks at.
-func (m *model) senderEnd(part int) (row, col int) {
-	start := m.textCol(part)
-	it, ok := m.parts[part].(*conversation.Item)
-	if !ok || it.Kind != conversation.UserMessage || yours(it) {
-		return 0, start
-	}
-	prefix, _, _ := senderWords(it, m.titleOf(it))
-	if prefix == "" {
-		return 0, start
-	}
-	pos := 0
-	for r := 1; m.starts[part]+r < m.ends[part]; r++ {
-		t := ansi.TruncateLeft(ansi.Strip(m.lines[m.starts[part]+r]), start, "")
-		t = strings.TrimRight(strings.TrimSuffix(t, "█"), " ")
-		j := 0
-		for pos < len(prefix) && j < len(t) {
-			want, n := utf8.DecodeRuneInString(prefix[pos:])
-			if got, size := utf8.DecodeRuneInString(t[j:]); got == want {
-				j += size
-			} else if !wrapDrops(want) {
-				return 0, start
-			}
-			pos += n
-		}
-		pos = len(prefix) - len(strings.TrimLeftFunc(prefix[pos:], wrapDrops))
-		if pos == len(prefix) {
-			for j < len(t) && t[j] == ' ' {
-				j++
-			}
-			if j >= len(t) {
-				return r + 1, start
-			}
-			return r, start + ansi.StringWidth(t[:j])
-		}
-	}
-	return 0, start
-}
-
-// The spaces ansi.Wrap may break a line at, and then leaves out: all but the no-break space.
-func wrapDrops(r rune) bool { return unicode.IsSpace(r) && r != '\u00a0' }
 
 func (m *model) highlight(lines []string) []string {
 	if !m.sel.shown {

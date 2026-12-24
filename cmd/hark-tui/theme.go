@@ -16,8 +16,8 @@ type look struct {
 }
 
 // Every colour and attribute hark tui draws comes from a role here. The default maps each to the terminal's own 16
-// colours, so a light or a dark theme maps them. The bands, the input's box and the status bar are the exception: their
-// roles hold fixed colours chosen for a dark terminal, until light and dark themes land.
+// colours, so a light or a dark theme maps them. The bands, with the Markdown in them, the input's box and the status
+// bar are the exception: their roles hold fixed colours chosen for a dark terminal, until light and dark themes land.
 type theme struct {
 	bash, dim, failure, warning, success, selected  look
 	cursor                                          look
@@ -26,13 +26,15 @@ type theme struct {
 
 	you, youQueued, unsent bandLook
 	other, otherQueued     bandLook
+	otherMarks             marks
+	otherQueuedMarks       marks
 	box                    boxLook
 	status                 fixedLook
 }
 
 // The fixed colours are mostly Gruvbox dark. The input's box: its fill, its text, the dimmed placeholder and the selected text's background.
 // Your own messages and the input box are the same dark grey and text colour; the bands' icons are dimmer. Other
-// sessions' messages are a dark purple with light text, so they aren't taken for yours.
+// sessions' messages are a dark purple with light text, so they aren't taken for yours, their sender on a darker one.
 const (
 	greyFill = "#3c3836"
 	greyText = "#bdae93"
@@ -73,12 +75,14 @@ var defaultTheme = theme{
 	you:       bandLook{fill: hex(greyFill), text: hex(greyText), icon: hex(greyIcon)},
 	youQueued: bandLook{fill: hex(dimGreyFill), text: hex(dimGreyText), icon: hex(dimGreyIcon)},
 	// errorRed is under 4.5:1 on the purple, so it is a little lighter there.
-	other:       bandLook{hex("#43303f"), hex("#d5c4a1"), hex("#b08a9b"), hex("#fc7565")},
-	otherQueued: bandLook{hex("#342a32"), hex("#a89984"), hex("#7d6170"), hex(errorRed)},
+	other:            bandLook{fill: hex("#43303f"), title: hex("#372733"), text: hex("#d5c4a1"), icon: hex("#b08a9b"), problem: hex("#fc7565")},
+	otherQueued:      bandLook{fill: hex("#342a32"), title: hex("#2c232a"), text: hex("#a89984"), icon: hex("#7d6170"), problem: hex(errorRed)},
+	otherMarks:       marks{yellow: hex("#fabd2f"), cyan: hex("#8ec07c"), blue: hex("#93bccc"), green: hex("#b8bb26"), dim: hex("#b08a9b")},
+	otherQueuedMarks: marks{yellow: hex("#d79921"), cyan: hex("#689d6a"), blue: hex("#6f99a6"), green: hex("#98971a"), dim: hex("#7d6170")},
 	// Gruvbox's fg4, between the text and faint, which some terminals draw too dark for text read at a glance.
 	status: fixedLook{fg: hex("#a89984")},
 	box:    boxLook{hex(greyFill), hex(greyText), hex("#928374"), hex("#504945")},
-	unsent: bandLook{hex("#5d2725"), hex("#ebdbb2"), hex(errorRed), hex(errorRed)},
+	unsent: bandLook{fill: hex("#5d2725"), text: hex("#ebdbb2"), icon: hex(errorRed), problem: hex(errorRed)},
 }
 
 // with draws o over l: o's attributes are added, and its colours replace l's.
@@ -166,7 +170,21 @@ func (t *theme) input(s textarea.Styles) textarea.Styles {
 	return s
 }
 
-// A band's fill is drawn as a foreground by the █, ▅ and ▀ cells and as the background of its text and icon.
-type bandLook struct{ fill, text, icon, problem color.Color }
+// A band's fill is drawn as a foreground by the █, ▅, ▄ and ▀ cells and as the background of its text and icon. title
+// is the darker fill of the sender's name, which only another session's band has.
+type bandLook struct{ fill, title, text, icon, problem color.Color }
+
+// marks are the colours of the Markdown in another session's message, as the terminal's 16 may not be readable on its
+// fill.
+type marks struct{ yellow, cyan, blue, green, dim color.Color }
+
+func (t theme) marked(k marks) *theme {
+	t.dim = look{fg: k.dim}
+	t.emphasis.fg, t.quote.fg = k.yellow, k.yellow
+	t.linkText.fg, t.number.fg = k.cyan, k.cyan
+	t.linkURL.fg, t.bullet.fg = k.blue, k.blue
+	t.code.fg = k.green
+	return &t
+}
 
 func hex(c string) color.Color { return lipgloss.Color(c) }

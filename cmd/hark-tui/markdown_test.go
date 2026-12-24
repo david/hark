@@ -104,7 +104,7 @@ func TestAColoredReplyIsThePlainOneStyledAndFitsTheWidth(t *testing.T) {
 	}
 }
 
-func TestOnlyRepliesRenderAsMarkdown(t *testing.T) {
+func TestThePlainViewRendersOnlyRepliesAsMarkdown(t *testing.T) {
 	c := project((&events{}).
 		add("message-received.v1", `{"messageId":"m1","from":"user","text":"**mine**"}`).
 		add("message-received.v1", `{"messageId":"m2","from":"session:abc","text":"# theirs"}`).

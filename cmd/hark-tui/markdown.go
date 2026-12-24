@@ -32,6 +32,8 @@ type markdown struct {
 	src   []byte
 	theme *theme
 	base  look
+	// message is set for a message's Markdown.
+	message bool
 }
 
 // A streaming reply only grows, so each delta re-parses it but draws again only the top-level blocks whose source
@@ -41,6 +43,7 @@ type blockCache struct {
 	refs    string
 	blocks  []cachedBlock
 	code    []int
+	marks   marks
 	renders int
 }
 
@@ -50,7 +53,7 @@ type cachedBlock struct {
 }
 
 func (s styles) markdown(text string, width int, cache *blockCache) []string {
-	r := markdown{ansi: s.ansi, src: []byte(text), theme: s.theme}
+	r := markdown{ansi: s.ansi, src: []byte(text), theme: s.theme, message: s.message}
 	pc := parser.NewContext()
 	doc := markdownParser.Parse(gtext.NewReader(r.src), parser.WithContext(pc))
 	if cache == nil {
@@ -336,6 +339,10 @@ func (r markdown) inline(b *strings.Builder, n ast.Node, p look) {
 			value := c.Segment.Value(r.src)
 			if !c.IsRaw() {
 				value = util.UnescapePunctuations(util.ResolveNumericReferences(util.ResolveEntityNames(value)))
+				// An entity such as &#27; is a control character only once resolved, and would break a message's band.
+				if r.message {
+					value = bytes.Map(blankControl, value)
+				}
 			}
 			r.write(b, p, string(value))
 			if c.SoftLineBreak() || c.HardLineBreak() {

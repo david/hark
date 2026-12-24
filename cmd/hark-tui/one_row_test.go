@@ -88,11 +88,15 @@ func TestAMessageThatDoesntFitOneRowKeepsItsFooter(t *testing.T) {
 		"too long":              {atTwoOhFive(mine("this text is too long for its time")), 5, "this text is too long for its time", bandIcon, ""},
 		"several lines":         {atTwoOhFive(mine("a\nb")), 6, "a", bandIcon, ""},
 		"an image":              {image, 5 + thumbGap + thumbRows, "see [image 1]", bandIcon, ""},
-		"another session's":     {other, 5, "Session abc: long enough to need two", noticeIcon, ""},
+		"another session's":     {other, 5 + titleRows, "long enough to need two", noticeIcon, ""},
 		"a subagent's turn end": {atTwoOhFive(notified(finished("completed"))), 5, `Subagent "helper two" turn finished`, noticeIcon, "helper two"},
 	} {
 		rows := strippedRows(shortClock().draw(c.it, 40, nil, c.title))
-		if len(rows) != c.rows || inside(rows[1]) != c.text || inside(rows[len(rows)-3]) != "" || inside(rows[len(rows)-2]) != c.icon+"  14:05" {
+		first := 1
+		if c.it == other {
+			first += titleRows
+		}
+		if len(rows) != c.rows || inside(rows[first]) != c.text || inside(rows[len(rows)-3]) != "" || inside(rows[len(rows)-2]) != c.icon+"  14:05" {
 			t.Errorf("%s: got %q", name, rows)
 		}
 	}
@@ -265,7 +269,7 @@ func TestAShortMessageFromAnotherSessionIsOneRowInItsColours(t *testing.T) {
 	it := atTwoOhFive(notified("hi there\n"))
 	raw := shortClock().draw(it, 50, nil, "planner")
 	rows := strippedRows(raw)
-	if want := oneRow(noticeIcon, `Session "planner": hi there`, "14:05", 50); len(rows) != 3 || rows[1] != want {
+	if want := oneRow(noticeIcon, `Session "planner"  hi there`, "14:05", 50); len(rows) != 3 || rows[1] != want {
 		t.Fatalf("got %q, want the row %q", rows, want)
 	}
 	row := strings.Split(raw, "\n")[1]
@@ -299,7 +303,7 @@ func TestANoticeOfAFailedTurnWithAnErrorKeepsItsFooter(t *testing.T) {
 }
 
 func TestACopyOfAnotherSessionsOneRowMessageHoldsOnlyWhatItSays(t *testing.T) {
-	// █i  Session "移動 plan": hi there … 14:05█: the text starts in column 25.
+	// █i  Session "移動 plan"  hi there … 14:05█: the text starts in column 25.
 	const sentence = "Subagent \"移動 plan\" turn finished"
 	notice := costing(finished("completed"), `79279`, `{"in":7797,"out":1633}`)
 	for name, c := range map[string]struct {
