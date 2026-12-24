@@ -69,7 +69,7 @@ func TestATurnsEndLineStartsWithWhenItEndedThenItsDurationAndRate(t *testing.T) 
 	}
 }
 
-func TestTuiTomlsFormatAppliesToTheFooterAndTheTurnsEndLine(t *testing.T) {
+func TestTuiTomlsFormatAppliesToAMessagesTimeAndTheTurnsEndLine(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.styles.clock.format = "%Y-%m-%d %H:%M:%S"
 	at := func(e client.Event, recorded string) client.Event {
@@ -82,7 +82,7 @@ func TestTuiTomlsFormatAppliesToTheFooterAndTheTurnsEndLine(t *testing.T) {
 	started.Position, ended.Position = 2, 3
 	m.events(at(received(1, "m1", "hi"), "2026-12-22T14:05:00Z"), at(started, "2026-12-22T14:05:01Z"), at(ended, "2026-12-22T14:05:09Z"))
 	got := ansi.Strip(strings.Join(m.lines, "\n"))
-	for _, want := range []string{"█" + bandIcon + "  2026-12-22 14:05:00 ", " " + doneGlyph + "  2026-12-22 14:05:09 · 9s"} {
+	for _, want := range []string{" 2026-12-22 14:05:00█", " " + doneGlyph + "  2026-12-22 14:05:09 · 9s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}

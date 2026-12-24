@@ -62,7 +62,7 @@ func TestABlankLineFollowsTheLastItemWhateverItIs(t *testing.T) {
 			c.setup(m, &feeder{m: m})
 			band := map[string]string{"queued": "more ", "sending": "more ", "not sent": "more "}[c.last]
 			if band != "" {
-				if got := m.lastLines(6); !strings.Contains(got, "█"+band) || !strings.Contains(got, "█"+bandIcon) && !strings.Contains(got, "█"+workingFrames[0]) || !strings.HasSuffix(got, "\n"+strings.Repeat("▀", m.width)+"\n") {
+				if got := m.lastLines(6); !strings.Contains(got, band) || !strings.Contains(got, "█"+bandIcon) && !strings.Contains(got, "█"+workingFrames[0]) || !strings.HasSuffix(got, "\n"+strings.Repeat("▀", m.width)+"\n") {
 					t.Errorf("the end is %q, want a band with %q and one blank line", got, band)
 				}
 				return

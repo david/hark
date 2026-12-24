@@ -19,7 +19,7 @@ import (
 
 // flat turns the stripped view back into the layout older tests spell: the band blocks become lines such as "you:
 // text", the edge rows, the empty row, the footer and the columns around the text go, and an icon with its two spaces becomes the old one-cell
-// mark and one space. Tests of the icons and the columns themselves look at the real rows.
+// mark and one space. A one-row band loses its icon and stamp. Tests of the icons and the columns themselves look at the real rows.
 func flat(view string) string {
 	marks := strings.NewReplacer(okGlyph, "✓", failGlyph, "✗", runningGlyph, "⠋", workingFrames[0], "⠋", foldedGlyph, "≡", contextGlyph, "↻", doneGlyph, "·", stoppedGlyph, "·", failedGlyph, "✗")
 	var out, band []string
@@ -29,6 +29,9 @@ func flat(view string) string {
 		case strings.HasPrefix(row, "▅"):
 			inBand, band = true, nil
 		case strings.HasPrefix(row, "▀"):
+			if inBand && len(band) == 1 {
+				out = append(out, "you: "+rowText(band[0]))
+			}
 			if inBand && len(band) > bandFoot {
 				band[0] = "you: " + band[0]
 				out = append(out, band[:len(band)-bandFoot]...)
@@ -52,6 +55,18 @@ func inside(row string) string {
 	return strings.TrimRight(strings.TrimSuffix(strings.TrimPrefix(row, "█"), "█"), " ")
 }
 
+var rowStamp = regexp.MustCompile(` {2,}(queued( · .*)?|\d\d/\d\d/\d{4} · .*)$`)
+
+// rowText is the text of a one-row band's row, given without its fill.
+func rowText(row string) string {
+	return rowStamp.ReplaceAllString(ansi.TruncateLeft(row, gutter-bandEdge, ""), "")
+}
+
+// oneRow is a one-row band's row.
+func oneRow(icon, text, details string, width int) string {
+	return "█" + icon + "  " + text + strings.Repeat(" ", width-5-ansi.StringWidth(text+details)) + details + "█"
+}
+
 // inUTC draws times in UTC, so a test doesn't depend on the machine's time zone.
 func inUTC() styles {
 	s := colored
@@ -70,8 +85,8 @@ func TestTheIconIsOneColumnWide(t *testing.T) {
 }
 
 func TestAUserMessageIsAFullWidthBand(t *testing.T) {
-	rows := bandRows(&conversation.Item{Kind: conversation.UserMessage, From: "user", Text: "hello"}, 20)
-	want := []string{strings.Repeat("▅", 20), "█hello" + strings.Repeat(" ", 13) + "█", "█" + strings.Repeat(" ", 18) + "█", "█" + bandIcon + strings.Repeat(" ", 17) + "█", strings.Repeat("▀", 20)}
+	rows := bandRows(mine("hello\nyou"), 20)
+	want := []string{strings.Repeat("▅", 20), "█hello" + strings.Repeat(" ", 13) + "█", "█you" + strings.Repeat(" ", 15) + "█", "█" + strings.Repeat(" ", 18) + "█", "█" + bandIcon + strings.Repeat(" ", 17) + "█", strings.Repeat("▀", 20)}
 	if !slices.Equal(rows, want) {
 		t.Errorf("got %q, want %q", rows, want)
 	}
@@ -106,39 +121,39 @@ const (
 func TestAMessageFromAnotherSessionIsAPurpleBandWithLightText(t *testing.T) {
 	other := &conversation.Item{Kind: conversation.UserMessage, From: "session:abc", Text: "hi"}
 	raw := colored.render(other, 30)
-	want := []string{strings.Repeat("▅", 30), "█Session abc: hi" + strings.Repeat(" ", 13) + "█", "█" + strings.Repeat(" ", 28) + "█", "█" + noticeIcon + strings.Repeat(" ", 27) + "█", strings.Repeat("▀", 30)}
+	want := []string{strings.Repeat("▅", 30), oneRow(noticeIcon, "Session abc: hi", "", 30), strings.Repeat("▀", 30)}
 	if rows := strings.Split(ansi.Strip(raw), "\n"); !slices.Equal(rows, want) {
 		t.Errorf("got %q, want %q", rows, want)
 	}
 	rows := strings.Split(raw, "\n")
-	if fgBefore(t, rows[0], "▅") != purpleEdge || fgBefore(t, rows[4], "▀") != purpleEdge || !strings.Contains(rows[1], purpleFill) {
+	if fgBefore(t, rows[0], "▅") != purpleEdge || fgBefore(t, rows[2], "▀") != purpleEdge || !strings.Contains(rows[1], purpleFill) {
 		t.Errorf("the block isn't purple: %q", raw)
 	}
-	if fgBefore(t, rows[1], "Session") != purpleText || fgBefore(t, rows[3], noticeIcon) != purpleFoot {
-		t.Errorf("the text or the footer has another colour: %q", raw)
+	if fgBefore(t, rows[1], "Session") != purpleText || fgBefore(t, rows[1], noticeIcon) != purpleFoot {
+		t.Errorf("the text or the icon has another colour: %q", raw)
 	}
 	other.Queued = true
 	queued := colored.render(other, 30)
 	stripped, drawn := strings.Split(ansi.Strip(queued), "\n"), strings.Split(queued, "\n")
-	if inside(stripped[3]) != noticeIcon+"  queued" || inside(stripped[1]) != "Session abc: hi" {
-		t.Errorf("a queued one doesn't say so in its footer: %q", stripped)
+	if stripped[1] != oneRow(noticeIcon, "Session abc: hi", "queued", 30) {
+		t.Errorf("a queued one doesn't say so: %q", stripped)
 	}
-	if !strings.Contains(queued, "48;2;52;42;50") || fgBefore(t, drawn[1], "Session") != "38;2;168;153;132" || fgBefore(t, drawn[3], noticeIcon) != "38;2;125;97;112" {
+	if !strings.Contains(queued, "48;2;52;42;50") || fgBefore(t, drawn[1], "Session") != "38;2;168;153;132" || fgBefore(t, drawn[1], noticeIcon) != "38;2;125;97;112" {
 		t.Errorf("a queued one isn't dimmer: %q", queued)
 	}
 }
 
-func TestAQueuedBandIsDimmerAndSaysSoInItsFooter(t *testing.T) {
+func TestAQueuedBandIsDimmerAndSaysSo(t *testing.T) {
 	sent := &conversation.Item{Kind: conversation.UserMessage, From: "user", Text: "hi"}
 	queued := &conversation.Item{Kind: conversation.UserMessage, From: "user", Text: "hi", Queued: true}
 	queued.At = time.Date(2026, 12, 22, 14, 5, 0, 0, time.UTC)
 	rows := strings.Split(ansi.Strip(inUTC().render(queued, 40)), "\n")
-	if inside(rows[1]) != "hi" || inside(rows[3]) != bandIcon+"  queued · 12/22/2026 · 2:05 PM" {
+	if rows[1] != "█"+bandIcon+"  hi    queued · 12/22/2026 · 2:05 PM█" {
 		t.Errorf("got %q", rows)
 	}
 	queued.At = time.Time{}
-	if got := inside(strings.Split(ansi.Strip(inUTC().render(queued, 40)), "\n")[3]); got != bandIcon+"  queued" {
-		t.Errorf("without a time, the footer is %q", got)
+	if got, want := strings.Split(ansi.Strip(inUTC().render(queued, 40)), "\n")[1], "█"+bandIcon+"  hi"+strings.Repeat(" ", 27)+"queued█"; got != want {
+		t.Errorf("without a time: got %q, want %q", got, want)
 	}
 	if a, b := colored.render(sent, 30), colored.render(queued, 30); strings.SplitN(a, "\n", 2)[0] == strings.SplitN(b, "\n", 2)[0] {
 		t.Error("a queued band's colour is the same as a sent one's")
@@ -198,7 +213,7 @@ func TestACopyOfAnotherSessionsMessageLeavesOutTheSenderName(t *testing.T) {
 			m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + id + `","text":"hello"}`)})
 			m.Update(m.lookUp(id)())
 			var shown []string
-			for _, row := range m.lines[1 : m.ends[0]-3] {
+			for _, row := range m.lines[1:max(2, m.ends[0]-3)] {
 				shown = append(shown, inside(ansi.Strip(row)))
 			}
 			if !strings.Contains(unspaced(strings.Join(shown, "")), unspaced(sender+":hello")) {
@@ -242,11 +257,10 @@ func TestANoticeFromAChildShowsAsAnEnglishSentenceWithoutTheSender(t *testing.T)
 	} {
 		sentence, why, failed := strings.Cut(want, ": ")
 		rows := bandRows(notified(text), 70)
-		expect := []string{sentence, ""}
+		expect := []string{noticeIcon + "  " + sentence}
 		if failed {
-			expect = append(expect, why)
+			expect = []string{sentence, "", why, noticeIcon}
 		}
-		expect = append(expect, noticeIcon)
 		var got []string
 		for _, row := range rows[1 : len(rows)-1] {
 			got = append(got, inside(row))
@@ -266,14 +280,14 @@ func TestOtherTextFromAChildIsNotANotice(t *testing.T) {
 		`{"type":"turn-ended.v1","reason":5,"errors":[]}`, `{"type":"session-killed.v1"}`, `[1]`, ``, `{"type":"turn-ended.v1","reason":"completed","errors":[]} and more`,
 	} {
 		rows := bandRows(notified(text), 120)
-		if !strings.HasPrefix(rows[1], "█Session abc: ") {
+		if !strings.Contains(rows[1], "Session abc: ") {
 			t.Errorf("%q: got %q, want an ordinary message from the session", text, rows[1])
 		}
 	}
 	for _, label := range []string{"", "none", "hark-tui"} {
 		written := notified(`{"type":"turn-ended.v1","reason":"completed","errors":[]}`)
 		written.Client = label
-		if rows := bandRows(written, 120); !strings.HasPrefix(rows[1], `█Session abc: {"type"`) {
+		if rows := bandRows(written, 120); !strings.Contains(rows[1], `Session abc: {"type"`) {
 			t.Errorf("labelled %q: got %q, want it as written", label, rows[1])
 		}
 	}
@@ -303,7 +317,7 @@ func mine(text string) *conversation.Item {
 }
 
 func TestTheIconIsFollowedByASpaceNotABlock(t *testing.T) {
-	it := mine("hello")
+	it := mine("hello\nyou")
 	it.At = time.Date(2026, 12, 22, 14, 5, 0, 0, time.UTC)
 	rows := strings.Split(inUTC().render(it, 30), "\n")
 	footer := rows[len(rows)-2]
@@ -318,7 +332,7 @@ func TestTheIconIsFollowedByASpaceNotABlock(t *testing.T) {
 			t.Errorf("the icon is outside the footer: %q", ansi.Strip(row))
 		}
 	}
-	notice := bandRows(notified(`{"type":"turn-ended.v1","reason":"completed","errors":[]}`), 40)
+	notice := bandRows(notified(`{"type":"turn-ended.v1","reason":"completed","errors":[]}`), 30)
 	if !strings.HasPrefix(notice[1], "█Subagent") || !strings.HasPrefix(notice[3], "█"+noticeIcon+"  ") {
 		t.Errorf("the notice icon isn't in the footer, two spaces after it: %q", notice)
 	}
@@ -389,12 +403,12 @@ func TestOnlyAMessageTheServerHasShowsItsTime(t *testing.T) {
 		rows := strings.Split(ansi.Strip(drawn), "\n")
 		return inside(rows[len(rows)-2])
 	}
-	queued := at(mine("hi"))
+	queued := at(mine("hi\nyou"))
 	queued.Queued = true
 	for name, c := range map[string]struct{ got, want string }{
 		"queued":   {footer(inUTC().render(queued, 40)), bandIcon + "  queued · 12/22/2026 · 2:05 PM"},
-		"sending":  {footer(pendingLine(inUTC(), &pendingSend{text: "hi"}, 40)), workingFrames[0]},
-		"not sent": {footer(pendingLine(inUTC(), &pendingSend{text: "hi", err: errors.New("boom")}, 40)), bandIcon + "  not sent"},
+		"sending":  {footer(pendingLine(inUTC(), &pendingSend{text: "hi\nyou"}, false, 40)), workingFrames[0]},
+		"not sent": {footer(pendingLine(inUTC(), &pendingSend{text: "hi", err: errors.New("boom")}, false, 40)), bandIcon + "  not sent"},
 	} {
 		if c.got != c.want {
 			t.Errorf("%s: the footer is %q, want %q", name, c.got, c.want)
@@ -454,7 +468,7 @@ func TestACopyOfAQueuedMessageHoldsOnlyItsText(t *testing.T) {
 	e.add("turn-started.v1", `{"messageIds":[]}`).add("message-received.v1", `{"messageId":"m1","from":"user","text":"short one"}`)
 	m.events(e.list...)
 	top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
-	drag(t, m, 0, top, 79, top+4)
+	drag(t, m, 0, top, 79, top+2)
 	if want := []string{"short one"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -592,7 +606,7 @@ func TestYourBandsDrawTheirTextAndIconInTheColourTheInputTextIsTypedIn(t *testin
 	if got := fgBefore(t, band, "hello"); got != typed {
 		t.Errorf("the band's text is %q, the input's %q", got, typed)
 	}
-	footer := strings.Split(colored.render(mine("hello"), 30), "\n")[3]
+	footer := strings.Split(colored.render(mine("hello"), 30), "\n")[1]
 	sentIcon := fgBefore(t, footer, bandIcon)
 	if sentIcon != "38;2;124;111;100" {
 		t.Errorf("the band's icon is %q, want the dimmer %q", sentIcon, "38;2;124;111;100")
@@ -600,7 +614,7 @@ func TestYourBandsDrawTheirTextAndIconInTheColourTheInputTextIsTypedIn(t *testin
 	q := mine("hello")
 	q.Queued = true
 	queued := strings.Split(colored.render(q, 30), "\n")
-	text, icon := fgBefore(t, queued[1], "hello"), fgBefore(t, queued[3], bandIcon)
+	text, icon := fgBefore(t, queued[1], "hello"), fgBefore(t, queued[1], bandIcon)
 	if text == typed || text != "38;2;146;131;116" || icon != "38;2;102;92;84" || icon == sentIcon {
 		t.Errorf("a queued band's text is %q and icon %q, want %q and an icon dimmer than the sent one", text, icon, "38;2;146;131;116")
 	}

@@ -86,8 +86,8 @@ func TestTheSpinnerTurnsWhileAMessageIsBeingSentAndThenStops(t *testing.T) {
 	}
 	_, next := m.Update(m.spin.Tick())
 	band := m.newest(t)
-	if got := inside(band[len(band)-2]); got != workingFrames[1] || inside(band[1]) != workingFrames[0] || next == nil {
-		t.Errorf("after a tick, the footer is %q and the text %q", got, inside(band[1]))
+	if got := inside(band[1]); got != workingFrames[1]+"  "+workingFrames[0] || next == nil {
+		t.Errorf("after a tick, the icon and the text are %q", got)
 	}
 	m.Update(sentMsg{send: m.pending[0], err: errors.New("boom")})
 	if _, next := m.Update(m.spin.Tick()); next != nil {
@@ -102,7 +102,9 @@ func TestTheSpinnerTurnsWhileAMessageIsBeingSentAndThenStops(t *testing.T) {
 func TestAFailedMessageShowsWhyBetweenTheEmptyRowAndTheFooter(t *testing.T) {
 	row := func(text string) string { return "█" + text + strings.Repeat(" ", 28-ansi.StringWidth(text)) + "█" }
 	edge := func(r string) string { return strings.Repeat(r, 30) }
-	drawn := func(p *pendingSend) []string { return strings.Split(ansi.Strip(pendingLine(colored, p, 30)), "\n") }
+	drawn := func(p *pendingSend) []string {
+		return strings.Split(ansi.Strip(pendingLine(colored, p, false, 30)), "\n")
+	}
 	got := drawn(&pendingSend{text: "your message", err: errors.New("session s1 is killed")})
 	want := []string{edge("▅"), row("your message"), row(""), row("session s1 is killed"), row(bandIcon + "  not sent"), edge("▀")}
 	if !slices.Equal(got, want) {
@@ -119,7 +121,7 @@ func TestAFailedMessageShowsWhyBetweenTheEmptyRowAndTheFooter(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("control characters: got %q, want %q", got, want)
 	}
-	raw := strings.Split(pendingLine(colored, &pendingSend{text: "hi", err: errors.New("boom")}, 30), "\n")
+	raw := strings.Split(pendingLine(colored, &pendingSend{text: "hi", err: errors.New("boom")}, false, 30), "\n")
 	red := "38;2;251;73;52"
 	if fgBefore(t, raw[3], "boom") != red || fgBefore(t, raw[1], "hi") == red || fgBefore(t, raw[4], "not sent") != red {
 		t.Errorf("the error doesn't stand out from the text: %q", raw)
@@ -160,7 +162,7 @@ func TestANarrowWindowDrawsMessagesBeingSentAndNotSentWithoutOverflowing(t *test
 		m.Update(m.spin.Tick())
 		m.View()
 		for _, p := range []*pendingSend{failed, sending} {
-			for _, row := range strings.Split(ansi.Strip(pendingLine(colored, p, width)), "\n") {
+			for _, row := range strings.Split(ansi.Strip(pendingLine(colored, p, false, width)), "\n") {
 				if ansi.StringWidth(row) != max(width, 3) {
 					t.Errorf("at %d, a row is %d wide: %q", width, ansi.StringWidth(row), row)
 				}

@@ -132,10 +132,7 @@ func (m *model) selectedText() string {
 			continue
 		}
 		line := ansi.Strip(m.lines[i])
-		left, right := 0, ansi.StringWidth(line)
-		if m.bandText(i) {
-			right--
-		}
+		left, right := 0, m.copyTo(i, ansi.StringWidth(line))
 		if i == from.line {
 			left = from.col
 		}
@@ -152,8 +149,9 @@ func (m *model) selectedText() string {
 	return strings.Join(lines, "\n")
 }
 
-// Messages and the agent's replies have a cell before their text, every other entry the columns for its icon, so its
-// text starts in column 5. Those, a sender's name and a code block's own indent are layout, so a copy leaves them out.
+// Messages and the agent's replies have a cell before their text, every other entry and a one-row message the columns
+// for its icon, so its text starts in column 5. Those, a sender's name and a code block's own indent are layout, so a
+// copy leaves them out.
 func (m *model) copyFrom(line int) int {
 	i, _ := slices.BinarySearch(m.starts, line+1)
 	if i == 0 {
@@ -163,7 +161,7 @@ func (m *model) copyFrom(line int) int {
 		if row, col := m.senderEnd(i - 1); line-m.starts[i-1] == row {
 			return col
 		}
-		return bandEdge
+		return m.textCol(i - 1)
 	}
 	it, ok := m.parts[i-1].(*conversation.Item)
 	if !ok || it.Kind != conversation.AssistantText {
@@ -198,6 +196,9 @@ func (m *model) skipRow(line int) bool {
 	i, _ := slices.BinarySearch(m.starts, line+1)
 	if i == 0 || line >= m.ends[i-1] || !isBand(m.parts[i-1]) {
 		return false
+	}
+	if m.oneRow(i - 1) {
+		return line != m.starts[i-1]+1
 	}
 	footer := m.ends[i-1] - 2
 	if line == m.starts[i-1] || line >= footer {
@@ -328,26 +329,47 @@ func (m *model) cutText(line int) (text string, first int, shown, full []string,
 	return text, first, shown, full, len(full) > userRows && line >= first && line < first+userRows
 }
 
-func (m *model) bandText(line int) bool {
+// A copy leaves out the cell after a band's text, and a one-row band's details.
+func (m *model) copyTo(line, width int) int {
 	i, _ := slices.BinarySearch(m.starts, line+1)
-	return i > 0 && line < m.ends[i-1] && isBand(m.parts[i-1]) && line != m.starts[i-1] && line != m.ends[i-1]-1
+	if i == 0 || line >= m.ends[i-1] || !isBand(m.parts[i-1]) {
+		return width
+	}
+	if it, ok := m.parts[i-1].(*conversation.Item); ok && m.oneRow(i-1) {
+		width -= ansi.StringWidth(m.styles.details(it))
+	}
+	return width - bandEdge
+}
+
+// Asking the drawn height, not whether the text fits, keeps a copy in step with what is on screen.
+func (m *model) oneRow(part int) bool {
+	return isBand(m.parts[part]) && m.ends[part]-m.starts[part] == oneRowBand
+}
+
+// The column a band's text starts in.
+func (m *model) textCol(part int) int {
+	if m.oneRow(part) {
+		return gutter
+	}
+	return bandEdge
 }
 
 // The sender's name starts another session's message and wraps with it, over as many rows as the window needs. This
 // finds where it ends: the row, counted from the message's first, its top edge, and the column. The wrap swallows the
 // spaces it breaks at.
 func (m *model) senderEnd(part int) (row, col int) {
+	start := m.textCol(part)
 	it, ok := m.parts[part].(*conversation.Item)
 	if !ok || it.Kind != conversation.UserMessage || yours(it) {
-		return 0, bandEdge
+		return 0, start
 	}
 	prefix, _, _ := senderWords(it, m.titleOf(it))
 	if prefix == "" {
-		return 0, bandEdge
+		return 0, start
 	}
 	pos := 0
 	for r := 1; m.starts[part]+r < m.ends[part]; r++ {
-		t := ansi.TruncateLeft(ansi.Strip(m.lines[m.starts[part]+r]), bandEdge, "")
+		t := ansi.TruncateLeft(ansi.Strip(m.lines[m.starts[part]+r]), start, "")
 		t = strings.TrimRight(strings.TrimSuffix(t, "█"), " ")
 		j := 0
 		for pos < len(prefix) && j < len(t) {
@@ -355,7 +377,7 @@ func (m *model) senderEnd(part int) (row, col int) {
 			if got, size := utf8.DecodeRuneInString(t[j:]); got == want {
 				j += size
 			} else if !wrapDrops(want) {
-				return 0, bandEdge
+				return 0, start
 			}
 			pos += n
 		}
@@ -365,12 +387,12 @@ func (m *model) senderEnd(part int) (row, col int) {
 				j++
 			}
 			if j >= len(t) {
-				return r + 1, bandEdge
+				return r + 1, start
 			}
-			return r, bandEdge + ansi.StringWidth(t[:j])
+			return r, start + ansi.StringWidth(t[:j])
 		}
 	}
-	return 0, bandEdge
+	return 0, start
 }
 
 // The spaces ansi.Wrap may break a line at, and then leaves out: all but the no-break space.

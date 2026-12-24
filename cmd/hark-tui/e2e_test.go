@@ -698,8 +698,8 @@ func TestAPastedImageReachesTheAgentAndShowsInTheHistoryAfterARestart(t *testing
 	again.waitFor(t, "you: what is [image 1]", "thumbnails: [image 1]")
 }
 
-// times are the footers of your messages and the turns' end lines as drawn, once hark tui has quit.
-func (a *attached) times() (footers, ends []string) {
+// times are the times of your one-row messages and the turns' end lines as drawn, once hark tui has quit.
+func (a *attached) times() (stamps, ends []string) {
 	a.t.Helper()
 	if code, stderr := a.quit("ctrl+d"); code != 0 {
 		a.t.Fatalf("exit %d, stderr %q", code, stderr)
@@ -707,13 +707,14 @@ func (a *attached) times() (footers, ends []string) {
 	for _, line := range a.model.lines {
 		row := ansi.Strip(line)
 		if strings.HasPrefix(row, "█"+bandIcon) {
-			footers = append(footers, inside(row))
+			fields := strings.Split(inside(row), "  ")
+			stamps = append(stamps, strings.TrimSpace(fields[len(fields)-1]))
 		}
 		if end, ok := strings.CutPrefix(row, " "+doneGlyph+"  "); ok {
 			ends = append(ends, end)
 		}
 	}
-	return footers, ends
+	return stamps, ends
 }
 
 func TestAReopenedSessionShowsItsOriginalTimesInTuiTomlsFormat(t *testing.T) {
@@ -754,9 +755,9 @@ func TestAReopenedSessionShowsItsOriginalTimesInTuiTomlsFormat(t *testing.T) {
 		}
 		a := attach(t, env, id)
 		a.waitFor(t, "you: one", "you: two", "● second\n· ")
-		footers, ends := a.times()
-		if want := []string{bandIcon + "  " + received[0].Format(test.layout), bandIcon + "  " + received[1].Format(test.layout)}; !slices.Equal(footers, want) {
-			t.Errorf("with %q, the footers are %q, want %q", test.file, footers, want)
+		stamps, ends := a.times()
+		if want := []string{received[0].Format(test.layout), received[1].Format(test.layout)}; !slices.Equal(stamps, want) {
+			t.Errorf("with %q, the messages' times are %q, want %q", test.file, stamps, want)
 		}
 		if want := []string{ended[0].Format(test.layout) + " · ", ended[1].Format(test.layout) + " · "}; !slices.EqualFunc(ends, want, strings.HasPrefix) {
 			t.Errorf("with %q, the turns' end lines start %q, want %q", test.file, ends, want)

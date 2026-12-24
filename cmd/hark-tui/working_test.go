@@ -37,7 +37,7 @@ func TestASentMessageShowsWorkingUntilTheReplyArrives(t *testing.T) {
 	}
 	f := &feeder{m: m}
 	f.add("message-received.v1", `{"messageId":"m1","from":"user","text":"hello"}`)
-	if got := m.lastLines(7); !strings.Contains(got, "█hello") || !strings.HasSuffix(got, "\n\n \uee06  Working…\n") {
+	if got := m.lastLines(5); !strings.Contains(got, "█"+bandIcon+"  hello") || !strings.HasSuffix(got, "\n\n \uee06  Working…\n") {
 		t.Fatalf("recorded: %q", got)
 	}
 	f.add("turn-started.v1", `{"messageIds":["m1"]}`)

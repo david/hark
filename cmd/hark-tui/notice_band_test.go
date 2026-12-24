@@ -55,6 +55,11 @@ func (m *model) block(t *testing.T) []string {
 	return nil
 }
 
+// noticeRow is a one-row band of another session's at 80 columns, as block gives it, with the date then more.
+func noticeRow(text, more string) string {
+	return inside(oneRow(noticeIcon, text, strings.TrimSpace(stamped)+more, 80))
+}
+
 func copying(t *testing.T, width int) (*model, *[]string) {
 	t.Helper()
 	m := testModel(t, &fakeAPI{})
@@ -72,11 +77,11 @@ func TestANoticeIsABlockWithItsSentenceAndTheDate(t *testing.T) {
 		text string
 		want []string
 	}{
-		"completed":   {finished("completed"), []string{"Subagent finished its turn", "", noticeIcon + stamped}},
-		"interrupted": {finished("interrupted"), []string{"Subagent's turn was interrupted", "", noticeIcon + stamped}},
+		"completed":   {finished("completed"), []string{noticeRow("Subagent finished its turn", "")}},
+		"interrupted": {finished("interrupted"), []string{noticeRow("Subagent's turn was interrupted", "")}},
 		"failed":      {finished("error", "boom", "bang"), []string{"Subagent's turn failed", "", "boom; bang", noticeIcon + stamped}},
-		"killed":      {`{"type":"session-killed.v1","by":"user"}`, []string{"Subagent was killed by you", "", noticeIcon + stamped}},
-		"archived":    {`{"type":"session-archived.v1","by":"user"}`, []string{"Subagent was archived by you", "", noticeIcon + stamped}},
+		"killed":      {`{"type":"session-killed.v1","by":"user"}`, []string{noticeRow("Subagent was killed by you", "")}},
+		"archived":    {`{"type":"session-archived.v1","by":"user"}`, []string{noticeRow("Subagent was archived by you", "")}},
 	} {
 		m := testModel(t, &fakeAPI{})
 		m.events(fromChild(1, "m1", c.text))
@@ -127,7 +132,7 @@ func TestAReopenedSessionShowsTheOriginalDates(t *testing.T) {
 	old := fromChild(1, "m1", finished("completed"))
 	old.RecordedAt = "2025-03-04T09:07:00Z"
 	m.events(old)
-	if got := m.block(t); got[len(got)-1] != noticeIcon+"  03/04/2025 · 9:07 AM" {
+	if got := m.block(t); !strings.HasSuffix(got[0], "  03/04/2025 · 9:07 AM") {
 		t.Errorf("got %q", got)
 	}
 }
@@ -145,7 +150,7 @@ func TestTrailingWhiteSpaceInAWrittenMessageAddsNoRow(t *testing.T) {
 	for _, end := range []string{"\n", "\r\n\r\n", "\n \n", "\n\t", strings.Repeat(" ", 100)} {
 		m := testModel(t, &fakeAPI{})
 		m.events(fromSession(1, "m1", "hi"+end))
-		if got, want := m.block(t), []string{"Session abc: hi", "", noticeIcon + stamped}; !slices.Equal(got, want) {
+		if got, want := m.block(t), []string{noticeRow("Session abc: hi", "")}; !slices.Equal(got, want) {
 			t.Errorf("%q: got %q, want %q", end, got, want)
 		}
 	}
@@ -292,7 +297,7 @@ func TestATurnEndNoticesFooterShowsWhatTheTurnTook(t *testing.T) {
 		m := testModel(t, &fakeAPI{})
 		m.events(fromChild(1, "m1", c.text))
 		got := m.block(t)
-		if footer := got[len(got)-1]; footer != noticeIcon+stamped+c.want {
+		if !strings.HasSuffix(got[len(got)-1], stamped+c.want) {
 			t.Errorf("%s: got %q, want the date then %q", name, got, c.want)
 		}
 	}
@@ -304,7 +309,7 @@ func TestAQueuedNoticesFooterSaysQueuedFirst(t *testing.T) {
 	m.events(e.add("turn-started.v1", `{"messageIds":[]}`).list...)
 	m.events(fromChild(2, "m1", costing(finished("completed"), `79279`, `{"in":7797,"out":1633}`)))
 	got := m.block(t)
-	if want := noticeIcon + "  queued · 12/22/2026 · 2:05 PM · 1m19s · ↑ 7.8k ↓ 1.6k"; got[len(got)-1] != want {
+	if want := "  queued · 12/22/2026 · 2:05 PM · 1m19s · ↑ 7.8k ↓ 1.6k"; !strings.HasSuffix(got[len(got)-1], want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -316,7 +321,7 @@ func TestANoticeWithAFieldThisDoesntKnowIsStillANotice(t *testing.T) {
 	} {
 		m := testModel(t, &fakeAPI{})
 		m.events(fromChild(1, "m1", text))
-		if got := m.block(t); got[0] != want {
+		if got := m.block(t); got[0] != noticeRow(want, "") {
 			t.Errorf("%s: got %q, want %q", text, got, want)
 		}
 	}

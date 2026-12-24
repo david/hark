@@ -45,7 +45,7 @@ func TestDraggingSelectsTextHighlightsItAndCopiesIt(t *testing.T) {
 		return nil
 	}
 	m.events(received(1, "m1", "alpha beta"), received(2, "m2", "gamma delta"))
-	drag(t, m, 1, 1, 5, 7)
+	drag(t, m, 1, 1, 8, 5)
 	if want := []string{"alpha beta\n\ngamma"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -138,8 +138,8 @@ func TestACopyDropsARepliesMarginAndACodeBlocksIndent(t *testing.T) {
 		return nil
 	}
 	m.events(received(1, "m1", "hello"), appended(2, "Run **this**, then that:\n\n```\necho hi\n  indented\n```\n\n    four spaces\n\n- item"))
-	drag(t, m, 0, 0, 30, 13)
-	drag(t, m, 5, 6, 30, 9)
+	drag(t, m, 0, 0, 30, 11)
+	drag(t, m, 5, 4, 30, 7)
 	want := []string{
 		"hello\n\nRun this, then that:\n\necho hi\n  indented\n\nfour spaces\n\n· item",
 		"this, then that:\n\necho hi\n  indented",

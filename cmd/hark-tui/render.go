@@ -26,6 +26,9 @@ const (
 	bandEdge = 1
 	// The empty row, then the footer.
 	bandFoot = 2
+	// A short message is one row between the edges, its details at least footGap after its text.
+	oneRowBand = 3
+	footGap    = 2
 
 	okGlyph      = "\uf00c"
 	failGlyph    = "\uf00d"
@@ -159,31 +162,33 @@ func (s styles) messageBand(it *conversation.Item, width int, title string) stri
 	}
 	rows, _ := bandLines(it.Text, width)
 	var problem []string
-	var spent conversation.Metrics
 	if !yours(it) {
 		look, icon = s.theme.other, noticeIcon
 		if it.Queued {
 			look = s.theme.otherQueued
 		}
-		n, _ := notice(it, title)
-		spent = n.spent
 		prefix, text, why := senderWords(it, title)
 		// A message sent from standard input ends in a newline, which would be a second empty row.
 		_, rows = bandLines(prefix+strings.TrimRightFunc(text, unicode.IsSpace), width)
 		problem = errorRows(why, width)
 	}
 	_, thumbs := s.cell.boxes(shapes(it.Images), width)
-	return band(rows, s.footer(icon, it, spent), problem, width, look, thumbs)
+	return band(rows, icon, s.details(it), problem, width, look, thumbs)
 }
 
-// The footer says when the message was received, and what the turn a notice tells of took, as a turn's end line does.
-func (s styles) footer(icon string, it *conversation.Item, spent conversation.Metrics) string {
-	var queued string
-	if it.Queued {
-		queued = "queued"
+// The details say when the message was received, and what the turn a notice tells of took, as a turn's end line does.
+func (s styles) details(it *conversation.Item) string {
+	n, _ := notice(it, "")
+	elapsed, _, in, out := metrics(n.spent)
+	return dotted(s.stamp(it.Queued, it.At), elapsed, strings.TrimSpace(in+" "+out))
+}
+
+func (s styles) stamp(queued bool, at time.Time) string {
+	var state string
+	if queued {
+		state = "queued"
 	}
-	elapsed, _, in, out := metrics(spent)
-	return icon + "  " + dotted(queued, s.clock.stamp(it.At), elapsed, strings.TrimSpace(in+" "+out))
+	return dotted(state, s.clock.stamp(at))
 }
 
 func (s styles) bashCall(it *conversation.Item, width int) string {
@@ -274,17 +279,18 @@ func pendingText(p *pendingSend) string {
 	return p.text + " (sending…)"
 }
 
-func pendingLine(s styles, p *pendingSend, width int) string {
+// queued is whether the message will be queued when it arrives.
+func pendingLine(s styles, p *pendingSend, queued bool, width int) string {
 	if !s.ansi {
 		return wrap("you: "+pendingText(p), width)
 	}
-	if p.err != nil {
-		rows, _ := bandLines(p.text, width)
-		return band(rows, bandIcon+"  not sent", errorRows(p.err.Error(), width), width, s.theme.unsent, 0)
-	}
-	// The spaces are the icon's, so that it spreads over them like the user's.
 	rows, _ := bandLines(p.text, width)
-	return band(rows, workingFrames[0]+"  ", nil, width, s.theme.youQueued, 0)
+	if p.err != nil {
+		return band(rows, bandIcon, "not sent", errorRows(p.err.Error(), width), width, s.theme.unsent, 0)
+	}
+	// Blanks as wide as the details it will show once it arrives keep its height from changing then, but for pictures.
+	blank := strings.Repeat(" ", ansi.StringWidth(s.stamp(queued, p.sentAt)))
+	return band(rows, workingFrames[0], blank, nil, width, s.theme.youQueued, 0)
 }
 
 const userRows = 3
@@ -325,15 +331,16 @@ func cleanError(why string) string {
 }
 
 // A band is a full-width block: a row of ▅, the text between two columns of █, thumbs rows for its pictures, an empty
-// row, the rows of problem, a footer, then a row of ▀. The text sits on the band's own colour, so the block reads as
-// one piece. selection.go skips the edge rows, the empty row, the footer and the columns of █ when it copies, and the
-// rows of problem when they say why your message wasn't sent.
+// row, the rows of problem, a footer of the icon and the details, then a row of ▀. When it all fits, and it has no
+// pictures or problem, one row holds the icon, the text and, at the right, the details. The text sits on the band's own
+// colour, so the block reads as one piece. selection.go skips the edge rows, the empty row, the footer and the columns
+// of █ when it copies, and the rows of problem when they say why your message wasn't sent.
 // The icon is followed by spaces in its own colours: kitty draws a Private Use Area glyph two cells wide when a plain
 // space follows it, so the icon spreads over the cell, which looks the same elsewhere.
-func band(text []string, foot string, problem []string, width int, c bandLook, thumbs int) string {
+func band(text []string, icon, details string, problem []string, width int, c bandLook, thumbs int) string {
 	width = max(width, 2*bandEdge+1)
 	edge := lipgloss.NewStyle().Foreground(c.fill).Render
-	icon := lipgloss.NewStyle().Foreground(c.icon).Background(c.fill).Render
+	dim := lipgloss.NewStyle().Foreground(c.icon).Background(c.fill).Render
 	body := lipgloss.NewStyle().Foreground(c.text).Background(c.fill).Render
 	wrong := lipgloss.NewStyle().Foreground(c.problem).Background(c.fill).Render
 	solid := edge("█")
@@ -341,7 +348,13 @@ func band(text []string, foot string, problem []string, width int, c bandLook, t
 	row := func(paint func(...string) string, text string) string {
 		return solid + paint(text) + body(strings.Repeat(" ", max(0, inner-ansi.StringWidth(text)))) + solid
 	}
-	lines := []string{edge(strings.Repeat("▅", width))}
+	top, bottom := edge(strings.Repeat("▅", width)), edge(strings.Repeat("▀", width))
+	icon += "  "
+	space := inner - ansi.StringWidth(icon+text[0]+details)
+	if len(text) == 1 && len(problem) == 0 && thumbs == 0 && space >= footGap {
+		return strings.Join([]string{top, solid + dim(icon) + body(text[0]+strings.Repeat(" ", space)) + dim(details) + solid, bottom}, "\n")
+	}
+	lines := []string{top}
 	for _, line := range text {
 		lines = append(lines, row(body, line))
 	}
@@ -352,8 +365,8 @@ func band(text []string, foot string, problem []string, width int, c bandLook, t
 	for _, line := range problem {
 		lines = append(lines, row(wrong, line))
 	}
-	footer := ansi.Truncate(foot, inner, "…")
-	return strings.Join(append(lines, row(icon, footer), edge(strings.Repeat("▀", width))), "\n")
+	footer := ansi.Truncate(icon+strings.TrimRight(details, " "), inner, "…")
+	return strings.Join(append(lines, row(dim, footer), bottom), "\n")
 }
 
 // thumbsAt is where a message's thumbnails are in its text drawn at width: the first one's row, below the empty

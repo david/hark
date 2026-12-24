@@ -51,6 +51,7 @@ type headMsg struct {
 type pendingSend struct {
 	at        int
 	text      string
+	sentAt    time.Time
 	images    []client.Image
 	messageID string
 	err       error
@@ -393,7 +394,7 @@ func (m *model) retry(msg headMsg) tea.Cmd {
 
 func (m *model) send(text string, images []client.Image) tea.Cmd {
 	m.holdNotice("")
-	p := &pendingSend{at: len(m.conv.Items()), text: text, images: images}
+	p := &pendingSend{at: len(m.conv.Items()), text: text, sentAt: m.now(), images: images}
 	m.pending = append(m.pending, p)
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(m.ctx, m.timeout)
@@ -595,7 +596,7 @@ func (m *model) rebuild() {
 			text = colored.dim(colored.marker(workingFrames[0], "⠋") + workingText)
 			m.parts = append(m.parts, it)
 		case *pendingSend:
-			text = pendingLine(m.styles, it, m.width)
+			text = pendingLine(m.styles, it, m.conv.Status() == conversation.Running, m.width)
 			m.parts = append(m.parts, it)
 		case *conversation.Item:
 			title := m.titleOf(it)
@@ -737,7 +738,7 @@ func (m *model) spinRows(view string) string {
 				spinners = append(spinners, m.starts[i])
 			}
 		case *pendingSend:
-			// In its footer, above the bottom edge.
+			// In the row above the bottom edge: its footer, or its only row.
 			if isSending(it) {
 				spinners = append(spinners, m.ends[i]-2)
 			}
@@ -762,7 +763,7 @@ func (m *model) plain() string {
 		case working:
 			parts = append(parts, workingText)
 		case *pendingSend:
-			parts = append(parts, pendingLine(plain, it, 0))
+			parts = append(parts, pendingLine(plain, it, false, 0))
 		case *conversation.Item:
 			parts = append(parts, plain.draw(it, 0, nil, m.titleOf(it)))
 		}
