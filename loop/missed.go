@@ -56,7 +56,7 @@ func (m *Manager) missedTurns(w *worker, lost []start_turn.Turn, added []runtime
 			texts[i].items[j] = &checkpointItem{kind: messageItem, text: text + note, short: short + note}
 		}
 	}
-	kept, _ := shorten(texts)
+	kept, _ := shorten(texts, checkpointLimit)
 	dropped := len(texts) - len(kept)
 	for i, turn := range kept {
 		for j, item := range turn.items {

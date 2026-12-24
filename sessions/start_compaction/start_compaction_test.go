@@ -17,6 +17,7 @@ var (
 	turn1     = storetest.Must(events.ParseTurnID("00000000-0000-7000-8000-000000000011"))
 	turn2     = storetest.Must(events.ParseTurnID("00000000-0000-7000-8000-000000000012"))
 	requested = events.CompactionRequested{SessionID: session}
+	replaced  = storetest.ContextReplaced(session, 1, "SUMMARY")
 )
 
 func TestAWaitingCompactionStartsOnceNoTurnRunsAndCoversTheTurnsTheModelAnswered(t *testing.T) {
@@ -34,6 +35,9 @@ func TestAWaitingCompactionStartsOnceNoTurnRunsAndCoversTheTurnsTheModelAnswered
 		"no turn answered":                     {[]core.Event{started(turn1), requested, ended(turn1, events.TurnInterrupted)}, fails + "session " + sessionID + " has nothing to compact: "},
 		"killed during the turn":               {[]core.Event{started(turn1), requested, events.SessionKilled{SessionID: session}}, fails + killedBefore},
 		"archived during the turn":             {[]core.Event{started(turn1), requested, events.SessionArchived{SessionID: session}}, fails + archivedBefore},
+		"replaced during the turn":             {[]core.Event{started(turn1), requested, replaced, ended(turn1, events.TurnCompleted)}, fails + "session " + sessionID + " has nothing new to compact: its context was replaced"},
+		"replaced before the turn":             {[]core.Event{started(turn1), ended(turn1, events.TurnCompleted), replaced, started(turn2), requested, ended(turn2, events.TurnCompleted)}, covers + "7}"},
+		"replaced, a turn never answered":      {[]core.Event{started(turn1), ended(turn1, events.TurnCompleted), replaced, started(turn2), requested, ended(turn2, events.TurnInterrupted)}, fails + "session " + sessionID + " has nothing new to compact: its context was replaced"},
 		"a turn still runs":                    {[]core.Event{started(turn1), ended(turn1, events.TurnCompleted), started(turn2), requested}, ""},
 		"none requested":                       {[]core.Event{started(turn1), ended(turn1, events.TurnCompleted)}, ""},
 	} {

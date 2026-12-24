@@ -35,7 +35,12 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 		return nil, err
 	}
 	resume, next := &spec.Resume, spec.bound.current
-	if waiting := spec.bound.waiting; waiting != nil {
+	switch waiting := spec.bound.waiting; {
+	case waiting == nil:
+	case waiting.replacement:
+		next = nil
+		resume.RuntimeSessionID, resume.Start = noRuntimeSession, events.StartedCheckpoint.String()
+	default:
 		next = waiting
 		resume.RuntimeSessionID, resume.Start = waiting.id.String(), events.StartedCompaction.String()
 		if resume.Briefing, err = compactionBriefing(ctx, m.cfg.Store, id, turn, waiting.coversTo.Int()); err != nil {

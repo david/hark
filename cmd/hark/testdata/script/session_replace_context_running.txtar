@@ -1,0 +1,78 @@
+# A context can be read and replaced while a turn runs. That turn goes on as it
+# was, and the next one starts from the text, also after a restart.
+claude-script reply wait_go reply reply
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $ID one
+exec hark message send --session $ID two
+await $ID tool-call-requested
+exec sh -c 'hark session history $ID > h.json; jq -r .text h.json'
+cmp stdout history
+exec sh -c 'test $(jq .upTo h.json) = $(hark events $ID --type turn-ended | jq .position)'
+
+# A position in the running turn can't be used yet; the last one before it can.
+exec sh -c 'hark events $ID --type turn-started | tail -n 1 | jq .position > started; hark events $ID --type tool-call-requested | jq .position > called'
+exec sh -c 'n=$(cat called); echo TEXT | hark session replace-context $ID --up-to $n 2>err; test $? = 1; echo "error: position $n is in the middle of a turn; the nearest usable one is $(($(cat started) - 1))" | cmp - err'
+exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(jq .upTo h.json)'
+exec touch go
+await $ID turn-ended 2
+exec sh chat.sh $ID
+cmp stdout running-chat
+exec sh -c 'hark session show $ID | jq -c .context.used'
+stdout '^"replaced"$'
+server restart
+exec sh say.sh $ID three
+exec sh chat.sh $ID
+cmp stdout chat
+exec sh say.sh $ID four
+exec sh -c 'hark events $ID --type runtime-session-bound | wc -l'
+stdout '^ *2$'
+
+-- history --
+[message from user] one
+[assistant] PELICAN
+
+-- running-chat --
+(new)
+user: one
+assistant: PELICAN
+user: two
+assistant: done
+-- chat --
+(checkpoint)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[message from user] two
+[bash] $ while [ ! -e "$WORK/go" ]; do sleep 0.01; done
+[exit 0] stdout:  / stderr: 
+[assistant] done
+} | three
+assistant: PELICAN
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Of the
+# text that hark adds, it leaves out the notes.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>") then
+      "REPLACED {\n" + .[index("\n\n") + 2:]
+      | sub("\n</conversation-replaced>"; "\n}")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

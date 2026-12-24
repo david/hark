@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"hark/loop"
 	"hark/messages/read_messages"
 	"hark/messages/send_message"
 	"hark/sessions"
@@ -13,6 +14,7 @@ import (
 	"hark/sessions/archive_session"
 	"hark/sessions/create_session"
 	"hark/sessions/fork_session"
+	"hark/sessions/replace_context"
 	"hark/sessions/request_compaction"
 	"hark/sessions/subscribe_session"
 	"hark/turns/add_skill"
@@ -50,6 +52,12 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	var nothing sessions.ErrNothingToCompact
 	var unsupported request_compaction.ErrUnsupported
 	var noReply read_messages.ErrNoReply
+	var noHistory loop.ErrNoHistory
+	var cannotFit loop.ErrCannotFit
+	var pastEnd replace_context.ErrPastEnd
+	var inTurn replace_context.ErrInTurn
+	var unreceived replace_context.ErrUnreceived
+	var further replace_context.ErrReplacedFurther
 	var unknownSkill add_skill.ErrUnknownSkill
 	var loop subscribe_session.ErrLoop
 	var notShown append_client_event.ErrNotShown
@@ -60,10 +68,11 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		status = httpErr.status
 	case errors.As(err, &notFound):
 		status = http.StatusNotFound
-	case errors.As(err, &noReply):
+	case errors.As(err, &noReply), errors.As(err, &noHistory):
 		status = http.StatusNotFound
 	case errors.As(err, &killed), errors.As(err, &archived), errors.As(err, &running), errors.As(err, &pending), errors.As(err, &forkRunning),
-		errors.As(err, &compacting), errors.As(err, &nothing), errors.As(err, &unsupported):
+		errors.As(err, &compacting), errors.As(err, &nothing), errors.As(err, &unsupported),
+		errors.As(err, &pastEnd), errors.As(err, &inTurn), errors.As(err, &unreceived), errors.As(err, &further), errors.As(err, &cannotFit):
 		status = http.StatusConflict
 	case errors.As(err, &unknownSkill):
 		status = http.StatusNotFound

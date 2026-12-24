@@ -157,6 +157,27 @@ by accident.
   context it was meant to free. The oldest commands and output go first, then
   replies before a turn's last one, as they can be looked up in the log; what
   was asked and what came of it stay.
+- Replacing a session's context (`context-replaced`) is the building block for
+  summarizers outside hark, which may use any model or none: hark stores the
+  text and the position it reaches, and knows nothing of how it was made. The
+  text is in the log, not only in Claude Code's transcript, so a lost
+  transcript costs nothing: the session starts again from the text. The next
+  turn always starts a new Claude Code session from it: there is nothing to
+  prepare that could fail, and a turn's context doesn't change midway. The price
+  is one cold cache.
+- A replacement may only end between turns, as the turns after it are told
+  whole, and never before an earlier one's end: what that one left out would
+  come back. Nor may it cover a turn that Claude may not have received, unless a
+  later one that it did is covered too: the next turn tells such messages again
+  only when they come after the replacement. Its text is refused above 300 KB rather than cut, since only its
+  maker knows what matters in it, and that leaves 100 KB of the 400 KB above for
+  the turns after it. `session history --fit` shortens hark's own text of a
+  conversation, so that a replacement can be undone however long it is; that is
+  asked for and reported, never done in the replacing.
+- A compaction that runs or waits while the context is replaced fails, though it
+  was paid for: it was made from the old context, and would take the place of
+  the text that someone chose after it began. For the same reason a session
+  can't be compacted until a turn has run on the replacement.
 - A copy's running cost starts from what its original's `claude` saved when
   it last exited, or from zero, so hark never takes a copy's total as its own
   cost: `session-compacted` holds what the compaction itself cost, and the

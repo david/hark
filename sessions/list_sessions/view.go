@@ -86,7 +86,10 @@ func List(ctx context.Context, store *core.EventStore, q Query) ([]Session, erro
 			return at(list, e.SessionID, func(s *Session) { s.Waiting++ })
 		}),
 		core.On(func(list []Session, e events.TurnStarted) []Session {
-			list = at(list, e.SessionID, func(s *Session) { s.Waiting -= len(e.MessageIDs.IDs()) })
+			list = at(list, e.SessionID, func(s *Session) {
+				s.Waiting -= len(e.MessageIDs.IDs())
+				s.Context = s.Context.TurnStarted(e)
+			})
 			return status(list, e.SessionID, sessions.Status.TurnStarted)
 		}),
 		core.On(func(list []Session, e events.TurnEnded) []Session {
@@ -101,6 +104,9 @@ func List(ctx context.Context, store *core.EventStore, q Query) ([]Session, erro
 		}),
 		core.On(func(list []Session, e events.SessionCompacted) []Session {
 			return at(list, e.SessionID, func(s *Session) { s.Context = s.Context.Compacted(e) })
+		}),
+		core.On(func(list []Session, e events.ContextReplaced) []Session {
+			return at(list, e.SessionID, func(s *Session) { s.Context = s.Context.Replaced(e) })
 		}),
 		core.On(func(list []Session, e events.SessionKilled) []Session {
 			return status(list, e.SessionID, sessions.Status.Killed)

@@ -40,6 +40,22 @@ func TestARuntimeCompactingItselfInATurnDoesNotEndARunningCompaction(t *testing.
 	storetest.AssertSavedTypes(t, store, "session-created.v1", "compaction-started.v1", "session-compacted.v1", "compaction-failed.v1")
 }
 
+func TestACompactionOfAContextThatWasReplacedMeanwhileFails(t *testing.T) {
+	store := storetest.NewStore(t)
+	started := events.CompactionStarted{SessionID: session, CoversTo: storetest.Must(events.NewLogPosition(1))}
+	done := Outcome{RuntimeSessionID: "fork", Trigger: "manual", Usage: events.NoUsage()}
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), started, storetest.ContextReplaced(session, 1, "SUMMARY"))
+
+	end(t, store, done)
+	storetest.AssertSavedTypes(t, store, "session-created.v1", "compaction-started.v1", "context-replaced.v1", "compaction-failed.v1")
+
+	storetest.Given(t, store, started)
+	end(t, store, done)
+	if saved := storetest.Saved(t, store); saved[len(saved)-1].Type != "session-compacted.v1" {
+		t.Errorf("a compaction that started after it ended with %s", saved[len(saved)-1].Type)
+	}
+}
+
 func TestACompactionWithoutAForkIDIsRefused(t *testing.T) {
 	if _, err := Parse(session, Outcome{Trigger: "manual", Usage: events.NoUsage()}); err == nil {
 		t.Error("parsed, want an error")

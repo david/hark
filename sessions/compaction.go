@@ -10,9 +10,14 @@ import (
 type ErrNothingToCompact struct {
 	SessionID events.SessionID
 	Compacted bool
+	// Replaced is set while the context was replaced and no turn has run on the new one.
+	Replaced bool
 }
 
 func (e ErrNothingToCompact) Error() string {
+	if e.Replaced {
+		return fmt.Sprintf("session %s has nothing new to compact: its context was replaced, and the model has answered no turn since", e.SessionID)
+	}
 	if e.Compacted {
 		return fmt.Sprintf("session %s has nothing new to compact: the model has answered no turn since its last compaction", e.SessionID)
 	}
@@ -25,12 +30,15 @@ func (e ErrNothingToCompact) Error() string {
 type Compaction struct {
 	requested, started, turnOpen, answered bool
 	received, covered, covering            int64
+	// replaced is set until a turn that started after the context was replaced is received: until then the runtime
+	// session only has the old context. fresh says that the latest turn is such a one.
+	replaced, fresh bool
 }
 
 func CompactionOf(id events.SessionID, value *Compaction) core.Fact {
 	return core.NewFact(value, []core.Tag{id.Tag()},
 		core.On(func(c Compaction, _ events.TurnStarted) Compaction {
-			c.turnOpen, c.answered = true, false
+			c.turnOpen, c.answered, c.fresh = true, false, true
 			return c
 		}),
 		core.On(func(c Compaction, _ events.AssistantTextAppended) Compaction { c.answered = true; return c }),
@@ -40,6 +48,7 @@ func CompactionOf(id events.SessionID, value *Compaction) core.Fact {
 			c.turnOpen = false
 			if c.answered || e.Reason == events.TurnCompleted {
 				c.received = position
+				c.replaced = c.replaced && !c.fresh
 			}
 			return c
 		}),
@@ -58,6 +67,7 @@ func CompactionOf(id events.SessionID, value *Compaction) core.Fact {
 			}
 			return c
 		}),
+		core.On(func(c Compaction, _ events.ContextReplaced) Compaction { c.replaced, c.fresh = true, false; return c }),
 	)
 }
 
@@ -77,6 +87,9 @@ func (c Compaction) TurnOpen() bool {
 
 // CoversTo is the position a compaction started now would cover the session up to, or ErrNothingToCompact.
 func (c Compaction) CoversTo(id events.SessionID) (events.LogPosition, error) {
+	if c.replaced {
+		return events.LogPosition{}, ErrNothingToCompact{SessionID: id, Replaced: true}
+	}
 	if c.received == c.covered {
 		return events.LogPosition{}, ErrNothingToCompact{SessionID: id, Compacted: c.covered > 0}
 	}

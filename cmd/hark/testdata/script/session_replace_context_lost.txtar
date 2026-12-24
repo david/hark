@@ -1,0 +1,69 @@
+# The text is told again until the model surely has it, and whenever Claude Code
+# has lost its conversation: never the whole history.
+claude-script reply crash_long_error reply reply reply reply
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $ID one
+exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(hark session history $ID | jq .upTo)'
+exec sh say.sh $ID crashes
+exec sh say.sh $ID three
+exec sh chat.sh $ID
+cmp stdout after-crash
+exec sh say.sh $ID four
+
+server stop
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
+server start
+exec sh say.sh $ID five
+exec sh chat.sh $ID
+cmp stdout after-loss
+
+-- after-crash --
+(checkpoint)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] crashes
+} | three
+assistant: PELICAN
+-- after-loss --
+(checkpoint)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] crashes
+[message from user] three
+[assistant] PELICAN
+[message from user] four
+[assistant] PELICAN
+} | five
+assistant: PELICAN
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Of the
+# text that hark adds, it leaves out the notes.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>") then
+      "REPLACED {\n" + .[index("\n\n") + 2:]
+      | sub("\n</conversation-replaced>"; "\n}")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

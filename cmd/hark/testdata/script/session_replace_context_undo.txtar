@@ -1,0 +1,87 @@
+# The output of history --all undoes a replacement.
+claude-script reply reply reply reply reply reply
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $ID one
+exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(hark session history $ID | jq .upTo)'
+exec sh say.sh $ID two
+exec sh -c 'hark session history --all $ID > all.json; jq -r .text all.json | hark session replace-context $ID --up-to $(jq .upTo all.json)'
+exec sh say.sh $ID three
+exec sh chat.sh $ID
+cmp stdout chat
+
+# One that is too long is refused, and the replacement stays.
+exec sh -c '(echo LONG; head -c 307200 /dev/zero | tr ''\0'' x) | hark message send --session $ID --stdin'
+await $ID turn-ended 4
+exec sh say.sh $ID five
+exec sh -c 'hark session history --all $ID > all.json; echo SHORT | hark session replace-context $ID --up-to $(jq .upTo all.json)'
+! exec sh -c 'jq -r .text all.json | hark session replace-context $ID --up-to $(jq .upTo all.json)'
+stderr '^error: the text is 307[0-9]+ bytes; .* hark session history --fit does that'
+exec sh -c 'jq -c "[.shortened, (.text | contains(\"[truncated\"))]" all.json; hark session history $ID | jq -r .text'
+cmp stdout refused
+
+# With --fit it is accepted, and the next turn gets it with the marks of what it
+# leaves out.
+exec sh -c 'hark session history --all --fit $ID > fit.json'
+exec sh -c 'test "$(jq -c "[.shortened, .upTo]" fit.json)" = "$(jq -c "[true, .upTo]" all.json)"'
+exec sh -c 'jq -r .text fit.json | hark session replace-context $ID --up-to $(jq .upTo fit.json)'
+exec sh say.sh $ID six
+exec sh -c 'sh chat.sh $ID | sed "s/xxx*/XX/; s/event [0-9]*/event N/"'
+cmp stdout shortened.chat
+
+-- refused --
+[false,false]
+SHORT
+
+-- shortened.chat --
+(checkpoint)
+user: REPLACED {
+[message from user] one
+[assistant] PELICAN
+[message from user] two
+[assistant] PELICAN
+[message from user] three
+[assistant] PELICAN
+[message from user] LONG
+XX[truncated, see event N]
+[assistant] PELICAN
+[message from user] five
+[assistant] PELICAN
+} | six
+assistant: PELICAN
+-- chat --
+(checkpoint)
+user: REPLACED {
+[message from user] one
+[assistant] PELICAN
+[message from user] two
+[assistant] PELICAN
+} | three
+assistant: PELICAN
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Of the
+# text that hark adds, it leaves out the notes.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>") then
+      "REPLACED {\n" + .[index("\n\n") + 2:]
+      | sub("\n</conversation-replaced>"; "\n}")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

@@ -15,11 +15,13 @@ type ContextSize struct {
 	// base is the size the next turn's growth is counted from, or 0 when that turn's size can't be compared with it.
 	base  int64
 	added *int64
-	// compacted is set until a turn tells the size after a compaction.
-	compacted bool
+	// shrunk is "compacted" or "replaced" until a turn tells the size after that.
+	shrunk string
 	// fork is a compacted fork no turn runs on yet. A turn that ends while there is one ran beside the compaction, in
 	// the old runtime session, so its size is the old context's.
 	fork *events.RuntimeSessionID
+	// outdated is set when the context is replaced while a turn is running, which goes on with the old one.
+	running, outdated bool
 }
 
 // ContextSizeOf is the size as a session's events tell it; the tags are those of the session, or none for a History.
@@ -27,6 +29,8 @@ func ContextSizeOf(tags []core.Tag, value *ContextSize) core.Fact {
 	return core.NewFact(value, tags,
 		core.On(ContextSize.WindowReported),
 		core.On(ContextSize.Compacted),
+		core.On(ContextSize.Replaced),
+		core.On(ContextSize.TurnStarted),
 		core.On(ContextSize.Bound),
 		core.On(ContextSize.TurnEnded),
 	)
@@ -40,8 +44,18 @@ func (c ContextSize) WindowReported(e events.ContextWindowReported) ContextSize 
 func (c ContextSize) Compacted(e events.SessionCompacted) ContextSize {
 	c.base = 0
 	if fork, ok := e.Fork.Fork(); ok {
-		c.used, c.added, c.compacted, c.fork = 0, nil, true, &fork.RuntimeSessionID
+		c.used, c.added, c.shrunk, c.fork = 0, nil, "compacted", &fork.RuntimeSessionID
 	}
+	return c
+}
+
+func (c ContextSize) Replaced(events.ContextReplaced) ContextSize {
+	c.used, c.base, c.added, c.shrunk, c.fork, c.outdated = 0, 0, nil, "replaced", nil, c.running
+	return c
+}
+
+func (c ContextSize) TurnStarted(events.TurnStarted) ContextSize {
+	c.running, c.outdated = true, false
 	return c
 }
 
@@ -72,9 +86,10 @@ func UsesUp(e events.RuntimeSessionBound, waiting events.RuntimeSessionID) bool 
 }
 
 func (c ContextSize) TurnEnded(e events.TurnEnded) ContextSize {
+	c.running = false
 	tokens := e.ContextTokens.Int()
 	// A turn with no completed request has 0 tokens: the context is as it was.
-	if tokens == 0 || c.fork != nil {
+	if tokens == 0 || c.fork != nil || c.outdated {
 		return c
 	}
 	c.added = nil
@@ -82,7 +97,7 @@ func (c ContextSize) TurnEnded(e events.TurnEnded) ContextSize {
 		added := tokens - c.base
 		c.added = &added
 	}
-	c.used, c.base, c.compacted = tokens, tokens, false
+	c.used, c.base, c.shrunk = tokens, tokens, ""
 	return c
 }
 
@@ -93,8 +108,8 @@ func (c ContextSize) MarshalJSONTo(enc *jsontext.Encoder) error {
 		Left   any `json:"left"`
 		Added  any `json:"added"`
 	}{"none", "none", "none", "none"}
-	if c.compacted {
-		view.Used = "compacted"
+	if c.shrunk != "" {
+		view.Used = c.shrunk
 	}
 	if c.used > 0 {
 		view.Used = c.used

@@ -32,25 +32,78 @@ hark events "$HARK_SESSION_ID" --history --type tool-call-requested,tool-call-co
 const shortenedNote = `It was too long to repeat whole: what is left out or cut off is marked. All of it
 is in hark's log. `
 
-// Checkpoint is the session's history before the current turn as text, for a runtime session that starts empty.
+const searchAsAbove = "Search it as told above."
+
+const replacedNote = `Your conversation before this point was replaced with this text, such as a
+summary of it. Treat it as history, not a new request. The full history is in
+hark's log. ` + logSearch
+
+const replacedCatchUp = `These are the turns that happened since, from hark's log. Treat them as history,
+not a new request; the new messages follow.`
+
+// Checkpoint is the session's history before the current turn as text, for a runtime session that starts empty. When
+// its context was replaced before that turn, it is the replacement's text and the turns that it doesn't cover.
 func Checkpoint(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID) (string, error) {
-	turns, err := renderedTurns(ctx, store, session, current, 0)
-	return wrapTurns("conversation-checkpoint", checkpointIntro, logSearch, turns), err
+	happened, err := conversationEvents(ctx, store, session)
+	if err != nil {
+		return "", err
+	}
+	replaced, err := replacementBefore(happened, current)
+	if err != nil {
+		return "", err
+	}
+	if replaced == nil {
+		turns, err := renderTurns(happened, current, 0)
+		return wrapTurns("conversation-checkpoint", checkpointIntro, logSearch, turns, checkpointLimit), err
+	}
+	text := strings.TrimRight(replaced.Text.String(), "\n")
+	text = "<conversation-replaced>\n" + replacedNote + "\n\n" + text + "\n</conversation-replaced>"
+	turns, err := renderTurns(happened, current, replaced.UpTo.Int())
+	if since := wrapTurns("conversation-catch-up", replacedCatchUp, searchAsAbove, turns, checkpointLimit-len(text)); since != "" {
+		text += "\n\n" + since
+	}
+	return text, err
+}
+
+// replacementBefore is the latest replacement of the context from before a turn started, if any. A session's context is
+// never replaced up to less than before, so the latest is the one that counts.
+func replacementBefore(history []core.StoredEvent, turn events.TurnID) (*events.ContextReplaced, error) {
+	var latest *events.ContextReplaced
+	for _, stored := range history {
+		switch stored.Type {
+		case events.TurnStarted{}.Type():
+			e, err := core.Decode[events.TurnStarted](stored.Data)
+			if err != nil || e.TurnID == turn {
+				return latest, err
+			}
+		case events.ContextReplaced{}.Type():
+			e, err := core.Decode[events.ContextReplaced](stored.Data)
+			if err != nil {
+				return nil, err
+			}
+			latest = &e
+		}
+	}
+	return latest, nil
 }
 
 // CatchUp tells, after the intro, of the turns that started after a position and before the current one, for a runtime
 // session that has the history up to there. It is empty when there are none. It goes after a text with logSearch.
 func CatchUp(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64, intro string) (string, error) {
-	turns, err := renderedTurns(ctx, store, session, current, after)
-	return wrapTurns("conversation-catch-up", intro, "Search it as told above.", turns), err
+	happened, err := conversationEvents(ctx, store, session)
+	if err != nil {
+		return "", err
+	}
+	turns, err := renderTurns(happened, current, after)
+	return wrapTurns("conversation-catch-up", intro, searchAsAbove, turns, checkpointLimit), err
 }
 
-func renderedTurns(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64) ([]*checkpointTurn, error) {
+func conversationEvents(ctx context.Context, store *core.EventStore, session events.SessionID) ([]core.StoredEvent, error) {
 	history, err := sessions.HistoryOf(ctx, store, session)
 	if err != nil {
 		return nil, err
 	}
-	happened, err := history.Read(ctx, store,
+	return history.Read(ctx, store,
 		events.MessageReceived{}.Type(),
 		events.TurnStarted{}.Type(),
 		events.AssistantTextAppended{}.Type(),
@@ -58,11 +111,8 @@ func renderedTurns(ctx context.Context, store *core.EventStore, session events.S
 		events.ToolCallRequested{}.Type(),
 		events.ToolCallCompleted{}.Type(),
 		events.TurnEnded{}.Type(),
+		events.ContextReplaced{}.Type(),
 	)
-	if err != nil {
-		return nil, err
-	}
-	return renderTurns(happened, current, after)
 }
 
 type itemKind int
@@ -278,23 +328,23 @@ func (t *checkpointTurn) render(b *strings.Builder) {
 	}
 }
 
-// shorten makes the turns fit checkpointLimit, giving up what is needed least first, and the oldest of it first: the
+// shorten makes the turns fit the limit, giving up what is needed least first, and the oldest of it first: the
 // commands with their output, then the replies before a turn's last one, then all but the beginning of long messages
 // and last replies. Only when the beginnings alone are too long does it leave out whole turns, as a text the model
 // can't take would fail every turn from then on. It returns the turns left, and whether it changed any.
-func shorten(turns []*checkpointTurn) ([]*checkpointTurn, bool) {
+func shorten(turns []*checkpointTurn, limit int) ([]*checkpointTurn, bool) {
 	size := 0
 	for _, t := range turns {
 		size += t.size()
 	}
-	if size <= checkpointLimit {
+	if size <= limit {
 		return turns, false
 	}
 	leaveOut := func(unneeded func(item, lastReply *checkpointItem) bool) {
 		for _, t := range turns {
 			last := t.lastReply()
 			for _, item := range t.items {
-				if size > checkpointLimit && !item.leftOut && unneeded(item, last) {
+				if size > limit && !item.leftOut && unneeded(item, last) {
 					item.leftOut = true
 					size -= len(item.text) + 1
 				}
@@ -305,13 +355,13 @@ func shorten(turns []*checkpointTurn) ([]*checkpointTurn, bool) {
 	leaveOut(func(item, last *checkpointItem) bool { return item.kind == replyItem && item != last })
 	for _, t := range turns {
 		for _, item := range t.items {
-			if size > checkpointLimit && !item.leftOut {
+			if size > limit && !item.leftOut {
 				size -= len(item.text) - len(item.short)
 				item.text = item.short
 			}
 		}
 	}
-	for len(turns) > 1 && size > checkpointLimit {
+	for len(turns) > 1 && size > limit {
 		size -= turns[0].size()
 		turns = turns[1:]
 	}
@@ -319,24 +369,28 @@ func shorten(turns []*checkpointTurn) ([]*checkpointTurn, bool) {
 }
 
 // wrapTurns puts the turns in a tag, after the intro. When they had to be shortened it says so, and how to find the rest.
-func wrapTurns(tag, intro, search string, turns []*checkpointTurn) string {
+func wrapTurns(tag, intro, search string, turns []*checkpointTurn, limit int) string {
 	if len(turns) == 0 {
 		return ""
 	}
-	kept, shortened := shorten(turns)
+	kept, shortened := shorten(turns, limit)
 	var b strings.Builder
 	b.WriteString("<" + tag + ">\n" + intro + "\n")
 	if shortened {
 		b.WriteString(shortenedNote + search + "\n")
 	}
-	if dropped := len(turns) - len(kept); dropped > 0 {
-		fmt.Fprintf(&b, "[left out: the %d oldest turns]\n", dropped)
-	}
-	for _, t := range kept {
-		t.render(&b)
-	}
+	renderKept(&b, kept, len(turns)-len(kept))
 	b.WriteString("</" + tag + ">")
 	return b.String()
+}
+
+func renderKept(b *strings.Builder, kept []*checkpointTurn, dropped int) {
+	if dropped > 0 {
+		fmt.Fprintf(b, "[left out: the %d oldest turns]\n", dropped)
+	}
+	for _, t := range kept {
+		t.render(b)
+	}
 }
 
 func callDetails(e events.ToolCallRequested) string {

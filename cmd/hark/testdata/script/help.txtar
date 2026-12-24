@@ -113,6 +113,12 @@ hark session title ID TEXT
 hark session compact ID
     → {"position"}. Shrink what the model receives of a session's history to a summary, from its next turn on; the log keeps everything.
 
+hark session history [--all] [--fit] ID
+    → {"upTo","shortened","text"}. A session's conversation as one text, and the log position it reaches: what to summarise for session replace-context.
+
+hark session replace-context ID --up-to N [--cost USD] [--usage JSON]
+    → {"position"}. Replace what the model sees of a session up to log position N with the text on standard input, such as your own summary, from its next turn on; the log keeps everything.
+
 hark session interrupt ID
     → {"interrupted"}. Stop a session's running turn; its queued messages start the next one.
 

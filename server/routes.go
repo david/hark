@@ -28,6 +28,7 @@ import (
 	"hark/sessions/fork_session"
 	"hark/sessions/kill_session"
 	"hark/sessions/list_sessions"
+	"hark/sessions/replace_context"
 	"hark/sessions/request_compaction"
 	"hark/sessions/show_session"
 	"hark/sessions/subscribe_session"
@@ -59,6 +60,8 @@ func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.Eve
 	mux.HandleFunc("POST /sessions/{id}/archive", a.handle(a.archiveSession))
 	mux.HandleFunc("POST /sessions/{id}/unarchive", a.handle(a.unarchiveSession))
 	mux.HandleFunc("POST /sessions/{id}/compact", a.handle(a.compactSession))
+	mux.HandleFunc("GET /sessions/{id}/history", a.handle(a.sessionHistory))
+	mux.HandleFunc("POST /sessions/{id}/context", a.handle(a.replaceContext))
 	mux.HandleFunc("POST /sessions/{id}/fork", a.handle(a.forkSession))
 	mux.HandleFunc("POST /sessions/{id}/title", a.handle(a.titleSession))
 	mux.HandleFunc("POST /sessions/{id}/interrupt", a.handle(a.interruptSession))
@@ -590,6 +593,52 @@ func (a *api) compactSession(w http.ResponseWriter, r *http.Request, c caller) e
 		return err
 	}
 	position, err := request_compaction.Handle(r.Context(), a.store, c.actor, c.client, request_compaction.Parse(id, a.manager.CanCompact))
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, struct {
+		SessionID events.SessionID `json:"sessionId"`
+		Position  int64            `json:"position"`
+	}{id, position})
+	return nil
+}
+
+func (a *api) sessionHistory(w http.ResponseWriter, r *http.Request, _ caller) error {
+	id, err := pathSession(r)
+	if err != nil {
+		return err
+	}
+	query := r.URL.Query()
+	transcript, err := loop.ReadTranscript(r.Context(), a.store, id, loop.TranscriptOptions{All: query.Get("all") == "1", Fit: query.Get("fit") == "1"})
+	if err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, transcript)
+	return nil
+}
+
+func (a *api) replaceContext(w http.ResponseWriter, r *http.Request, c caller) error {
+	id, err := pathSession(r)
+	if err != nil {
+		return err
+	}
+	body := struct {
+		UpTo    int64                   `json:"upTo"`
+		Text    string                  `json:"text"`
+		Usage   events.ReplacementUsage `json:"usage"`
+		CostUSD events.ReplacementCost  `json:"costUsd"`
+	}{Usage: events.UnknownReplacementUsage(), CostUSD: events.UnknownReplacementCost()}
+	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
+		if errors.As(err, new(*http.MaxBytesError)) {
+			return badRequest(replace_context.ErrTooLong{Size: fmt.Sprintf("the request is over %d bytes", maxBody)})
+		}
+		return badRequest(err)
+	}
+	command, err := replace_context.Parse(id, body.UpTo, body.Text, body.Usage, body.CostUSD)
+	if err != nil {
+		return badRequest(err)
+	}
+	position, err := replace_context.Handle(r.Context(), a.store, c.actor, c.client, command)
 	if err != nil {
 		return err
 	}

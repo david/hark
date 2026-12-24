@@ -1,0 +1,102 @@
+# A replacement never covers messages that the model may not have received: the
+# next turn tells them again, with their images.
+exec sh -c 'printf ''\211PNG\r\n\032\nabc'' > a.png'
+claude-script reply reply reply
+env ID=00000000-0000-7000-8000-000000000001
+exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\n" > hark.toml'
+server start
+exec hark session new
+
+# While it received no turn there is no history, and nothing to replace.
+exec sh say.sh $ID zero
+! exec hark session history --all $ID
+stderr '^error: session 00000000-0000-7000-8000-000000000001 has no turn yet that the model is known to have received$'
+exec sh refused.sh 1
+exec sh -c 'ln -s "$HARK_BIN/claude" claude'
+exec sh say.sh $ID one
+exec sh -c 'hark session history $ID | jq -r .text'
+cmp stdout history
+
+# Two turns are lost. The history ends before them, also with --all, and says
+# nothing of requests that still stand.
+server restart
+exec rm claude
+exec sh say.sh $ID 'Use port 4711.'
+exec hark message send --session $ID --image a.png 'see [image]'
+await $ID turn-ended 4
+exec sh -c 'hark session history $ID > h.json; jq -r .text h.json'
+cmp stdout history
+exec sh -c 'hark session history --all $ID | cmp - h.json'
+exec sh -c 'test $(jq .upTo h.json) = $(hark events $ID --type turn-ended | jq -s ".[1].position")'
+exec sh refused.sh 3
+exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(jq .upTo h.json)'
+exec sh -c 'ln -s "$HARK_BIN/claude" claude'
+exec sh say.sh $ID 'go on'
+exec sh chat.sh $ID
+cmp stdout chat
+exec sh -c 'grep -h ''"type":"user"'' $FAKE_CLAUDE_DIR/log/2/stdin.jsonl | jq -r ".message.content[] | select(.type == \"image\") | .source.data" | base64 -d | cmp - a.png'
+
+# Now that it has them, the history covers them.
+exec sh -c 'hark session history $ID | jq -r .text'
+cmp stdout later
+
+-- refused.sh --
+# refused.sh N tries the position at the end of the log, past the Nth turn and later ones that were lost.
+end=$(hark events $ID --type turn-ended | jq -s '.[-1].position')
+start=$(hark events $ID --type turn-started | jq -s ".[$1 - 1].position")
+echo TEXT | hark session replace-context $ID --up-to $end 2> err && exit 1
+echo "error: position $end is past messages that the model may not have received by then; the nearest usable one is $((start - 1))" | cmp - err
+test -z "$(hark events $ID --type context-replaced)"
+-- history --
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] zero
+[message from user] one
+[assistant] PELICAN
+
+-- chat --
+(checkpoint)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] Use port 4711.
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] see [image 1] (attached, not shown here: [image 1])
+} | The next image is [image 1]. | go on
+assistant: PELICAN
+-- later --
+SUMMARY
+
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] Use port 4711.
+[This turn failed before you answered; a later turn gave you its messages again.]
+[message from user] see [image 1] (attached, not shown here: [image 1])
+[message from user] go on
+[assistant] PELICAN
+
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Of the
+# text that hark adds, it leaves out the notes.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>") then
+      "REPLACED {\n" + .[index("\n\n") + 2:]
+      | sub("\n</conversation-replaced>"; "\n}")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

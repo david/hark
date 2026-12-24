@@ -81,6 +81,16 @@ func TestAForkIsTheOriginalAgainUpToItsLastTurn(t *testing.T) {
 	}
 }
 
+func TestAForkHasAContextReplacedSinceTheLastTurn(t *testing.T) {
+	store := storetest.NewStore(t)
+	storetest.Given(t, store, storetest.SessionCreated(originalID), storetest.MessageReceived(theOriginal, message1, "hi"))
+	storetest.Given(t, store, turn(turn1, message1)...)
+	storetest.Given(t, store, storetest.ContextReplaced(theOriginal, 4, "SUMMARY"), storetest.MessageReceived(theOriginal, message2, "waits"))
+	if point, err := fork(t, store, events.NoSpawner()); err != nil || point.Position() != 5 {
+		t.Errorf("forked at %d, %v; want at the replacement, 5", point.Position(), err)
+	}
+}
+
 func TestAForkHasLoadedWhatTheConversationHolds(t *testing.T) {
 	first := []core.Event{storetest.SessionCreated(originalID), loaded(old), storetest.MessageReceived(theOriginal, message1, "hi")}
 	started, ended := turn(turn2, message2)[:1], turn(turn2, message2)[1:]

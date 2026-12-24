@@ -21,6 +21,7 @@ var Registry = []string{
 	CompactionStarted{}.Type(),
 	SessionCompacted{}.Type(),
 	CompactionFailed{}.Type(),
+	ContextReplaced{}.Type(),
 	ContextWindowReported{}.Type(),
 	AssistantTextAppended{}.Type(),
 	AssistantThinkingAppended{}.Type(),

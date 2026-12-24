@@ -89,6 +89,18 @@ func TestNothingWasAddedToARebuiltContext(t *testing.T) {
 	assertContext(t, c.TurnEnded(ended(3000)), `{"used":3000,"window":"none","left":"none","added":"none"}`)
 }
 
+func TestAReplacedContextsSizeIsUnknownUntilATurnThatStartedAfterwardsEnds(t *testing.T) {
+	const unknown = `{"used":"replaced","window":"none","left":"none","added":"none"}`
+	started := events.TurnStarted{}
+	c := ContextSize{}.TurnStarted(started).TurnEnded(ended(5000))
+	assertContext(t, c.Replaced(events.ContextReplaced{}), unknown)
+	c = c.TurnStarted(started).Replaced(events.ContextReplaced{}).TurnEnded(ended(5200))
+	assertContext(t, c, unknown)
+	c = c.TurnStarted(started).Bound(bound(original, events.StartedCheckpoint)).TurnEnded(ended(900))
+	assertContext(t, c, `{"used":900,"window":"none","left":"none","added":"none"}`)
+	assertContext(t, ContextSize{}.Compacted(forked()).Replaced(events.ContextReplaced{}).TurnStarted(started).TurnEnded(ended(900)), `{"used":900,"window":"none","left":"none","added":"none"}`)
+}
+
 func TestACompactionInATurnIsFollowedByThatTurnsOwnSize(t *testing.T) {
 	c := ContextSize{}.TurnEnded(ended(155_000)).Compacted(inTurn()).TurnEnded(ended(20_000))
 	assertContext(t, c, `{"used":20000,"window":"none","left":"none","added":"none"}`)

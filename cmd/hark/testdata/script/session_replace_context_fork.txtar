@@ -1,0 +1,124 @@
+# A fork made before a replacement keeps the conversation; one made after it, used
+# by a turn or not, has the replacement. A fork's own context can be replaced,
+# also up to a position from before the fork, and the original keeps its own.
+claude-script reply reply reply reply reply reply reply reply
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec sh say.sh $ID one
+exec sh -c 'hark session history $ID | jq .upTo > one'
+exec sh say.sh $ID two
+exec sh fork.sh $ID before
+exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(cat one)'
+exec sh fork.sh $ID waiting
+exec sh -c 'hark session show $(cat waiting) | jq -c .context.used'
+stdout '^"replaced"$'
+exec sh say.sh $ID three
+exec sh fork.sh $ID after
+
+exec sh -c 'sh say.sh $(cat before) "to the fork before"; sh chat.sh $(cat before)'
+cmp stdout before.chat
+exec sh -c 'sh say.sh $(cat waiting) "to the waiting fork"; sh chat.sh $(cat waiting)'
+cmp stdout waiting.chat
+exec sh -c 'sh say.sh $(cat after) "to the fork after"; sh chat.sh $(cat after)'
+cmp stdout after.chat
+exec sh say.sh $ID four
+exec sh chat.sh $ID
+cmp stdout original.chat
+
+exec sh -c 'hark session history $(cat before) | jq -r .text'
+cmp stdout before.history
+exec sh -c 'echo OWN | hark session replace-context $(cat before) --up-to $(cat one)'
+exec sh -c 'sh say.sh $(cat before) again; sh chat.sh $(cat before)'
+cmp stdout own.chat
+exec sh -c 'hark events $ID --type context-replaced | jq -r .data.text'
+stdout '^SUMMARY$'
+! stdout OWN
+
+-- fork.sh --
+# fork.sh ID NAME forks a session; the file NAME then has the fork's ID.
+hark session fork $1 | jq -r .sessionId > $2
+-- before.chat --
+(copy)
+user: one
+assistant: PELICAN
+user: two
+assistant: PELICAN
+user: NOTE | to the fork before
+assistant: PELICAN
+-- waiting.chat --
+(checkpoint)
+user: NOTE | REPLACED {
+SUMMARY
+} SINCE {
+[message from user] two
+[assistant] PELICAN
+} | to the waiting fork
+assistant: PELICAN
+-- after.chat --
+(copy)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[message from user] two
+[assistant] PELICAN
+} | three
+assistant: PELICAN
+user: NOTE | to the fork after
+assistant: PELICAN
+-- original.chat --
+(copy)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[message from user] two
+[assistant] PELICAN
+} | three
+assistant: PELICAN
+user: four
+assistant: PELICAN
+-- before.history --
+[message from user] one
+[assistant] PELICAN
+[message from user] two
+[assistant] PELICAN
+[message from user] to the fork before
+[assistant] PELICAN
+
+-- own.chat --
+(checkpoint)
+user: NOTE | REPLACED {
+OWN
+} SINCE {
+[message from user] two
+[assistant] PELICAN
+[message from user] to the fork before
+[assistant] PELICAN
+} | again
+assistant: PELICAN
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Of the
+# text that hark adds, it leaves out the notes.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>") then
+      "REPLACED {\n" + .[index("\n\n") + 2:]
+      | sub("\n</conversation-replaced>"; "\n}")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

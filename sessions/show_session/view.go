@@ -30,7 +30,7 @@ type Session struct {
 
 // Totals sum the session's model calls and turns. Usage comes from the completed calls, not turn-ended, whose usage is
 // zero after a crash; cost is the sum of each turn's share of the runtime's running total. A compaction hark made on a
-// fork is no turn, so its usage and cost are added from its own event.
+// fork is no turn, so its usage and cost are added from its own event, and so are a replaced context's when known.
 type Totals struct {
 	Turns        int          `json:"turns"`
 	Usage        events.Usage `json:"usage"`
@@ -90,6 +90,7 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 				consumed := e.MessageIDs.IDs()
 				s.Pending = slices.DeleteFunc(s.Pending, func(p Pending) bool { return slices.Contains(consumed, p.MessageID) })
 				s.Status = s.Status.TurnStarted()
+				s.Context = s.Context.TurnStarted(e)
 			}
 			return s
 		}),
@@ -126,9 +127,19 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 				s.Context = s.Context.Compacted(e)
 			}
 			if fork, ok := e.Fork.Fork(); ok && s != nil {
-				s.Totals.Usage = s.Totals.Usage.Plus(fork.Usage)
-				s.Totals.CacheHitRate = cacheHitRate(s.Totals.Usage)
-				s.Totals.CostUSD = math.Round((s.Totals.CostUSD+fork.CostUSD.Float())*1e10) / 1e10
+				s.Totals = s.Totals.plus(fork.Usage, fork.CostUSD)
+			}
+			return s
+		}),
+		core.On(func(s *Session, e events.ContextReplaced) *Session {
+			if s != nil {
+				s.Context = s.Context.Replaced(e)
+				if usage, known := e.Usage.Value(); known {
+					s.Totals = s.Totals.plus(usage, events.CostUSD{})
+				}
+				if cost, known := e.CostUSD.Value(); known {
+					s.Totals = s.Totals.plus(events.NoUsage(), cost)
+				}
 			}
 			return s
 		}),
@@ -159,6 +170,14 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 	}
 	session.Archived = session.Status.IsArchived()
 	return *session, nil
+}
+
+// plus adds what something other than a turn used and cost.
+func (t Totals) plus(usage events.Usage, cost events.CostUSD) Totals {
+	t.Usage = t.Usage.Plus(usage)
+	t.CacheHitRate = cacheHitRate(t.Usage)
+	t.CostUSD = math.Round((t.CostUSD+cost.Float())*1e10) / 1e10
+	return t
 }
 
 func cacheHitRate(u events.Usage) float64 {

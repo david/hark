@@ -19,6 +19,13 @@ type Outcome struct {
 	Error            string
 }
 
+const replacedMeanwhile = "the session's context was replaced during the compaction"
+
+// compaction is whether one is running, and whether the context it started from was replaced since.
+type compaction struct {
+	running, replaced bool
+}
+
 type Command struct {
 	sessionID events.SessionID
 	failed    *events.CompactionFailed
@@ -46,13 +53,17 @@ func Parse(sessionID events.SessionID, outcome Outcome) (Command, error) {
 	return command, errors.Join(errs[:]...)
 }
 
-// Decide records the end of the compaction that is running. With none running it records nothing.
-func Decide(_ core.Actor, command Command, running bool) ([]core.Event, error) {
+// Decide records the end of the compaction that is running. With none running it records nothing. One of a context that
+// was replaced meanwhile fails, as it would take the replacement's place.
+func Decide(_ core.Actor, command Command, state compaction) ([]core.Event, error) {
 	switch {
-	case !running:
+	case !state.running:
 		return nil, nil
 	case command.failed != nil:
 		return []core.Event{*command.failed}, nil
+	case state.replaced:
+		reason, err := events.ParseCompactionError(replacedMeanwhile)
+		return []core.Event{events.CompactionFailed{SessionID: command.sessionID, Error: reason}}, err
 	}
 	return []core.Event{events.SessionCompacted{
 		SessionID: command.sessionID,
@@ -64,16 +75,18 @@ func Decide(_ core.Actor, command Command, running bool) ([]core.Event, error) {
 }
 
 func Handle(ctx context.Context, store *core.EventStore, actor core.Actor, client core.ClientLabel, command Command) error {
-	var running bool
+	var state compaction
 	return core.Execute(ctx, store, actor, client,
-		func() ([]core.Event, error) { return Decide(actor, command, running) },
-		core.NewFact(&running, []core.Tag{command.sessionID.Tag()},
-			core.On(func(bool, events.CompactionStarted) bool { return true }),
-			core.On(func(bool, events.CompactionFailed) bool { return false }),
-			core.On(func(running bool, e events.SessionCompacted) bool {
+		func() ([]core.Event, error) { return Decide(actor, command, state) },
+		core.NewFact(&state, []core.Tag{command.sessionID.Tag()},
+			core.On(func(compaction, events.CompactionStarted) compaction { return compaction{running: true} }),
+			core.On(func(compaction, events.CompactionFailed) compaction { return compaction{} }),
+			core.On(func(c compaction, e events.SessionCompacted) compaction {
 				_, forked := e.Fork.Fork()
-				return running && !forked
+				c.running = c.running && !forked
+				return c
 			}),
+			core.On(func(c compaction, _ events.ContextReplaced) compaction { c.replaced = true; return c }),
 		),
 	)
 }

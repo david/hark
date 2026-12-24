@@ -75,7 +75,7 @@ planned.
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*` |
-| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, compactions | `loop` |
+| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, compactions | `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
 | Raw stream-json archive | `rawlog` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
@@ -134,8 +134,8 @@ nothing in the system prompt changes during a session.
 - The conversation is append-only: notices (a child's turn ended, it was
   killed, …) arrive as new messages and never rewrite earlier ones.
 - Changes that bust the cache (model, effort or thinking level, a runtime
-  restart with a different prompt, a compaction) are explicit and recorded in the event
-  log.
+  restart with a different prompt, a compaction, a replaced context) are
+  explicit and recorded in the event log.
 
 A test holds this (`runtimes/claudecode`).
 
@@ -188,7 +188,8 @@ storage. The details of defining events are in the `event-modeling` skill.
   `turn-ended`'s `runtimeCostUsd`. So does what was never recorded:
   `context-loaded`'s `unknown` lists, hashes and skill descriptions, for
   past sessions, and `turn-ended`'s `prompt` for past turns. An image's
-  `dimensions` are `unknown` when its bytes don't tell them.
+  `dimensions` are `unknown` when its bytes don't tell them, and so are
+  `context-replaced`'s `usage` and `costUsd` when the caller didn't give them.
   A `context-loaded`'s `"skills":"none"` marks a load that isn't a skill
   catalog. `runtime-session-bound`'s `copyOf` is `none` unless the turn copied
   another runtime session to run on. `session-compacted` has either a
@@ -302,3 +303,6 @@ live`).
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
   for a turn to run on, or to be compacted (a **compacted copy**). The stored
   `fork` of `session-compacted` is one.
+- A **replacement** is a text that stands for a session's history up to a
+  position of the log, in all that the model receives from the next turn on. It is
+  recorded with `hark session replace-context`, as `context-replaced`.

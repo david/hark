@@ -60,3 +60,13 @@ func TurnEnded(session events.SessionID, turn events.TurnID) events.TurnEnded {
 		Prompt:               events.PromptReceived,
 	}
 }
+
+func ContextReplaced(session events.SessionID, upTo int64, text string) events.ContextReplaced {
+	return events.ContextReplaced{
+		SessionID: session,
+		UpTo:      Must(events.NewLogPosition(upTo)),
+		Text:      Must(events.ParseReplacementText(text)),
+		Usage:     events.UnknownReplacementUsage(),
+		CostUSD:   events.UnknownReplacementCost(),
+	}
+}

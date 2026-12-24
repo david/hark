@@ -54,7 +54,9 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 		e.Prompt = prompt
 		return e
 	}
-	const none = ""
+	begun := events.TurnStarted{SessionID: session, TurnID: turn, MessageIDs: storetest.Must(events.NewMessageIDList([]events.MessageID{storetest.Must(events.ParseMessageID("00000000-0000-7000-9000-000000000001"))}))}
+	replaced := func(upTo int64) core.Event { return storetest.ContextReplaced(session, upTo, "SUMMARY") }
+	const none, text = "", "the replacement"
 	one, onOne, afresh := []core.Event{started(5), done("one")}, bound("one", events.StartedCompaction), bound("new", events.StartedCheckpoint)
 	received, unconfirmed := ended(events.PromptReceived), ended(events.PromptUnconfirmed)
 	for name, tc := range map[string]struct {
@@ -90,6 +92,18 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 		"a copy of the old one received, it done before": {[]core.Event{copied("copy", events.StartedCopy, "old"), received}, "copy", "one", 5},
 		"a copy of the old one unconfirmed":              {[]core.Event{copied("copy", events.StartedCopy, "old"), unconfirmed}, "old", "one", 5},
 
+		"replaced, over a compaction":                   {[]core.Event{replaced(9)}, "old", text, 9},
+		"replaced again":                                {[]core.Event{replaced(9), replaced(9)}, "old", text, 9},
+		"replaced, the text received":                   {[]core.Event{replaced(9), begun, afresh, received}, "new", none, 0},
+		"replaced, the text unconfirmed":                {[]core.Event{replaced(9), begun, afresh, unconfirmed}, "old", text, 9},
+		"replaced, never reached":                       {[]core.Event{replaced(9), begun, unconfirmed}, "old", text, 9},
+		"replaced during a turn":                        {[]core.Event{begun, replaced(9)}, "old", "one", 5},
+		"replaced during a turn that starts from text":  {[]core.Event{begun, replaced(9), afresh, received}, "new", text, 9},
+		"replaced during a turn on the compacted copy":  {[]core.Event{begun, onOne, replaced(9), received}, "one", text, 9},
+		"replaced during a turn that was never reached": {[]core.Event{begun, replaced(9), unconfirmed}, "old", text, 9},
+		"replaced during the first turn on a text":      {[]core.Event{replaced(9), begun, afresh, replaced(11), received}, "new", text, 11},
+		"compacted after a turn on the text":            {[]core.Event{replaced(9), begun, afresh, received, started(12), done("two")}, "new", "two", 12},
+
 		"lost, the history received":             {[]core.Event{afresh, received}, "new", none, 0},
 		"lost, the history unconfirmed":          {[]core.Event{afresh, unconfirmed}, "old", "one", 5},
 		"lost, a newer one done during the turn": {[]core.Event{started(7), afresh, done("two"), received}, "new", "two", 7},
@@ -112,6 +126,9 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 			}
 			if got.waiting != nil {
 				waiting, covers = got.waiting.id.String(), got.waiting.coversTo.Int()
+				if got.waiting.replacement {
+					waiting = text
+				}
 			}
 			if current != tc.current || waiting != tc.waiting || covers != tc.coversTo {
 				t.Errorf("on %q with %q covering to %d waiting; want %q, %q, %d", current, waiting, covers, tc.current, tc.waiting, tc.coversTo)

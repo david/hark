@@ -19,14 +19,19 @@ type binding struct {
 	compactionCovers events.LogPosition
 	// forked is set for a fork, whose first prompt always begins with a note.
 	forked bool
+	// next is a context replaced while a turn runs: that turn neither starts on it nor uses it up.
+	turnOpen bool
+	next     *target
 }
 
 // target is a runtime session, and the position from which on it was the session's: one that a fork's history has too
-// is shared with the fork. A waiting one has the session's log up to coversTo, in some form.
+// is shared with the fork. A waiting one has the session's log up to coversTo, in some form. One that is a replacement
+// has no runtime session yet: a new one starts from the checkpoint, which begins with the replacement's text.
 type target struct {
-	id       events.RuntimeSessionID
-	at       int64
-	coversTo events.LogPosition
+	id          events.RuntimeSessionID
+	at          int64
+	coversTo    events.LogPosition
+	replacement bool
 }
 
 // opening remembers the target that was used up when it was bound: a newer one, done during the turn, goes on waiting.
@@ -42,12 +47,22 @@ func bindingFact(value *binding) core.Fact {
 			_, b.forked = e.ForkedFrom.Session()
 			return b
 		}),
+		core.On(func(b binding, _ events.TurnStarted) binding { b.turnOpen = true; return b }),
 		core.OnPosition(binding.bound),
 		core.On(binding.turnEnded),
 		core.On(func(b binding, e events.CompactionStarted) binding { b.compactionCovers = e.CoversTo; return b }),
 		core.OnPosition(func(b binding, e events.SessionCompacted, position int64) binding {
 			if fork, ok := e.Fork.Fork(); ok {
 				b.waiting = &target{id: fork.RuntimeSessionID, at: position, coversTo: b.compactionCovers}
+			}
+			return b
+		}),
+		core.OnPosition(func(b binding, e events.ContextReplaced, position int64) binding {
+			replacement := &target{at: position, coversTo: e.UpTo, replacement: true}
+			if b.turnOpen {
+				b.next = replacement
+			} else {
+				b.waiting = replacement
 			}
 			return b
 		}),
@@ -70,10 +85,14 @@ func (b binding) bound(e events.RuntimeSessionBound, position int64) binding {
 // is no current one to go back to and the process on the opening one still runs: then it goes on there. In a log from
 // before hark bound again, it may have run on either.
 func (b binding) turnEnded(e events.TurnEnded) binding {
-	if e.Prompt == events.PromptUnconfirmed {
-		return b
+	if e.Prompt != events.PromptUnconfirmed {
+		b = b.opened()
 	}
-	return b.opened()
+	if b.next != nil {
+		b.waiting = b.next
+	}
+	b.turnOpen, b.next = false, nil
+	return b
 }
 
 func (b binding) opened() binding {

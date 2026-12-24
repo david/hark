@@ -53,6 +53,7 @@ func TestARequestIsRecordedOrRefusedWithNothingRecorded(t *testing.T) {
 		"waiting":              {with(turnStarted(turn2), requested), true, ErrCompacting{session}},
 		"running":              {with(requested, started), true, ErrCompacting{session}},
 		"nothing new":          {with(requested, started, compacted), true, sessions.ErrNothingToCompact{SessionID: session, Compacted: true}},
+		"replaced":             {with(storetest.ContextReplaced(session, 3, "SUMMARY")), true, sessions.ErrNothingToCompact{SessionID: session, Replaced: true}},
 		"nothing new answered": {with(requested, started, compacted, turnStarted(turn2), interrupted), true, sessions.ErrNothingToCompact{SessionID: session, Compacted: true}},
 	} {
 		t.Run(name, func(t *testing.T) {
