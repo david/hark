@@ -46,7 +46,10 @@ func TestAReplyHasNoMarkerAndEveryRowStartsInTheSecondColumn(t *testing.T) {
 func TestAReplyWrapsWhereYourOwnMessagesTextDoes(t *testing.T) {
 	for _, text := range []string{strings.Repeat("x", 90), strings.Repeat("some words of several lengths ", 3)} {
 		for _, width := range []int{12, 20, 33} {
-			_, mineRows := bandLines(text, width)
+			var mineRows []string
+			for _, row := range colored.messageText(text, width, nil, defaultTheme.you, 0).rows {
+				mineRows = append(mineRows, ansi.Strip(row))
+			}
 			var reply []string
 			for _, row := range replyRows(text, width) {
 				if ansi.StringWidth(row) > width-1 {

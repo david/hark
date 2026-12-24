@@ -140,7 +140,7 @@ func TestAReopenedSessionShowsTheOriginalDates(t *testing.T) {
 func TestALongWrittenMessageFromAnotherSessionShowsInFull(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.events(fromSession(1, "m1", "one\ntwo\nthree\nfour\n\tfive\n\n"))
-	want := []string{"Session abc", strings.Repeat("▄", 80), "one", "two", "three", "four", "five", "", noticeIcon + stamped}
+	want := []string{"Session abc", strings.Repeat("▄", 80), "one", "two", "three", "four", "    five", "", noticeIcon + stamped}
 	if got := m.block(t); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

@@ -46,9 +46,10 @@ func sameColor(a, b color.Color) bool {
 }
 
 // checkTitledColours holds every cell of a band with a title bar to the colours of its place in it.
-func checkTitledColours(t *testing.T, name string, rows []string, width int, c bandLook, k marks) {
+func checkTitledColours(t *testing.T, name string, rows []string, width int, c bandLook) {
 	t.Helper()
 	screen := cellsOf(rows, width)
+	k := c.marks
 	inks := []color.Color{c.text, c.icon, k.yellow, k.cyan, k.blue, k.green, k.dim}
 	for y := range rows {
 		for x := 0; x < width; x++ {
@@ -102,7 +103,7 @@ func TestAnotherSessionsNameIsABarAboveItsLongMessage(t *testing.T) {
 		if got := m.block(t); !slices.Equal(got, want) {
 			t.Errorf("titled %q: got %q, want %q", c.title, got, want)
 		}
-		checkTitledColours(t, c.title, m.lines[:m.ends[0]], 30, defaultTheme.other, defaultTheme.otherMarks)
+		checkTitledColours(t, c.title, m.lines[:m.ends[0]], 30, defaultTheme.other)
 	}
 }
 
@@ -115,7 +116,7 @@ func TestAnotherSessionsMarkdownIsRendered(t *testing.T) {
 	if got := insides(rows); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	screen, k := cellsOf(rows, 40), defaultTheme.otherMarks
+	screen, k := cellsOf(rows, 40), defaultTheme.other.marks
 	if done, plain := screen.CellAt(1, 3), screen.CellAt(5, 3); done.Style.Attrs&uv.AttrBold == 0 || plain.Style.Attrs&uv.AttrBold != 0 {
 		t.Errorf("only Done should be bold: %q", rows[3])
 	}
@@ -132,9 +133,9 @@ func TestAnotherSessionsMarkdownIsRendered(t *testing.T) {
 func TestAnotherSessionsBandHasNoGapsInItsColours(t *testing.T) {
 	text := marked + "\n\n\x1b[31;42mescaped\x1b[0m\ttab\r\nbell\x07"
 	for _, queued := range []bool{false, true} {
-		c, k := defaultTheme.other, defaultTheme.otherMarks
+		c := defaultTheme.other
 		if queued {
-			c, k = defaultTheme.otherQueued, defaultTheme.otherQueuedMarks
+			c = defaultTheme.otherQueued
 		}
 		it := theirs(text)
 		it.Queued = queued
@@ -146,7 +147,7 @@ func TestAnotherSessionsBandHasNoGapsInItsColours(t *testing.T) {
 					t.Fatalf("at %d, a row is %d wide: %q", width, ansi.StringWidth(row), ansi.Strip(row))
 				}
 			}
-			checkTitledColours(t, "queued or not", rows, width, c, k)
+			checkTitledColours(t, "queued or not", rows, width, c)
 			if joined := ansi.Strip(strings.Join(rows, "\n")); width >= 40 && (strings.Contains(joined, "**") || strings.Contains(joined, "`")) {
 				t.Errorf("at %d, Markdown shows raw:\n%s", width, joined)
 			}
@@ -165,10 +166,10 @@ func TestAQueuedMessagesColoursChangeWhenItsTurnStarts(t *testing.T) {
 		end := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▀") })
 		return m.lines[top : end+1]
 	}
-	checkTitledColours(t, "queued", block(), 60, defaultTheme.otherQueued, defaultTheme.otherQueuedMarks)
+	checkTitledColours(t, "queued", block(), 60, defaultTheme.otherQueued)
 	e.position, e.list = 2, nil
 	m.events(e.add("turn-ended.v1", `{"reason":"completed","errors":[]}`).add("turn-started.v1", `{"messageIds":["m1"]}`).list...)
-	checkTitledColours(t, "sent", block(), 60, defaultTheme.other, defaultTheme.otherMarks)
+	checkTitledColours(t, "sent", block(), 60, defaultTheme.other)
 }
 
 func TestAShortMessagesSenderIsALabelInFrontOfIt(t *testing.T) {
@@ -240,27 +241,33 @@ func TestACopyFromTheTitleBarStartsAtTheMessage(t *testing.T) {
 	}
 }
 
-func TestTheSendersColoursAreReadable(t *testing.T) {
+func TestTheBandsColoursAreReadable(t *testing.T) {
+	th := defaultTheme
 	for name, c := range map[string]struct {
 		look  bandLook
-		marks marks
 		least float64
 	}{
-		"sent":   {defaultTheme.other, defaultTheme.otherMarks, 4.5},
-		"queued": {defaultTheme.otherQueued, defaultTheme.otherQueuedMarks, 3},
+		"yours":       {th.you, 4.5},
+		"queued":      {th.youQueued, 3},
+		"not sent":    {th.unsent, 4.5},
+		"theirs":      {th.other, 4.5},
+		"queued, too": {th.otherQueued, 3},
 	} {
-		if brightness(c.look.title) >= brightness(c.look.fill) {
-			t.Errorf("%s: the title bar isn't darker", name)
+		if c.look.title != nil {
+			if brightness(c.look.title) >= brightness(c.look.fill) {
+				t.Errorf("%s: the title bar isn't darker", name)
+			}
+			if got := contrast(c.look.text, c.look.title); got < c.least {
+				t.Errorf("%s: the title's contrast is %.2f", name, got)
+			}
 		}
-		if got := contrast(c.look.text, c.look.title); got < c.least {
-			t.Errorf("%s: the title's contrast is %.2f", name, got)
-		}
-		for ink, fg := range map[string]color.Color{"yellow": c.marks.yellow, "cyan": c.marks.cyan, "blue": c.marks.blue, "green": c.marks.green} {
+		k := c.look.marks
+		for ink, fg := range map[string]color.Color{"yellow": k.yellow, "cyan": k.cyan, "blue": k.blue, "green": k.green} {
 			if got := contrast(fg, c.look.fill); got < c.least {
 				t.Errorf("%s %s: contrast %.2f, want at least %v", name, ink, got, c.least)
 			}
 		}
-		if got := contrast(c.marks.dim, c.look.fill); got < 2.5 {
+		if got := contrast(k.dim, c.look.fill); got < 2.5 {
 			t.Errorf("%s rules: contrast %.2f", name, got)
 		}
 	}
@@ -281,9 +288,10 @@ func checkNoControls(t *testing.T, text, drawn string, width int) {
 	}
 }
 
-func TestEntitiesPutNoControlCharactersInAnotherSessionsBand(t *testing.T) {
+func TestEntitiesPutNoControlCharactersInABand(t *testing.T) {
 	for _, text := range []string{"x &#27;[41mred y", "x &#27;]8;;http://evil&#7;click me", "a&#9;b"} {
 		checkNoControls(t, text, colored.draw(theirs(text), 40, nil, "planner"), 40)
+		checkNoControls(t, text, colored.render(mine(text), 40), 40)
 	}
 	// Inline HTML over two lines keeps them.
 	rows := insides(strings.Split(colored.draw(theirs("a <span\nclass=x> b"), 40, nil, "planner"), "\n"))
@@ -298,5 +306,16 @@ func TestAnUnterminatedEscapeLosesNoLines(t *testing.T) {
 	drag(t, m, 0, 0, 39, m.ends[0]-1)
 	if want := []string{"before\n\nlost line one\nlost line two"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
+	}
+
+	const text = "before\n\x1b]0;x\nlost line one\nlost line two"
+	m, copied = copying(t, 40)
+	m.events(fromYou(1, "m1", text))
+	if shown := ansi.Strip(strings.Join(m.lines, "\n")); !strings.Contains(shown, "lost line one") {
+		t.Errorf("your message lost lines: %q", shown)
+	}
+	drag(t, m, 0, 0, 39, m.ends[0]-1)
+	if !slices.Equal(*copied, []string{text}) {
+		t.Errorf("copied %q, want %q", *copied, text)
 	}
 }

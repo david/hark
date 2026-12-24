@@ -27,13 +27,31 @@ const (
 
 var markdownParser = goldmark.New(goldmark.WithExtensions(extension.GFM)).Parser()
 
+// Every line of a message shows: a line of "---" or "===" under text is no heading, and one such as
+// "[image 1]: broken" is no link reference definition, either of which would hide it.
+var messageParser = goldmark.New(goldmark.WithParser(parser.NewParser(
+	parser.WithBlockParsers(
+		util.Prioritized(parser.NewThematicBreakParser(), 200),
+		util.Prioritized(parser.NewListParser(), 300),
+		util.Prioritized(parser.NewListItemParser(), 400),
+		util.Prioritized(parser.NewCodeBlockParser(), 500),
+		util.Prioritized(parser.NewATXHeadingParser(), 600),
+		util.Prioritized(parser.NewFencedCodeBlockParser(), 700),
+		util.Prioritized(parser.NewBlockquoteParser(), 800),
+		util.Prioritized(parser.NewHTMLBlockParser(), 900),
+		util.Prioritized(parser.NewParagraphParser(), 1000),
+	),
+	parser.WithInlineParsers(parser.DefaultInlineParsers()...),
+)), goldmark.WithExtensions(extension.GFM)).Parser()
+
 type markdown struct {
 	ansi  bool
 	src   []byte
 	theme *theme
 	base  look
-	// message is set for a message's Markdown.
+	// message is set for a message's Markdown, and column is where the drawn paragraph starts in its source lines.
 	message bool
+	column  int
 }
 
 // A streaming reply only grows, so each delta re-parses it but draws again only the top-level blocks whose source
@@ -55,7 +73,11 @@ type cachedBlock struct {
 func (s styles) markdown(text string, width int, cache *blockCache) []string {
 	r := markdown{ansi: s.ansi, src: []byte(text), theme: s.theme, message: s.message}
 	pc := parser.NewContext()
-	doc := markdownParser.Parse(gtext.NewReader(r.src), parser.WithContext(pc))
+	parse := markdownParser
+	if s.message {
+		parse = messageParser
+	}
+	doc := parse.Parse(gtext.NewReader(r.src), parser.WithContext(pc))
 	if cache == nil {
 		return r.blocks(doc, width, 0)
 	}
@@ -145,7 +167,11 @@ func (r markdown) blankBefore(n ast.Node) bool {
 func (r markdown) block(n ast.Node, width, depth int) []string {
 	switch n := n.(type) {
 	case *ast.Paragraph, *ast.TextBlock:
-		return r.wrap(r.inlines(n, r.base), width)
+		var lead string
+		if r.message {
+			r.column, lead = r.margin(n)
+		}
+		return r.wrap(lead+r.inlines(n, r.base), width)
 	case *ast.Heading:
 		return r.wrap(r.inlines(n, r.heading(n.Level)), width)
 	case *ast.ThematicBreak:
@@ -178,6 +204,26 @@ func (r markdown) block(n ast.Node, width, depth int) []string {
 		return r.blocks(n, width, depth)
 	}
 	return r.wrap(r.source(n), width)
+}
+
+// A message keeps the indentation of its lines, as a pasted log has, which Markdown drops from a paragraph's: all of it
+// at the top level, and within a list or a quote what is past the first line's.
+func (r markdown) margin(n ast.Node) (column int, lead string) {
+	if n.Lines().Len() == 0 {
+		return 0, ""
+	}
+	start := n.Lines().At(0).Start
+	before := r.src[bytes.LastIndexByte(r.src[:start], '\n')+1 : start]
+	if n.Parent().Kind() == ast.KindDocument {
+		return 0, string(before)
+	}
+	return len(before), ""
+}
+
+// The indentation of the line after the one that pos is in, past the paragraph's column.
+func (r markdown) indentAfter(pos int) string {
+	_, next, _ := bytes.Cut(r.src[pos:], []byte("\n"))
+	return strings.Repeat(" ", max(0, len(next)-len(bytes.TrimLeft(next, " "))-r.column))
 }
 
 func (r markdown) source(n ast.Node) string {
@@ -347,6 +393,9 @@ func (r markdown) inline(b *strings.Builder, n ast.Node, p look) {
 			r.write(b, p, string(value))
 			if c.SoftLineBreak() || c.HardLineBreak() {
 				b.WriteByte('\n')
+				if r.message {
+					b.WriteString(r.indentAfter(c.Segment.Stop))
+				}
 			}
 		case *ast.String:
 			r.write(b, p, string(c.Value))

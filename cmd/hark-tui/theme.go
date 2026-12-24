@@ -26,8 +26,6 @@ type theme struct {
 
 	you, youQueued, unsent bandLook
 	other, otherQueued     bandLook
-	otherMarks             marks
-	otherQueuedMarks       marks
 	box                    boxLook
 	status                 fixedLook
 }
@@ -46,6 +44,16 @@ const (
 
 	errorRed = "#fb4934"
 )
+
+// The colours of the Markdown in messages' bands, as the terminal's 16 may not be readable on their fills: bright ones,
+// and muted ones for the queued bands. The colour of rules and table borders differs with the fill.
+func brightMarks(dim string) marks {
+	return marks{yellow: hex("#fabd2f"), cyan: hex("#8ec07c"), blue: hex("#93bccc"), green: hex("#b8bb26"), dim: hex(dim)}
+}
+
+func mutedMarks(dim string) marks {
+	return marks{yellow: hex("#d79921"), cyan: hex("#7aa874"), blue: hex("#76a0ac"), green: hex("#a5a31c"), dim: hex(dim)}
+}
 
 type boxLook struct{ fill, text, placeholder, selected color.Color }
 
@@ -72,17 +80,15 @@ var defaultTheme = theme{
 	number:   look{fg: ansi.Cyan},
 	code:     look{fg: ansi.Green},
 
-	you:       bandLook{fill: hex(greyFill), text: hex(greyText), icon: hex(greyIcon)},
-	youQueued: bandLook{fill: hex(dimGreyFill), text: hex(dimGreyText), icon: hex(dimGreyIcon)},
+	you:       bandLook{fill: hex(greyFill), text: hex(greyText), icon: hex(greyIcon), marks: brightMarks("#928374")},
+	youQueued: bandLook{fill: hex(dimGreyFill), text: hex(dimGreyText), icon: hex(dimGreyIcon), marks: mutedMarks(greyIcon)},
 	// errorRed is under 4.5:1 on the purple, so it is a little lighter there.
-	other:            bandLook{fill: hex("#43303f"), title: hex("#372733"), text: hex("#d5c4a1"), icon: hex("#b08a9b"), problem: hex("#fc7565")},
-	otherQueued:      bandLook{fill: hex("#342a32"), title: hex("#2c232a"), text: hex("#a89984"), icon: hex("#7d6170"), problem: hex(errorRed)},
-	otherMarks:       marks{yellow: hex("#fabd2f"), cyan: hex("#8ec07c"), blue: hex("#93bccc"), green: hex("#b8bb26"), dim: hex("#b08a9b")},
-	otherQueuedMarks: marks{yellow: hex("#d79921"), cyan: hex("#689d6a"), blue: hex("#6f99a6"), green: hex("#98971a"), dim: hex("#7d6170")},
+	other:       bandLook{fill: hex("#43303f"), title: hex("#372733"), text: hex("#d5c4a1"), icon: hex("#b08a9b"), problem: hex("#fc7565"), marks: brightMarks("#b08a9b")},
+	otherQueued: bandLook{fill: hex("#342a32"), title: hex("#2c232a"), text: hex("#a89984"), icon: hex("#7d6170"), problem: hex(errorRed), marks: mutedMarks("#7d6170")},
 	// Gruvbox's fg4, between the text and faint, which some terminals draw too dark for text read at a glance.
 	status: fixedLook{fg: hex("#a89984")},
 	box:    boxLook{hex(greyFill), hex(greyText), hex("#928374"), hex("#504945")},
-	unsent: bandLook{fill: hex("#5d2725"), text: hex("#ebdbb2"), icon: hex(errorRed), problem: hex(errorRed)},
+	unsent: bandLook{fill: hex("#5d2725"), text: hex("#ebdbb2"), icon: hex(errorRed), problem: hex(errorRed), marks: brightMarks("#a89984")},
 }
 
 // with draws o over l: o's attributes are added, and its colours replace l's.
@@ -172,10 +178,12 @@ func (t *theme) input(s textarea.Styles) textarea.Styles {
 
 // A band's fill is drawn as a foreground by the █, ▅, ▄ and ▀ cells and as the background of its text and icon. title
 // is the darker fill of the sender's name, which only another session's band has.
-type bandLook struct{ fill, title, text, icon, problem color.Color }
+type bandLook struct {
+	fill, title, text, icon, problem color.Color
+	marks                            marks
+}
 
-// marks are the colours of the Markdown in another session's message, as the terminal's 16 may not be readable on its
-// fill.
+// marks are the colours that Markdown's roles take in a band.
 type marks struct{ yellow, cyan, blue, green, dim color.Color }
 
 func (t theme) marked(k marks) *theme {

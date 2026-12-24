@@ -398,8 +398,10 @@ by accident.
   styles), in the terminal's 16 colours only, so light and dark terminals
   need no detection. The exceptions are the message bands, the input's box and
   the status bar, whose roles hold fixed colours, mostly Gruvbox dark, until
-  light/dark themes land. So does the Markdown in another session's message, as
-  the 16 colours may not be readable on its band. No chroma: +5.3
+  light/dark themes land. So does the Markdown in messages, yours too, as the
+  16 colours may not be readable on their bands. A message's Markdown, unlike a
+  reply's, has no setext headings or link reference definitions, which would
+  hide a line of a pasted log. Your message still copies as you typed it. No chroma: +5.3
   MB, and its themes bring that problem back.
 - Image thumbnails are Bubble Tea's own `View.Images`, which uses kitty's
   Unicode placeholders, so they scroll with the text and survive redraws, and

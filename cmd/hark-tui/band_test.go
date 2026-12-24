@@ -175,7 +175,7 @@ func TestACopyOfAMessageHoldsOnlyItsText(t *testing.T) {
 		t.Fatalf("set up: no footer: %q", ansi.Strip(m.lines[4]))
 	}
 	drag(t, m, 0, 0, 25, 5)
-	if want := []string{"alpha beta gamma delta\nepsilon"}; !slices.Equal(copied, want) {
+	if want := []string{"alpha beta gamma delta epsilon"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
 }
