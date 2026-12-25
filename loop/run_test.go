@@ -61,6 +61,45 @@ func TestARunAskedForAsATurnIsAboutToStartWaitsForItsEnd(t *testing.T) {
 	}
 }
 
+// The worker of the turn that ended goes away between the pass's look at the first run and its look for turns to start:
+// while the second run, whose asker is gone, is failed.
+func TestARunStartsBeforeTheNextTurnEvenIfTheLastOnesWorkerLeavesMidPass(t *testing.T) {
+	store, arm := gapStore(t)
+	agent := storetest.Must(events.ParseSessionID("00000000-0000-7000-8000-000000000002"))
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), storetest.SessionCreated(agent.String()))
+	m := start(t, store, replying)
+	// The second send waits for the manager's first pass to end.
+	m.wake <- struct{}{}
+	m.wake <- struct{}{}
+	w, err := m.newWorker(session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waiting, orphan := holding, holding
+	waiting.HoldNextTurn, orphan.HoldNextTurn = events.NewHold(false), events.NewHold(false)
+	orphan.RunID = storetest.Must(events.ParseRunID("00000000-0000-7000-9000-0000000000bb"))
+
+	// No pass gets by the first run until the lock is free.
+	m.mu.Lock()
+	m.workers[session] = w
+	message(t, store, 1)
+	storetest.Given(t, store, waiting)
+	err = core.Execute(t.Context(), store, agent.Actor(), core.NoClient(), func() ([]core.Event, error) {
+		return []core.Event{orphan, events.SessionArchived{SessionID: agent}}, nil
+	})
+	arm(func() { m.finished(w) })
+	m.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	await(t, store, "turn-ended.v1", 1)
+	await(t, store, "run-started.v1", 1)
+
+	if got := types(t, store); strings.Index(got, "run-started") > strings.Index(got, "turn-started") {
+		t.Errorf("the run waited for the next turn: %s", got)
+	}
+}
+
 // A run can be recorded as started without a command, as when the database fails while it answers.
 func TestARunThatThisServerDoesNotRunEndsAndFreesTheNextTurn(t *testing.T) {
 	store := storetest.NewStore(t)

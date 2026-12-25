@@ -52,10 +52,11 @@ func (p *projection) run(id events.RunID) *run {
 	return p.runs[i]
 }
 
-// held says whether the next turn waits for a command. One that was asked for during a turn holds only the turn after
-// it, as it starts once that turn has ended.
+// held says whether the next turn waits for a command: for its end if that was asked for, and always for its start. The
+// last turn's worker may leave just after reconcileRuns saw it, and the next turn would then start before the command.
+// One that was asked for during a turn holds only the turn after it, as it starts once that turn has ended.
 func (p *projection) held() bool {
-	return slices.ContainsFunc(p.runs, func(r *run) bool { return r.hold })
+	return slices.ContainsFunc(p.runs, func(r *run) bool { return r.hold || !r.started })
 }
 
 // gone says why the session that asked for the run can't act any more, if so.
