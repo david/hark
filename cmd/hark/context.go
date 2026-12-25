@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/json/jsontext"
+	"errors"
 	"flag"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
+	"unicode/utf8"
 
 	"hark/client"
 	"hark/events"
@@ -74,4 +78,83 @@ func requestCwd(cwd string) (string, error) {
 		return "", err
 	}
 	return client.RequestCwd(server, cwd)
+}
+
+var contextReplaceCommand = command{
+	name:    "context replace",
+	args:    "--session ID --up-to N [--runtime-session RID] [--cost USD] [--usage JSON]",
+	summary: `→ {"position"}. Replace what the model sees of a session up to log position N with the text on standard input, such as your own summary, from its next turn on; the log keeps everything.`,
+	about: `Read a text from standard input and have it stand for all that happened in session ID up to log position N. Print {"sessionId":"...","position":M}, the position of the context-replaced event it recorded, which holds the text. With a summary from any program:
+
+  hark session history ID > h.json
+  jq -r .text h.json | my-model "Summarise this" |
+    hark context replace --session ID --up-to $(jq .upTo h.json)
+
+The next turn to start gets a new runtime session that begins with a note that the conversation was replaced and how to search the full history, then the text, then the turns after N as text, then its new messages. A turn that is running goes on unchanged and is one of the turns after N. The text also counts when the runtime later loses its session: hark then starts again from it, not from the whole history. If the first turn on the text fails before the model has surely received it, the next turn gets it again. A fork made afterwards has the replacement too; one made before doesn't. The new session starts with a cold prompt cache.
+
+The session keeps its ID, title and log: message read, events and tui still show every message, and tui adds the line "context replaced".
+
+To try another text, give the same N again: the latest replacement wins. To undo a replacement, replace it with the conversation itself:
+
+  hark session history --all --fit ID > all.json
+  jq -r .text all.json |
+    hark context replace --session ID --up-to $(jq .upTo all.json)
+
+The model then gets the conversation back as text, with long command output cut off, and a very long conversation shortened, which the text marks and "shortened":true in all.json tells.
+
+The text may be at most 300 KB (307200 bytes). A longer one is refused, never cut, and nothing changes; the --fit of hark session history shortens what that prints. The text and the turns after it are kept to about 400 KB together. When those turns don't fit, the oldest commands and their output are left out first, then replies before a turn's last one, then all but the start of long messages, and at last whole turns; the text is never cut, and the model is told that something is missing and how to find it in the log.
+
+--runtime-session RID replaces the context with a runtime's own session instead of a text; nothing is read from standard input. With the claude-code runtime, RID is the ID of a Claude Code session, in the session's own directory. Hand over a copy that nothing else uses: the next turn goes on in it and writes to it. Never give the session's own, which hark session show prints as "runtimeSession". hark refuses an RID that a session of its own already uses, and can't know of any other use. The turn first gets a note that the conversation was replaced and how to search the full history, then the turns after N as text. hark doesn't look whether RID exists: when the runtime doesn't have it as the turn starts, or refuses it, the turn starts a new runtime session from the latest text that replaced the context, or else from the whole history, as text, kept to about 400 KB.
+
+--cost and --usage say what making the replacement cost, for the totals of hark session show; without them, context-replaced has "unknown".
+
+It is refused for a blank text; a killed session; a position past the end of the log; one in the middle of a turn, or past a turn that the model may not have received (it failed or was stopped before the model answered) and not past a later one that it did, where the error names the nearest usable one; and one before the end of an earlier replacement. An archived session is accepted, and uses the replacement once it is unarchived. Of a replacement and a hark session compact, the later one counts: replacing the context makes a compaction that is running or waiting fail, and the session can't be compacted until the model has answered a turn on the new context.`,
+	run: contextReplace,
+}
+
+func contextReplace(fs *flag.FlagSet, args []string, out io.Writer) error {
+	session := fs.String("session", "", "the `ID` of the session whose context to replace")
+	upTo := fs.Int64("up-to", 0, "the log position up to which the replacement stands for the conversation: upTo of hark session history, or of runtimeSession in hark session show")
+	runtimeSession := fs.String("runtime-session", "", "the ID, `RID`, of a runtime session to go on in, which nothing else uses (default: replace with the text on standard input)")
+	body := map[string]any{}
+	fs.Func("cost", "what making the replacement cost, in `USD` (default: unknown)", func(raw string) error {
+		cost, err := strconv.ParseFloat(raw, 64)
+		body["costUsd"] = cost
+		return err
+	})
+	fs.Func("usage", "the tokens that making the replacement used, as `JSON`: {\"inputTokens\",\"outputTokens\",\"cacheReadTokens\",\"cacheCreationTokens\"} (default: unknown)", func(raw string) error {
+		body["usage"] = jsontext.Value(raw)
+		if !jsontext.Value(raw).IsValid() {
+			return errors.New("not JSON")
+		}
+		return nil
+	})
+	if _, err := parse(fs, args, 0); err != nil {
+		return err
+	}
+	if *session == "" {
+		return usageError{errors.New("--session is required")}
+	}
+	if *upTo == 0 {
+		return usageError{errors.New("--up-to is required")}
+	}
+	body["upTo"] = *upTo
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "runtime-session" })
+	if given {
+		if *runtimeSession == "" {
+			return usageError{errors.New("--runtime-session is blank")}
+		}
+		body["runtimeSessionId"] = *runtimeSession
+	} else {
+		text, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return err
+		}
+		if !utf8.Valid(text) {
+			return errors.New("the text on standard input is not valid UTF-8")
+		}
+		body["text"] = string(text)
+	}
+	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(*session)+"/context", body)
 }

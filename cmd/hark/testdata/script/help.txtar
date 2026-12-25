@@ -82,7 +82,7 @@ session   create, fork, inspect, title, compact, interrupt, kill and archive ses
 message   give a session a message; read its replies
 events    a session's raw event log, or every session's; --follow for live; events append: record your own client:NAME event
 run       run a command once a session's turn has ended, such as one that forks yourself
-context   what a new session in DIR would load; context add FILE: load a file, get its changes
+context   what a new session in DIR would load; context add FILE: load a file, get its changes; context replace: give a session a summary in place of its history
 skill     skill add NAME: load a skill's instructions
 mw        try bash middleware; mw exec is the innermost step the server runs
 server    server run: the user starts it (systemd), agents don't; server version: the running one's (hark --version: this program's)
@@ -115,10 +115,7 @@ hark session compact ID
     → {"position"}. Shrink what the model receives of a session's history to a summary, from its next turn on; the log keeps everything.
 
 hark session history [--all] [--fit] ID
-    → {"upTo","shortened","text"}. A session's conversation as one text, and the log position it reaches: what to summarise for session replace-context.
-
-hark session replace-context ID --up-to N [--cost USD] [--usage JSON]
-    → {"position"}. Replace what the model sees of a session up to log position N with the text on standard input, such as your own summary, from its next turn on; the log keeps everything.
+    → {"upTo","shortened","text"}. A session's conversation as one text, and the log position it reaches: what to summarise for context replace.
 
 hark session interrupt ID
     → {"interrupted"}. Stop a session's running turn; its queued messages start the next one.

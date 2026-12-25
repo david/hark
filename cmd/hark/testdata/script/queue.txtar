@@ -22,7 +22,7 @@ stdout '"messageIds":\["[0-9a-f-]{36}","[0-9a-f-]{36}"\]'
 exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
 stdout '"text":"user: two\\nuser: three"'
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"context":\{[^}]*\},"totals":'
+stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"runtimeSession":"none","context":\{[^}]*\},"totals":'
 
 -- turns.txt --
 bash {"command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go"}

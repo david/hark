@@ -2,6 +2,7 @@ package events
 
 import (
 	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -37,6 +38,51 @@ func (t ReplacementText) MarshalText() ([]byte, error) {
 func (t *ReplacementText) UnmarshalText(raw []byte) (err error) {
 	*t, err = ParseReplacementText(string(raw))
 	return err
+}
+
+// ReplacementContent is what a context is replaced with: a text, or a runtime session that has the conversation in some
+// other form, such as a compacted copy of the one the session was on.
+type ReplacementContent struct {
+	text           ReplacementText
+	runtimeSession RuntimeSessionID
+}
+
+func ReplacedWithText(text ReplacementText) ReplacementContent {
+	return ReplacementContent{text: text}
+}
+
+func ReplacedWithRuntimeSession(id RuntimeSessionID) ReplacementContent {
+	return ReplacementContent{runtimeSession: id}
+}
+
+func (c ReplacementContent) Text() (ReplacementText, bool) {
+	return c.text, c.text != ReplacementText{}
+}
+
+func (c ReplacementContent) RuntimeSession() (RuntimeSessionID, bool) {
+	return c.runtimeSession, c.runtimeSession != RuntimeSessionID{}
+}
+
+type replacementContent struct {
+	Text             ReplacementText  `json:"text,omitzero"`
+	RuntimeSessionID RuntimeSessionID `json:"runtimeSessionId,omitzero"`
+}
+
+func (c ReplacementContent) MarshalJSONTo(enc *jsontext.Encoder) error {
+	return json.MarshalEncode(enc, replacementContent{c.text, c.runtimeSession})
+}
+
+func (c *ReplacementContent) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	var raw replacementContent
+	if err := json.UnmarshalDecode(dec, &raw, json.RejectUnknownMembers(true)); err != nil {
+		return err
+	}
+	*c = ReplacementContent{raw.Text, raw.RuntimeSessionID}
+	_, text := c.Text()
+	if _, runtimeSession := c.RuntimeSession(); text == runtimeSession {
+		return errors.New("a context is replaced with either a text or a runtimeSessionId")
+	}
+	return nil
 }
 
 // ReplacementUsage is what making a replacement used, or unknown when its maker didn't say.
@@ -118,13 +164,13 @@ func readUnknown(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// ContextReplaced has Text stand for all that happened in the session up to UpTo, from the next turn to start on.
+// ContextReplaced has Content stand for all that happened in the session up to UpTo, from the next turn to start on.
 type ContextReplaced struct {
-	SessionID SessionID        `json:"sessionId"`
-	UpTo      LogPosition      `json:"upTo"`
-	Text      ReplacementText  `json:"text"`
-	Usage     ReplacementUsage `json:"usage"`
-	CostUSD   ReplacementCost  `json:"costUsd"`
+	SessionID SessionID          `json:"sessionId"`
+	UpTo      LogPosition        `json:"upTo"`
+	Content   ReplacementContent `json:"content"`
+	Usage     ReplacementUsage   `json:"usage"`
+	CostUSD   ReplacementCost    `json:"costUsd"`
 }
 
 func (ContextReplaced) Type() string {

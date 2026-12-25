@@ -27,7 +27,7 @@ func turnID(n int) events.TurnID {
 }
 
 func command(id events.SessionID, upTo int64) Command {
-	return storetest.Must(Parse(id, upTo, "SUMMARY", events.UnknownReplacementUsage(), events.UnknownReplacementCost()))
+	return storetest.Must(Parse(id, upTo, "SUMMARY", "", events.UnknownReplacementUsage(), events.UnknownReplacementCost()))
 }
 
 func TestAPositionBetweenTurnsIsTakenAndAnyOtherRefusedWithNothingRecorded(t *testing.T) {
@@ -129,6 +129,23 @@ func TestAForksContextIsReplacedOverWhatItInheritedToo(t *testing.T) {
 		if _, err := Handle(t.Context(), store, core.UserActor(), core.NoClient(), command(fork, tc.upTo)); err != tc.want {
 			t.Errorf("up to %d: got %v, want %v", tc.upTo, err, tc.want)
 		}
+	}
+}
+
+func TestARuntimeSessionThatASessionUsesIsRefusedWhicheverSessionThatIs(t *testing.T) {
+	store := storetest.NewStore(t)
+	id := func(raw string) events.RuntimeSessionID { return storetest.Must(events.ParseRuntimeSessionID(raw)) }
+	bound := events.RuntimeSessionBound{SessionID: fork, TurnID: turnID(9), RuntimeSessionID: id("bound"), Start: events.StartedNew, CopyOf: events.NoCopy()}
+	storetest.Given(t, store, storetest.SessionCreated(forkID), bound, storetest.HandedOver(fork, 1, "given"), storetest.SessionCreated(sessionID))
+	storetest.Given(t, store, storetest.Turn(session, turnID(1), message)...)
+	for raw, want := range map[string]error{"bound": ErrRuntimeSessionUsed{id("bound"), fork}, "given": ErrRuntimeSessionUsed{id("given"), fork}, "free": nil} {
+		command := storetest.Must(Parse(session, 6, "", raw, events.UnknownReplacementUsage(), events.UnknownReplacementCost()))
+		if _, err := Handle(t.Context(), store, core.UserActor(), core.NoClient(), command); err != want {
+			t.Errorf("%s: got %v, want %v", raw, err, want)
+		}
+	}
+	if _, err := Parse(session, 6, "SUMMARY", "free", events.UnknownReplacementUsage(), events.UnknownReplacementCost()); err != ErrTwoReplacements {
+		t.Errorf("a text and a runtime session: got %v, want %v", err, ErrTwoReplacements)
 	}
 }
 

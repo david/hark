@@ -630,10 +630,11 @@ func (a *api) replaceContext(w http.ResponseWriter, r *http.Request, c caller) e
 		return err
 	}
 	body := struct {
-		UpTo    int64                   `json:"upTo"`
-		Text    string                  `json:"text"`
-		Usage   events.ReplacementUsage `json:"usage"`
-		CostUSD events.ReplacementCost  `json:"costUsd"`
+		UpTo             int64                   `json:"upTo"`
+		Text             string                  `json:"text"`
+		RuntimeSessionID string                  `json:"runtimeSessionId"`
+		Usage            events.ReplacementUsage `json:"usage"`
+		CostUSD          events.ReplacementCost  `json:"costUsd"`
 	}{Usage: events.UnknownReplacementUsage(), CostUSD: events.UnknownReplacementCost()}
 	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
 		if errors.As(err, new(*http.MaxBytesError)) {
@@ -641,7 +642,7 @@ func (a *api) replaceContext(w http.ResponseWriter, r *http.Request, c caller) e
 		}
 		return badRequest(err)
 	}
-	command, err := replace_context.Parse(id, body.UpTo, body.Text, body.Usage, body.CostUSD)
+	command, err := replace_context.Parse(id, body.UpTo, body.Text, body.RuntimeSessionID, body.Usage, body.CostUSD)
 	if err != nil {
 		return badRequest(err)
 	}

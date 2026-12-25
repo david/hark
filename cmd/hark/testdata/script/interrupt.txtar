@@ -20,7 +20,7 @@ exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appe
 stdout '"text":"user: two"'
 ! stdout '"text":"never"'
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"context":\{[^}]*\},"totals":'
+stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"runtimeSession":"none","context":\{[^}]*\},"totals":'
 
 # Interrupting an idle session changes nothing, and interrupting twice still
 # ends a turn once.

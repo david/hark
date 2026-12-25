@@ -61,11 +61,18 @@ func TurnEnded(session events.SessionID, turn events.TurnID) events.TurnEnded {
 	}
 }
 
+// HandedOver is a context replaced with a runtime session.
+func HandedOver(session events.SessionID, upTo int64, id string) events.ContextReplaced {
+	replaced := ContextReplaced(session, upTo, "unused")
+	replaced.Content = events.ReplacedWithRuntimeSession(Must(events.ParseRuntimeSessionID(id)))
+	return replaced
+}
+
 func ContextReplaced(session events.SessionID, upTo int64, text string) events.ContextReplaced {
 	return events.ContextReplaced{
 		SessionID: session,
 		UpTo:      Must(events.NewLogPosition(upTo)),
-		Text:      Must(events.ParseReplacementText(text)),
+		Content:   events.ReplacedWithText(Must(events.ParseReplacementText(text))),
 		Usage:     events.UnknownReplacementUsage(),
 		CostUSD:   events.UnknownReplacementCost(),
 	}

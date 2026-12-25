@@ -8,54 +8,54 @@ exec sh say.sh $ID two
 exec sh -c 'hark events $ID --type turn-ended | jq .position > ends; hark events $ID --type turn-started | jq .position > starts'
 
 # In the middle of a turn, the error names the nearest position outside it.
-exec sh -c 'n=$(tail -n 1 starts); echo TEXT | hark session replace-context $ID --up-to $n 2>err; test $? = 1; echo "error: position $n is in the middle of a turn; the nearest usable one is $((n - 1))" | cmp - err'
-exec sh -c 'n=$(head -n 1 ends); echo TEXT | hark session replace-context $ID --up-to $((n - 1)) 2>err; test $? = 1; echo "error: position $((n - 1)) is in the middle of a turn; the nearest usable one is $n" | cmp - err'
+exec sh -c 'n=$(tail -n 1 starts); echo TEXT | hark context replace --session $ID --up-to $n 2>err; test $? = 1; echo "error: position $n is in the middle of a turn; the nearest usable one is $((n - 1))" | cmp - err'
+exec sh -c 'n=$(head -n 1 ends); echo TEXT | hark context replace --session $ID --up-to $((n - 1)) 2>err; test $? = 1; echo "error: position $((n - 1)) is in the middle of a turn; the nearest usable one is $n" | cmp - err'
 
 stdin text
-! exec hark session replace-context $ID --up-to 9999
+! exec hark context replace --session $ID --up-to 9999
 stderr '^error: position 9999 is past the end of the log; hark session history prints a usable one$'
 stdin text
-! exec hark session replace-context $ID --up-to -1
+! exec hark context replace --session $ID --up-to -1
 stderr '^error: log position -1 is not at least 1$'
 stdin text
-! exec hark session replace-context $ID
+! exec hark context replace --session $ID
 stderr '^error: --up-to is required$'
 stdin blank
-! exec hark session replace-context $ID --up-to 5
+! exec hark context replace --session $ID --up-to 5
 stderr '^error: the text to replace the context with is blank$'
 stdin text
-! exec hark session replace-context $ID --up-to 5 --usage '{"inputTokens":1}'
+! exec hark context replace --session $ID --up-to 5 --usage '{"inputTokens":1}'
 stderr '^error: .*usage needs inputTokens, outputTokens'
 stdin text
-! exec hark session replace-context $ID --up-to 5 --cost -1
+! exec hark context replace --session $ID --up-to 5 --cost -1
 stderr '^error: .*cost -1 is not a non-negative number$'
 stdin text
-! exec hark session replace-context 00000000-0000-7000-8000-000000000099 --up-to 1
+! exec hark context replace --session 00000000-0000-7000-8000-000000000099 --up-to 1
 stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
-! exec sh -c 'head -c 307201 /dev/zero | tr ''\0'' x | hark session replace-context $ID --up-to $(tail -n 1 ends)'
+! exec sh -c 'head -c 307201 /dev/zero | tr ''\0'' x | hark context replace --session $ID --up-to $(tail -n 1 ends)'
 stderr '^error: the text is 307201 bytes; the text to replace the context with may be at most 307200 \(300 KB\), so shorten it; hark session history --fit does that to what it prints$'
-! exec sh -c 'head -c 9000000 /dev/zero | tr ''\0'' x | hark session replace-context $ID --up-to $(tail -n 1 ends)'
+! exec sh -c 'head -c 9000000 /dev/zero | tr ''\0'' x | hark context replace --session $ID --up-to $(tail -n 1 ends)'
 stderr '^error: the request is over 8388608 bytes; the text to replace the context with may be at most 307200 \(300 KB\), so shorten it; hark session history --fit does that to what it prints$'
-! exec sh -c 'printf "\\377" | hark session replace-context $ID --up-to $(tail -n 1 ends)'
+! exec sh -c 'printf "\\377" | hark context replace --session $ID --up-to $(tail -n 1 ends)'
 stderr '^error: the text on standard input is not valid UTF-8$'
 exec hark events $ID --type context-replaced
 ! stdout .
 
 # One that reaches less far than the last would bring back what that left out.
-exec sh -c 'echo ALL | hark session replace-context $ID --up-to $(tail -n 1 ends)'
-exec sh -c 'n=$(tail -n 1 ends); echo TEXT | hark session replace-context $ID --up-to $(head -n 1 ends) 2>err; test $? = 1; echo "error: the context of session $ID is already replaced up to position $n; use that position or a later one" | cmp - err'
+exec sh -c 'echo ALL | hark context replace --session $ID --up-to $(tail -n 1 ends)'
+exec sh -c 'n=$(tail -n 1 ends); echo TEXT | hark context replace --session $ID --up-to $(head -n 1 ends) 2>err; test $? = 1; echo "error: the context of session $ID is already replaced up to position $n; use that position or a later one" | cmp - err'
 
 # An archived session takes the text for when it is unarchived. A killed one has
 # no next turn.
 exec hark session archive $ID
-exec sh -c 'echo ARCHIVED | hark session replace-context $ID --up-to $(hark session history $ID | jq .upTo)'
+exec sh -c 'echo ARCHIVED | hark context replace --session $ID --up-to $(hark session history $ID | jq .upTo)'
 exec hark session unarchive $ID
 exec sh say.sh $ID three
 exec sh chat.sh $ID
 cmp stdout chat
 exec hark session kill $ID
 stdin text
-! exec hark session replace-context $ID --up-to 5
+! exec hark context replace --session $ID --up-to 5
 stderr '^error: session 00000000-0000-7000-8000-000000000001 is killed$'
 exec hark events $ID --type context-replaced
 stdout -count=2 '"type"'

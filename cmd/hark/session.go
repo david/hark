@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,9 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"hark/client"
 )
@@ -95,7 +92,7 @@ func sessionFork(fs *flag.FlagSet, args []string, out io.Writer) error {
 	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(positional[0])+"/fork", map[string]string{"title": *title})
 }
 
-const contextAbout = ` "context" is how full the session's context is, {"used","window","left","added"}. "used" is the tokens the session held at the last request to the model of its latest turn (turn-ended's contextTokens: input and cached tokens, without that request's reply); a turn in which the model answered nothing doesn't change it, and a running turn counts only once it ends. "window" is the model's context window in tokens, as the runtime last reported it. "left" is the percentage of the window still free, 0 to 100. "added" is how much the latest turn added: its "used" less the one of the turn before, so that turn's messages, commands and output and the earlier turn's last reply; it can be negative. What isn't known is "none": "used" before the model has answered a turn, "window" when the runtime never reported one (the scripted one doesn't), "left" without both, and "added" for a first turn, which has no earlier size to compare with (its "used" is all it holds, system prompt included), or one that had to start a new runtime session from hark's history. After a compaction "used" is "compacted", and after hark session replace-context "replaced", and "left" and "added" are "none", until a turn on the new context ends: the old size no longer holds, and a turn that ran beside the change doesn't count. That first turn gives "used" again, with "added" "none". In jq a string compares as greater than any number, so test .context.used | numbers.`
+const contextAbout = ` "context" is how full the session's context is, {"used","window","left","added"}. "used" is the tokens the session held at the last request to the model of its latest turn (turn-ended's contextTokens: input and cached tokens, without that request's reply); a turn in which the model answered nothing doesn't change it, and a running turn counts only once it ends. "window" is the model's context window in tokens, as the runtime last reported it. "left" is the percentage of the window still free, 0 to 100. "added" is how much the latest turn added: its "used" less the one of the turn before, so that turn's messages, commands and output and the earlier turn's last reply; it can be negative. What isn't known is "none": "used" before the model has answered a turn, "window" when the runtime never reported one (the scripted one doesn't), "left" without both, and "added" for a first turn, which has no earlier size to compare with (its "used" is all it holds, system prompt included), or one that had to start a new runtime session from hark's history. After a compaction "used" is "compacted", and after hark context replace "replaced", and "left" and "added" are "none", until a turn on the new context ends: the old size no longer holds, and a turn that ran beside the change doesn't count. That first turn gives "used" again, with "added" "none". In jq a string compares as greater than any number, so test .context.used | numbers.`
 
 var sessionListCommand = command{
 	name:           "session list",
@@ -150,7 +147,7 @@ var sessionShowCommand = command{
 	inSystemPrompt: true,
 	args:           "ID",
 	summary:        `→ one session: title, status, model, effort, context size, pending messages, totals, system prompt. Check on a session.`,
-	about:          "Print one session as JSON: its title, its model and effort, its system prompt and the rest of what session list shows, its pending messages, its context and its totals, and \"home\", the server's home folder." + contextAbout,
+	about:          "Print one session as JSON: its title, its model and effort, its system prompt and the rest of what session list shows, its pending messages, its context and its totals, and \"home\", the server's home folder. \"runtimeSession\" is the runtime's own session that holds the conversation, {\"id\",\"upTo\"}, which with the claude-code runtime is a Claude Code session: a copy of it (never the session itself) can be changed and handed over with hark context replace, up to the log position upTo, the end of the last turn it surely received. It is \"none\" before the model has answered a turn, while a replaced context waits for the next turn, and with the scripted runtime." + contextAbout,
 	run:            sessionShow,
 }
 
@@ -170,7 +167,7 @@ var sessionCompactCommand = command{
 
 The server copies the session's Claude Code session and runs /compact on the copy. The session is never blocked: its turns carry on with the whole history, and the first turn to start once the copy is done runs on the copy, with a note that says so and how to search the full history, and the turns that happened meanwhile, added as text. The session keeps its ID, title and log: message read, events and tui still show every message. If it fails, compaction-failed says why, {"sessionId","error"}, and the session goes on as before; a server that stops midway makes it fail too, but a compaction still waiting for a turn to end outlives a restart. A compaction costs a request, however small the session is; session show counts what it used and cost in the totals.
 
-A session with a turn running can be compacted, its own from its own bash too: that turn runs on to its end with its context, and the compaction then starts and covers it, also when it was interrupted. Messages already waiting start the next turn at once, on the whole history. A turn stopped before the model answered anything isn't covered, so its messages are part of what the next turn gets as text. That text is kept to about 400 KB: the oldest commands and their output are left out first, never a whole message, though a very long one may be cut off. It is refused for a killed or archived session, one already being compacted or waiting to be, one the model has answered no turn of since it was created, last compacted or had its context replaced (hark session replace-context), unless a turn is running, and a session on the scripted runtime. Killing the session stops its compaction, and one still waiting fails when the session is killed or archived. Replacing the session's context makes a compaction fail that is running or waiting, as the replacement counts.`,
+A session with a turn running can be compacted, its own from its own bash too: that turn runs on to its end with its context, and the compaction then starts and covers it, also when it was interrupted. Messages already waiting start the next turn at once, on the whole history. A turn stopped before the model answered anything isn't covered, so its messages are part of what the next turn gets as text. That text is kept to about 400 KB: the oldest commands and their output are left out first, never a whole message, though a very long one may be cut off. It is refused for a killed or archived session, one already being compacted or waiting to be, one the model has answered no turn of since it was created, last compacted or had its context replaced (hark context replace), unless a turn is running, and a session on the scripted runtime. Killing the session stops its compaction, and one still waiting fails when the session is killed or archived. Replacing the session's context makes a compaction fail that is running or waiting, as the replacement counts.`,
 	run: sessionCompact,
 }
 
@@ -185,12 +182,12 @@ func sessionCompact(fs *flag.FlagSet, args []string, out io.Writer) error {
 var sessionHistoryCommand = command{
 	name:    "session history",
 	args:    "[--all] [--fit] ID",
-	summary: `→ {"upTo","shortened","text"}. A session's conversation as one text, and the log position it reaches: what to summarise for session replace-context.`,
-	about: `Print session ID's conversation as text, {"upTo":N,"shortened":false,"text":"..."}: its finished turns, oldest first, with who sent each message, the replies, and each command with its exit status and output. upTo is the log position the text reaches, to give to hark session replace-context. It ends with the last turn that the model is known to have received. A turn that is running isn't in it, so it works while the session is busy; so it does for a killed or archived session. Nor are later turns that failed or were stopped before the model answered: the session's next turn tells the model their messages again, also after a replacement. A fork's text starts with what it inherited.
+	summary: `→ {"upTo","shortened","text"}. A session's conversation as one text, and the log position it reaches: what to summarise for context replace.`,
+	about: `Print session ID's conversation as text, {"upTo":N,"shortened":false,"text":"..."}: its finished turns, oldest first, with who sent each message, the replies, and each command with its exit status and output. upTo is the log position the text reaches, to give to hark context replace. It ends with the last turn that the model is known to have received. A turn that is running isn't in it, so it works while the session is busy; so it does for a killed or archived session. Nor are later turns that failed or were stopped before the model answered: the session's next turn tells the model their messages again, also after a replacement. A fork's text starts with what it inherited.
 
 When the session's context was replaced, the text starts with the latest replacement, followed by the turns it doesn't cover: what the model has, or gets with the next turn. --all gives every turn up to there instead, as they happened, with no replacement.
 
---fit shortens the text to what hark session replace-context accepts, 300 KB, when it is longer; "shortened" is then true, and otherwise always false. The newest turns are kept before the oldest: left out first are the oldest commands with their output, then replies before a turn's last one, then all but the first 4 KB of long messages and last replies, and at last whole turns. The text marks each place, as in [left out from here on: 12 commands with their output] and [left out: the 3 oldest turns]. A replacement that the text starts with stays whole; when it leaves no room for the turns after it, --fit is refused, and --all --fit helps.
+--fit shortens the text to what hark context replace accepts, 300 KB, when it is longer; "shortened" is then true, and otherwise always false. The newest turns are kept before the oldest: left out first are the oldest commands with their output, then replies before a turn's last one, then all but the first 4 KB of long messages and last replies, and at last whole turns. The text marks each place, as in [left out from here on: 12 commands with their output] and [left out: the 3 oldest turns]. A replacement that the text starts with stays whole; when it leaves no room for the turns after it, --fit is refused, and --all --fit helps.
 
 Without --fit, messages and replies are whole, however long the text gets. Always, a command's stdout and stderr are cut off after 4 KB each, marked with [truncated, see event N]; hark events ID --history --since N-1 has all of it. Images are only named. A turn that failed or was stopped before the model answered is marked as such when a later one gave the model its messages again.
 
@@ -200,7 +197,7 @@ It is refused while there is nothing to tell, before the model is known to have 
 
 func sessionHistory(fs *flag.FlagSet, args []string, out io.Writer) error {
 	all := fs.Bool("all", false, "every turn as it happened, also those that a replacement covers")
-	fit := fs.Bool("fit", false, "shorten a text that is too long for session replace-context, the oldest turns first")
+	fit := fs.Bool("fit", false, "shorten a text that is too long for context replace, the oldest turns first")
 	positional, err := parse(fs, args, 1)
 	if err != nil {
 		return err
@@ -214,69 +211,6 @@ func sessionHistory(fs *flag.FlagSet, args []string, out io.Writer) error {
 	}
 	path := "/sessions/" + url.PathEscape(positional[0]) + "/history?" + query.Encode()
 	return call(out, http.MethodGet, path, nil)
-}
-
-var sessionReplaceContextCommand = command{
-	name:    "session replace-context",
-	args:    "ID --up-to N [--cost USD] [--usage JSON]",
-	summary: `→ {"position"}. Replace what the model sees of a session up to log position N with the text on standard input, such as your own summary, from its next turn on; the log keeps everything.`,
-	about: `Read a text from standard input and have it stand for all that happened in session ID up to log position N. Print {"sessionId":"...","position":M}, the position of the context-replaced event it recorded, which holds the text. With a summary from any program:
-
-  hark session history ID > h.json
-  jq -r .text h.json | my-model "Summarise this" |
-    hark session replace-context ID --up-to $(jq .upTo h.json)
-
-The next turn to start gets a new runtime session that begins with a note that the conversation was replaced and how to search the full history, then the text, then the turns after N as text, then its new messages. A turn that is running goes on unchanged and is one of the turns after N. The text also counts when the runtime later loses its session: hark then starts again from it, not from the whole history. If the first turn on the text fails before the model has surely received it, the next turn gets it again. A fork made afterwards has the replacement too; one made before doesn't. The new session starts with a cold prompt cache.
-
-The session keeps its ID, title and log: message read, events and tui still show every message, and tui adds the line "context replaced".
-
-To try another text, give the same N again: the latest text wins. To undo a replacement, replace it with the conversation itself:
-
-  hark session history --all --fit ID > all.json
-  jq -r .text all.json |
-    hark session replace-context ID --up-to $(jq .upTo all.json)
-
-The model then gets the conversation back as text, with long command output cut off, and a very long conversation shortened, which the text marks and "shortened":true in all.json tells.
-
-The text may be at most 300 KB (307200 bytes). A longer one is refused, never cut, and nothing changes; the --fit of hark session history shortens what that prints. The text and the turns after it are kept to about 400 KB together. When those turns don't fit, the oldest commands and their output are left out first, then replies before a turn's last one, then all but the start of long messages, and at last whole turns; the text is never cut, and the model is told that something is missing and how to find it in the log.
-
---cost and --usage say what making the text cost, for the totals of hark session show; without them, context-replaced has "unknown".
-
-It is refused for a blank text; a killed session; a position past the end of the log; one in the middle of a turn, or past a turn that the model may not have received (it failed or was stopped before the model answered) and not past a later one that it did, where the error names the nearest usable one; and one before the end of an earlier replacement. An archived session is accepted, and uses the text once it is unarchived. Of a replacement and a hark session compact, the later one counts: replacing the context makes a compaction that is running or waiting fail, and the session can't be compacted until the model has answered a turn on the new context.`,
-	run: sessionReplaceContext,
-}
-
-func sessionReplaceContext(fs *flag.FlagSet, args []string, out io.Writer) error {
-	upTo := fs.Int64("up-to", 0, "the log position up to which the text replaces the conversation: upTo of hark session history")
-	body := map[string]any{}
-	fs.Func("cost", "what making the text cost, in `USD` (default: unknown)", func(raw string) error {
-		cost, err := strconv.ParseFloat(raw, 64)
-		body["costUsd"] = cost
-		return err
-	})
-	fs.Func("usage", "the tokens that making the text used, as `JSON`: {\"inputTokens\",\"outputTokens\",\"cacheReadTokens\",\"cacheCreationTokens\"} (default: unknown)", func(raw string) error {
-		body["usage"] = jsontext.Value(raw)
-		if !jsontext.Value(raw).IsValid() {
-			return errors.New("not JSON")
-		}
-		return nil
-	})
-	positional, err := parse(fs, args, 1)
-	if err != nil {
-		return err
-	}
-	if *upTo == 0 {
-		return usageError{errors.New("--up-to is required")}
-	}
-	text, err := io.ReadAll(os.Stdin)
-	if err != nil {
-		return err
-	}
-	if !utf8.Valid(text) {
-		return errors.New("the text on standard input is not valid UTF-8")
-	}
-	body["upTo"], body["text"] = *upTo, string(text)
-	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(positional[0])+"/context", body)
 }
 
 var sessionKillCommand = command{

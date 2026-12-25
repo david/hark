@@ -21,7 +21,7 @@ var groups = []group{
 	{"message", "give a session a message; read its replies"},
 	{"events", "a session's raw event log, or every session's; --follow for live; events append: record your own client:NAME event"},
 	{"run", "run a command once a session's turn has ended, such as one that forks yourself"},
-	{"context", "what a new session in DIR would load; context add FILE: load a file, get its changes"},
+	{"context", "what a new session in DIR would load; context add FILE: load a file, get its changes; context replace: give a session a summary in place of its history"},
 	{"skill", "skill add NAME: load a skill's instructions"},
 	{"mw", "try bash middleware; mw exec is the innermost step the server runs"},
 	{"server", "server run: the user starts it (systemd), agents don't; server version: the running one's (hark --version: this program's)"},

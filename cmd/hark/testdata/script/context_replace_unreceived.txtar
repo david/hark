@@ -29,7 +29,7 @@ cmp stdout history
 exec sh -c 'hark session history --all $ID | cmp - h.json'
 exec sh -c 'test $(jq .upTo h.json) = $(hark events $ID --type turn-ended | jq -s ".[1].position")'
 exec sh refused.sh 3
-exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(jq .upTo h.json)'
+exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(jq .upTo h.json)'
 exec sh -c 'ln -s "$HARK_BIN/claude" claude'
 exec sh say.sh $ID 'go on'
 exec sh chat.sh $ID
@@ -44,7 +44,7 @@ cmp stdout later
 # refused.sh N tries the position at the end of the log, past the Nth turn and later ones that were lost.
 end=$(hark events $ID --type turn-ended | jq -s '.[-1].position')
 start=$(hark events $ID --type turn-started | jq -s ".[$1 - 1].position")
-echo TEXT | hark session replace-context $ID --up-to $end 2> err && exit 1
+echo TEXT | hark context replace --session $ID --up-to $end 2> err && exit 1
 echo "error: position $end is past messages that the model may not have received by then; the nearest usable one is $((start - 1))" | cmp - err
 test -z "$(hark events $ID --type context-replaced)"
 -- history --

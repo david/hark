@@ -1,12 +1,18 @@
-package loop
+package sessions
 
 import (
+	"encoding/json/v2"
+	"slices"
 	"testing"
 
 	"hark/core"
 	"hark/events"
 	"hark/harktest/storetest"
 )
+
+const sessionID = "00000000-0000-7000-8000-000000000001"
+
+var session = storetest.Must(events.ParseSessionID(sessionID))
 
 func TestAForksNewRuntimeSessionIsItsOwnOnlyOnceItsNoteWasReceived(t *testing.T) {
 	turn := storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000011"))
@@ -17,13 +23,59 @@ func TestAForksNewRuntimeSessionIsItsOwnOnlyOnceItsNoteWasReceived(t *testing.T)
 		ended := storetest.TurnEnded(session, turn)
 		ended.Prompt = prompt
 		storetest.Given(t, store, storetest.SessionForked(sessionID, original, 1), bound, ended)
-		var got binding
-		if err := core.Load(t.Context(), store, bindingFact(&got)); err != nil {
+		var got Binding
+		if err := core.Load(t.Context(), store, BindingOf(&got)); err != nil {
 			t.Fatal(err)
 		}
-		if (got.current != nil) != current {
-			t.Errorf("%s: it runs on %+v, want that %v", prompt, got.current, current)
+		if (got.Current != nil) != current {
+			t.Errorf("%s: it runs on %+v, want that %v", prompt, got.Current, current)
 		}
+	}
+}
+
+func TestTheRuntimeSessionThatHoldsTheConversationIsToldWithTheEndOfItsLastReceivedTurn(t *testing.T) {
+	turn := storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000011"))
+	message := storetest.Must(events.ParseMessageID("00000000-0000-7000-9000-000000000001"))
+	turnOn := func(id string, start events.SessionStart, prompt events.PromptReceipt) []core.Event {
+		whole := storetest.Turn(session, turn, message)
+		ended := whole[1].(events.TurnEnded)
+		ended.Prompt = prompt
+		return []core.Event{whole[0], events.RuntimeSessionBound{SessionID: session, TurnID: turn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID(id)), Start: start, CopyOf: events.NoCopy()}, ended}
+	}
+	answered, lost := events.PromptReceived, events.PromptUnconfirmed
+	first := turnOn("one", events.StartedNew, answered)
+	handed := storetest.HandedOver(session, 4, "two")
+	for name, tc := range map[string]struct {
+		happened []core.Event
+		want     string
+	}{
+		"no turn yet":                      {nil, `"none"`},
+		"a turn that runs":                 {first[:2], `"none"`},
+		"a turn that was never received":   {turnOn("one", events.StartedNew, lost), `"none"`},
+		"a turn":                           {first, `{"id":"one","upTo":4}`},
+		"a later turn that runs":           {slices.Concat(first, first[:1]), `{"id":"one","upTo":4}`},
+		"a later turn that was lost":       {slices.Concat(first, turnOn("copy", events.StartedCheckpoint, lost)), `{"id":"one","upTo":4}`},
+		"handed over":                      {slices.Concat(first, []core.Event{handed}), `"none"`},
+		"handed over during a turn":        {slices.Concat(first, first[:1], []core.Event{handed}), `"none"`},
+		"handed over, and a turn answered": {slices.Concat(first, []core.Event{handed}, turnOn("two", events.StartedReplacement, answered)), `{"id":"two","upTo":8}`},
+		"handed over, and a turn lost":     {slices.Concat(first, []core.Event{handed}, turnOn("two", events.StartedReplacement, lost)), `"none"`},
+		"replaced with a text":             {slices.Concat(first, []core.Event{storetest.ContextReplaced(session, 4, "SUMMARY")}), `"none"`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := storetest.NewStore(t)
+			storetest.Given(t, store, storetest.SessionCreated(sessionID))
+			if len(tc.happened) > 0 {
+				storetest.Given(t, store, tc.happened...)
+			}
+			var b Binding
+			if err := core.Load(t.Context(), store, BindingOf(&b)); err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(b.RuntimeSession())
+			if err != nil || string(got) != tc.want {
+				t.Errorf("got %s, %v, want %s", got, err, tc.want)
+			}
+		})
 	}
 }
 
@@ -102,6 +154,12 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 		"replaced during a turn on the compacted copy":  {[]core.Event{begun, onOne, replaced(9), received}, "one", text, 9},
 		"replaced during a turn that was never reached": {[]core.Event{begun, replaced(9), unconfirmed}, "old", text, 9},
 		"replaced during the first turn on a text":      {[]core.Event{replaced(9), begun, afresh, replaced(11), received}, "new", text, 11},
+		"handed over, over a compaction":                {[]core.Event{storetest.HandedOver(session, 9, "two")}, "old", "two", 9},
+		"handed over, received":                         {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, bound("two", events.StartedReplacement), received}, "two", none, 0},
+		"handed over, a copy of it received":            {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, copied("copy", events.StartedReplacement, "two"), received}, "copy", none, 0},
+		"handed over, unconfirmed":                      {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, bound("two", events.StartedReplacement), unconfirmed}, "old", "two", 9},
+		"handed over, lost, the history received":       {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, afresh, received}, "new", none, 0},
+		"handed over during a turn":                     {[]core.Event{begun, storetest.HandedOver(session, 9, "two"), received}, "old", "two", 9},
 		"compacted after a turn on the text":            {[]core.Event{replaced(9), begun, afresh, received, started(12), done("two")}, "new", "two", 12},
 
 		"lost, the history received":             {[]core.Event{afresh, received}, "new", none, 0},
@@ -116,17 +174,17 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 			if len(tc.then) > 0 {
 				storetest.Given(t, store, tc.then...)
 			}
-			var got binding
-			if err := core.Load(t.Context(), store, bindingFact(&got)); err != nil {
+			var got Binding
+			if err := core.Load(t.Context(), store, BindingOf(&got)); err != nil {
 				t.Fatal(err)
 			}
 			current, waiting, covers := none, none, int64(0)
-			if got.current != nil {
-				current = got.current.id.String()
+			if got.Current != nil {
+				current = got.Current.ID.String()
 			}
-			if got.waiting != nil {
-				waiting, covers = got.waiting.id.String(), got.waiting.coversTo.Int()
-				if got.waiting.replacement {
+			if got.Waiting != nil {
+				waiting, covers = got.Waiting.ID.String(), got.Waiting.CoversTo.Int()
+				if got.Waiting.Start == events.StartedCheckpoint {
 					waiting = text
 				}
 			}

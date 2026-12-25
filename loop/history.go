@@ -45,7 +45,7 @@ type TranscriptOptions struct {
 
 // ReadTranscript tells of the turns up to the last one that the runtime surely received, in full but for the output of
 // commands. Those after it are still to be told to the model, so no replacement may stand for them. When the context was
-// replaced, it starts with the replacement's text instead of the turns that one covers.
+// replaced with a text, it starts with that instead of the turns that one covers.
 func ReadTranscript(ctx context.Context, store *core.EventStore, session events.SessionID, options TranscriptOptions) (Transcript, error) {
 	history, err := conversationEvents(ctx, store, session)
 	if err != nil {
@@ -66,17 +66,15 @@ func ReadTranscript(ctx context.Context, store *core.EventStore, session events.
 			t.UpTo = stored.Position
 		}
 	}
-	replaced, err := replacementBefore(history, events.TurnID{})
+	replaced, reached, err := replacementBefore(history, events.TurnID{})
 	if err != nil {
 		return Transcript{}, err
 	}
-	if replaced != nil {
-		// It may reach past that turn's end, and the next one has to reach as far.
-		t.UpTo = max(t.UpTo, replaced.UpTo.Int())
-		if !options.All {
-			after = replaced.UpTo.Int()
-			start = strings.TrimRight(replaced.Text.String(), "\n") + "\n"
-		}
+	// A replacement may reach past that turn's end, and the next one has to reach as far.
+	t.UpTo = max(t.UpTo, reached)
+	if replaced != nil && !options.All {
+		after = replaced.upTo
+		start = strings.TrimRight(replaced.text, "\n") + "\n"
 	}
 	history = slices.DeleteFunc(history, func(e core.StoredEvent) bool { return e.Position > t.UpTo })
 	turns, err := renderTurns(history, events.TurnID{}, after)

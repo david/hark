@@ -13,7 +13,7 @@ cmp stdout history
 exec sh say.sh $ID two
 exec sh by-hand.sh
 stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","position":[0-9]+\}$'
-exec sh -c 'hark events $ID --type context-replaced | jq -c "[.data.text, .data.usage, .data.costUsd]"'
+exec sh -c 'hark events $ID --type context-replaced | jq -c "[.data.content.text, .data.usage, .data.costUsd]"'
 stdout '^\["SUMMARY OF 2 LINES\\n","unknown","unknown"\]$'
 exec sh -c 'hark session show $ID | jq -c "[.context.used, .context.left, .context.added]"; hark session list | jq -c ".[].context.used"'
 cmp stdout replaced-size
@@ -23,7 +23,7 @@ cmp stdout replaced-size
 exec sh -c 'hark session history $ID | jq -r .text'
 cmp stdout next
 exec sh -c 'hark session show $ID | jq .totals.costUsd > before'
-exec sh -c 'echo BETTER | hark session replace-context $ID --up-to $(jq .upTo h.json) --cost 0.25 --usage ''{"inputTokens":1,"outputTokens":2,"cacheReadTokens":3,"cacheCreationTokens":4}'''
+exec sh -c 'echo BETTER | hark context replace --session $ID --up-to $(jq .upTo h.json) --cost 0.25 --usage ''{"inputTokens":1,"outputTokens":2,"cacheReadTokens":3,"cacheCreationTokens":4}'''
 exec sh -c 'hark session show $ID | jq ".totals.costUsd - $(cat before) | . * 1000 | round"'
 stdout '^250$'
 exec sh say.sh $ID three
@@ -46,7 +46,7 @@ cmp stdout note
 -- by-hand.sh --
 my_model() { echo "SUMMARY OF $(wc -l) LINES"; }
 jq -r .text h.json | head -n 2 | my_model "Summarise this" |
-  hark session replace-context $ID --up-to $(jq .upTo h.json)
+  hark context replace --session $ID --up-to $(jq .upTo h.json)
 -- history --
 [message from user] one
 [assistant] PELICAN

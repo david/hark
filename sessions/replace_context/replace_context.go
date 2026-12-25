@@ -24,14 +24,26 @@ func (e ErrTooLong) Error() string {
 	return fmt.Sprintf("%s; the text to replace the context with may be at most %d (300 KB), so shorten it; hark session history --fit does that to what it prints", e.Size, events.MaxReplacementBytes)
 }
 
-func Parse(sessionID events.SessionID, upTo int64, text string, usage events.ReplacementUsage, cost events.ReplacementCost) (Command, error) {
+var ErrTwoReplacements = errors.New("a context is replaced with a text or with a runtime session, not with both")
+
+// Parse takes the text or the ID of the runtime session to replace the context with; the other one is empty.
+func Parse(sessionID events.SessionID, upTo int64, text, runtimeSession string, usage events.ReplacementUsage, cost events.ReplacementCost) (Command, error) {
+	if text != "" && runtimeSession != "" {
+		return Command{}, ErrTwoReplacements
+	}
 	if len(text) > events.MaxReplacementBytes {
 		return Command{}, ErrTooLong{fmt.Sprintf("the text is %d bytes", len(text))}
 	}
 	replaced := events.ContextReplaced{SessionID: sessionID, Usage: usage, CostUSD: cost}
 	var errs [2]error
 	replaced.UpTo, errs[0] = events.NewLogPosition(upTo)
-	replaced.Text, errs[1] = events.ParseReplacementText(text)
+	if runtimeSession != "" {
+		id, err := events.ParseRuntimeSessionID(runtimeSession)
+		replaced.Content, errs[1] = events.ReplacedWithRuntimeSession(id), err
+	} else {
+		parsed, err := events.ParseReplacementText(text)
+		replaced.Content, errs[1] = events.ReplacedWithText(parsed), err
+	}
 	return Command{replaced}, errors.Join(errs[:]...)
 }
 
@@ -69,6 +81,34 @@ type ErrReplacedFurther struct {
 
 func (e ErrReplacedFurther) Error() string {
 	return fmt.Sprintf("the context of session %s is already replaced up to position %d; use that position or a later one", e.SessionID, e.UpTo)
+}
+
+// ErrRuntimeSessionUsed is refused, as the next turn would write into a runtime session that is another conversation's.
+type ErrRuntimeSessionUsed struct {
+	RuntimeSessionID events.RuntimeSessionID
+	SessionID        events.SessionID
+}
+
+func (e ErrRuntimeSessionUsed) Error() string {
+	return fmt.Sprintf("runtime session %s is already used by session %s; hand over a copy that nothing else uses", e.RuntimeSessionID, e.SessionID)
+}
+
+// usedBy finds the session that ran on a runtime session, or was given it, if any.
+func usedBy(id events.RuntimeSessionID, value **events.SessionID) core.Fact {
+	return core.NewFact(value, nil,
+		core.On(func(user *events.SessionID, e events.RuntimeSessionBound) *events.SessionID {
+			if e.RuntimeSessionID == id {
+				return &e.SessionID
+			}
+			return user
+		}),
+		core.On(func(user *events.SessionID, e events.ContextReplaced) *events.SessionID {
+			if given, ok := e.Content.RuntimeSession(); ok && given == id {
+				return &e.SessionID
+			}
+			return user
+		}),
+	)
 }
 
 type state struct {
@@ -122,9 +162,10 @@ func stateOf(tags []core.Tag, value *state) core.Fact {
 	)
 }
 
-// Decide takes the same position again, so that the latest text wins, and an archived session, whose text waits until
-// it is unarchived. inherited is what a fork's history has from before the fork.
-func Decide(_ core.Actor, command Command, inherited, own state) ([]core.Event, error) {
+// Decide takes the same position again, so that the latest replacement wins, and an archived session, whose replacement
+// waits until it is unarchived. inherited is what a fork's history has from before the fork, and user the session that
+// uses the runtime session handed over.
+func Decide(_ core.Actor, command Command, inherited, own state, user *events.SessionID) ([]core.Event, error) {
 	id, upTo := command.replaced.SessionID, command.replaced.UpTo.Int()
 	if own.killed {
 		return nil, sessions.ErrKilled{SessionID: id}
@@ -144,6 +185,9 @@ func Decide(_ core.Actor, command Command, inherited, own state) ([]core.Event, 
 			return nil, ErrUnreceived{upTo, nearest}
 		}
 		return nil, ErrInTurn{upTo, nearest}
+	}
+	if runtimeSession, ok := command.replaced.Content.RuntimeSession(); ok && user != nil {
+		return nil, ErrRuntimeSessionUsed{runtimeSession, *user}
 	}
 	return []core.Event{command.replaced}, nil
 }
@@ -166,10 +210,15 @@ func Handle(ctx context.Context, store *core.EventStore, actor core.Actor, clien
 	if len(reached) == 0 {
 		return 0, ErrPastEnd{upTo}
 	}
+	var user *events.SessionID
+	facts := []core.Fact{stateOf([]core.Tag{id.Tag()}, &own)}
+	if runtimeSession, ok := command.replaced.Content.RuntimeSession(); ok {
+		facts = append(facts, usedBy(runtimeSession, &user))
+	}
 	for {
 		position, err := core.ExecuteAt(ctx, store, actor, client,
-			func() ([]core.Event, error) { return Decide(actor, command, inherited, own) },
-			stateOf([]core.Tag{id.Tag()}, &own),
+			func() ([]core.Event, error) { return Decide(actor, command, inherited, own, user) },
+			facts...,
 		)
 		if !errors.Is(err, core.ErrConflict) {
 			return position, err

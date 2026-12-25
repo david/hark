@@ -41,10 +41,10 @@ exec hark events --all --type session-created
 -- first.json --
 {"sessionId":"00000000-0000-7000-8000-000000000001"}
 -- first-show.json --
-{"sessionId":"00000000-0000-7000-8000-000000000001","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:00.000Z","pending":[],"context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0},"home":"$WORK/home"}
+{"sessionId":"00000000-0000-7000-8000-000000000001","title":null,"runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:00.000Z","pending":[],"runtimeSession":"none","context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0},"home":"$WORK/home"}
 -- second.json --
 {"sessionId":"00000000-0000-7000-8000-000000000002"}
 -- second-show.json --
-{"sessionId":"00000000-0000-7000-8000-000000000002","title":null,"runtime":"claude-code","model":"other","effort":"default","cwd":"$WORK/sub","systemPrompt":"test base prompt\n\nReview the diff.\n","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:01.000Z","pending":[],"context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0},"home":"$WORK/home"}
+{"sessionId":"00000000-0000-7000-8000-000000000002","title":null,"runtime":"claude-code","model":"other","effort":"default","cwd":"$WORK/sub","systemPrompt":"test base prompt\n\nReview the diff.\n","spawnedBy":"none","forkedFrom":"none","status":"idle","archived":false,"createdAt":"2026-01-01T00:00:01.000Z","pending":[],"runtimeSession":"none","context":{"used":"none","window":"none","left":"none","added":"none"},"totals":{"turns":0,"usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"cacheHitRate":0,"costUsd":0},"home":"$WORK/home"}
 -- extra.md --
 Review the diff.

@@ -76,7 +76,7 @@ func UsesUp(e events.RuntimeSessionBound, waiting events.RuntimeSessionID) bool 
 	switch e.Start {
 	case events.StartedCopy:
 		return false
-	case events.StartedCompaction:
+	case events.StartedCompaction, events.StartedReplacement:
 		if source, copied := e.CopyOf.RuntimeSession(); copied {
 			return source == waiting
 		}

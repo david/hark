@@ -42,13 +42,14 @@ const replacedCatchUp = `These are the turns that happened since, from hark's lo
 not a new request; the new messages follow.`
 
 // Checkpoint is the session's history before the current turn as text, for a runtime session that starts empty. When
-// its context was replaced before that turn, it is the replacement's text and the turns that it doesn't cover.
+// its context was replaced with a text before that turn, it is that text and the turns that it doesn't cover. A runtime
+// session that replaced the context can't be told: only the runtime had it.
 func Checkpoint(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID) (string, error) {
 	happened, err := conversationEvents(ctx, store, session)
 	if err != nil {
 		return "", err
 	}
-	replaced, err := replacementBefore(happened, current)
+	replaced, _, err := replacementBefore(happened, current)
 	if err != nil {
 		return "", err
 	}
@@ -56,35 +57,45 @@ func Checkpoint(ctx context.Context, store *core.EventStore, session events.Sess
 		turns, err := renderTurns(happened, current, 0)
 		return wrapTurns("conversation-checkpoint", checkpointIntro, logSearch, turns, checkpointLimit), err
 	}
-	text := strings.TrimRight(replaced.Text.String(), "\n")
+	text := strings.TrimRight(replaced.text, "\n")
 	text = "<conversation-replaced>\n" + replacedNote + "\n\n" + text + "\n</conversation-replaced>"
-	turns, err := renderTurns(happened, current, replaced.UpTo.Int())
+	turns, err := renderTurns(happened, current, replaced.upTo)
 	if since := wrapTurns("conversation-catch-up", replacedCatchUp, searchAsAbove, turns, checkpointLimit-len(text)); since != "" {
 		text += "\n\n" + since
 	}
 	return text, err
 }
 
-// replacementBefore is the latest replacement of the context from before a turn started, if any. A session's context is
-// never replaced up to less than before, so the latest is the one that counts.
-func replacementBefore(history []core.StoredEvent, turn events.TurnID) (*events.ContextReplaced, error) {
-	var latest *events.ContextReplaced
+type replacementText struct {
+	text string
+	upTo int64
+}
+
+// replacementBefore is the latest text that replaced the context before a turn started, if any, and the position that
+// the latest replacement of any kind reaches. A session's context is never replaced up to less than before, so the
+// latest is the one that counts.
+func replacementBefore(history []core.StoredEvent, turn events.TurnID) (*replacementText, int64, error) {
+	var latest *replacementText
+	var reached int64
 	for _, stored := range history {
 		switch stored.Type {
 		case events.TurnStarted{}.Type():
 			e, err := core.Decode[events.TurnStarted](stored.Data)
 			if err != nil || e.TurnID == turn {
-				return latest, err
+				return latest, reached, err
 			}
 		case events.ContextReplaced{}.Type():
 			e, err := core.Decode[events.ContextReplaced](stored.Data)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
-			latest = &e
+			reached = e.UpTo.Int()
+			if text, ok := e.Content.Text(); ok {
+				latest = &replacementText{text.String(), reached}
+			}
 		}
 	}
-	return latest, nil
+	return latest, reached, nil
 }
 
 // CatchUp tells, after the intro, of the turns that started after a position and before the current one, for a runtime

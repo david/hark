@@ -229,7 +229,7 @@ func TestACopysFirstTurnCostsWhatItUsedAndLaterOnesTheTotalsGrowth(t *testing.T)
 		"a later figure that differs from the growth":     {{ptr(5.02), ptr(0.02), 0.02}, {ptr(5.05), ptr(0.7), 0.03}},
 		"a first turn's sum with a floating point's tail": {{ptr(5.3), ptr(0.1 + 0.2), 0.3}},
 	} {
-		for _, start := range []events.SessionStart{events.StartedCopy, events.StartedCompaction} {
+		for _, start := range []events.SessionStart{events.StartedCopy, events.StartedCompaction, events.StartedReplacement} {
 			t.Run(name+", "+start.String(), func(t *testing.T) {
 				store := storetest.NewStore(t)
 				storetest.Given(t, store, storetest.SessionCreated(sessionID), compactedFork("fork", 0.25))
@@ -239,13 +239,17 @@ func TestACopysFirstTurnCostsWhatItUsedAndLaterOnesTheTotalsGrowth(t *testing.T)
 					started.TurnID = turn
 					storetest.Given(t, store, started)
 					if i == 0 {
-						storetest.Given(t, store, events.RuntimeSessionBound{
+						bound := events.RuntimeSessionBound{
 							SessionID:        session,
 							TurnID:           turn,
 							RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("copy")),
 							Start:            start,
 							CopyOf:           events.CopiedFrom(storetest.Must(events.ParseRuntimeSessionID("fork"))),
-						})
+						}
+						if start == events.StartedReplacement {
+							bound.CopyOf = events.NoCopy()
+						}
+						storetest.Given(t, store, bound)
 					}
 					command := storetest.Must(Parse(session, turn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: c.total, TurnCostUSD: c.used, RuntimeAPIDurationMs: ptr[int64](900_000)}, harktest.Start.Add(3600*1e9)))
 					if err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command); err != nil {

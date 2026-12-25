@@ -24,8 +24,10 @@ type Session struct {
 	Archived     bool                 `json:"archived"`
 	CreatedAt    string               `json:"createdAt"`
 	Pending      []Pending            `json:"pending"`
-	Context      sessions.ContextSize `json:"context"`
-	Totals       Totals               `json:"totals"`
+	// RuntimeSession comes from the whole history: until its first turn, a fork's is the original's.
+	RuntimeSession sessions.RuntimeSession `json:"runtimeSession"`
+	Context        sessions.ContextSize    `json:"context"`
+	Totals         Totals                  `json:"totals"`
 }
 
 // Totals sum the session's model calls and turns. Usage comes from the completed calls, not turn-ended, whose usage is
@@ -53,6 +55,10 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 	// Until its first turn ends, a fork's context is as full as the original's was.
 	var inherited sessions.ContextSize
 	if err := history.Inherited().Load(ctx, store, sessions.ContextSizeOf(nil, &inherited)); err != nil {
+		return Session{}, err
+	}
+	var binding sessions.Binding
+	if err := history.Load(ctx, store, sessions.BindingOf(&binding)); err != nil {
 		return Session{}, err
 	}
 	var session *Session
@@ -169,6 +175,7 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 		return Session{}, sessions.ErrNotFound{SessionID: id}
 	}
 	session.Archived = session.Status.IsArchived()
+	session.RuntimeSession = binding.RuntimeSession()
 	return *session, nil
 }
 

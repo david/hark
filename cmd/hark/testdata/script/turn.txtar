@@ -10,7 +10,7 @@ cmpenv stdout turn.jsonl
 
 # Afterwards the session is idle with nothing pending.
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"context":\{[^}]*\},"totals":'
+stdout '"status":"idle","archived":false,"createdAt":"[^"]+","pending":\[\],"runtimeSession":"none","context":\{[^}]*\},"totals":'
 exec hark session list
 stdout '"status":"idle"'
 

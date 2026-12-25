@@ -11,7 +11,7 @@ import (
 
 var (
 	ErrTurnNotOpen = errors.New("the turn is not open")
-	ErrCopySource  = errors.New("a runtime session names the one it was copied from if it started as a copy, and may if it is a compacted one")
+	ErrCopySource  = errors.New("a runtime session names the one it was copied from if it started as a copy, and may if it is a replacement")
 )
 
 type Command struct {
@@ -28,7 +28,7 @@ func Parse(sessionID events.SessionID, turnID events.TurnID, runtimeSessionID, s
 	if err := errors.Join(errs[:]...); err != nil {
 		return Command{}, err
 	}
-	if _, copied := bound.CopyOf.RuntimeSession(); copied != (bound.Start == events.StartedCopy) && bound.Start != events.StartedCompaction {
+	if _, copied := bound.CopyOf.RuntimeSession(); copied != (bound.Start == events.StartedCopy) && bound.Start != events.StartedCompaction && bound.Start != events.StartedReplacement {
 		return Command{}, ErrCopySource
 	}
 	return Command{bound}, nil

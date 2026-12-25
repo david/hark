@@ -1,61 +1,54 @@
-# A compaction that is running when the context is replaced fails, as it was made
-# from the old context. Until a turn ran on the new one there is nothing to
-# compact. A later compaction counts, and when it is lost the text does.
-claude-script reply compact_manual reply compact_manual reply reply
+# A context can be read and replaced while a turn runs. That turn goes on as it
+# was, and the next one starts from the text, also after a restart.
+claude-script reply wait_go reply reply
 env ID=00000000-0000-7000-8000-000000000001
 server start
 exec hark session new
 exec sh say.sh $ID one
-exec hark session compact $ID
-exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
-exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(hark session history $ID | jq .upTo)'
-exec touch compact-go
-await $ID compaction-failed
-exec hark events $ID --type compaction-failed
-stdout '"error":"the session''s context was replaced during the compaction"'
-! exec hark session compact $ID
-stderr '^error: session 00000000-0000-7000-8000-000000000001 has nothing new to compact: its context was replaced, and the model has answered no turn since$'
-exec sh say.sh $ID two
-exec sh chat.sh $ID
-cmp stdout replaced.chat
+exec hark message send --session $ID two
+await $ID tool-call-requested
+exec sh -c 'hark session history $ID > h.json; jq -r .text h.json'
+cmp stdout history
+exec sh -c 'test $(jq .upTo h.json) = $(hark events $ID --type turn-ended | jq .position)'
 
-exec hark session compact $ID
-await $ID session-compacted
+# A position in the running turn can't be used yet; the last one before it can.
+exec sh -c 'hark events $ID --type turn-started | tail -n 1 | jq .position > started; hark events $ID --type tool-call-requested | jq .position > called'
+exec sh -c 'n=$(cat called); echo TEXT | hark context replace --session $ID --up-to $n 2>err; test $? = 1; echo "error: position $n is in the middle of a turn; the nearest usable one is $(($(cat started) - 1))" | cmp - err'
+exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(jq .upTo h.json)'
+exec touch go
+await $ID turn-ended 2
+exec sh chat.sh $ID
+cmp stdout running-chat
+exec sh -c 'hark session show $ID | jq -c .context.used'
+stdout '^"replaced"$'
+server restart
 exec sh say.sh $ID three
 exec sh chat.sh $ID
-cmp stdout compacted.chat
-server stop
-exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
-server start
+cmp stdout chat
 exec sh say.sh $ID four
-exec sh chat.sh $ID
-cmp stdout lost.chat
+exec sh -c 'hark events $ID --type runtime-session-bound | wc -l'
+stdout '^ *2$'
 
--- replaced.chat --
-(checkpoint)
-user: REPLACED {
-SUMMARY
-} | two
+-- history --
+[message from user] one
+[assistant] PELICAN
+
+-- running-chat --
+(new)
+user: one
 assistant: PELICAN
--- compacted.chat --
-(compaction)
-user: REPLACED {
-SUMMARY
-} | two
-assistant: PELICAN
-user: /compact
-user: COMPACTED | three
-assistant: PELICAN
--- lost.chat --
+user: two
+assistant: done
+-- chat --
 (checkpoint)
 user: REPLACED {
 SUMMARY
 } SINCE {
 [message from user] two
-[assistant] PELICAN
-[message from user] three
-[assistant] PELICAN
-} | four
+[bash] $ while [ ! -e "$WORK/go" ]; do sleep 0.01; done
+[exit 0] stdout:  / stderr: 
+[assistant] done
+} | three
 assistant: PELICAN
 -- say.sh --
 # say.sh ID TEXT sends a message, and waits until its turn has ended.

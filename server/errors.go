@@ -58,6 +58,7 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	var inTurn replace_context.ErrInTurn
 	var unreceived replace_context.ErrUnreceived
 	var further replace_context.ErrReplacedFurther
+	var usedRuntimeSession replace_context.ErrRuntimeSessionUsed
 	var unknownSkill add_skill.ErrUnknownSkill
 	var loop subscribe_session.ErrLoop
 	var notShown append_client_event.ErrNotShown
@@ -72,7 +73,7 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 		status = http.StatusNotFound
 	case errors.As(err, &killed), errors.As(err, &archived), errors.As(err, &running), errors.As(err, &pending), errors.As(err, &forkRunning),
 		errors.As(err, &compacting), errors.As(err, &nothing), errors.As(err, &unsupported),
-		errors.As(err, &pastEnd), errors.As(err, &inTurn), errors.As(err, &unreceived), errors.As(err, &further), errors.As(err, &cannotFit):
+		errors.As(err, &pastEnd), errors.As(err, &inTurn), errors.As(err, &unreceived), errors.As(err, &further), errors.As(err, &usedRuntimeSession), errors.As(err, &cannotFit):
 		status = http.StatusConflict
 	case errors.As(err, &unknownSkill):
 		status = http.StatusNotFound

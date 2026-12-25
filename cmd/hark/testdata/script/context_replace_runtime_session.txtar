@@ -1,0 +1,136 @@
+# A session's context is replaced with a Claude Code session that another program
+# made, here a copy with its replies left out: the next turn goes on in it, told
+# what it lacks. What the turn cost is what it used, whatever the total says.
+claude-script reply reply reply_resumed reply reply reply
+env ID=00000000-0000-7000-8000-000000000001
+env PROJECT=$WORK/.fake-claude/claude-config/projects/w
+server start
+exec hark session new
+exec sh -c 'hark session show $ID | jq -c .runtimeSession'
+stdout '^"none"$'
+exec sh say.sh $ID one
+exec sh -c 'hark session show $ID | jq .runtimeSession > held.json'
+exec sh -c 'test $(jq -r .id held.json) = $(hark events $ID --type runtime-session-bound | jq -r .data.runtimeSessionId)'
+exec sh -c 'test $(jq .upTo held.json) = $(hark events $ID --type turn-ended | jq .position)'
+exec sh say.sh $ID two
+exec sh -c 'grep -v assistant $PROJECT/$(jq -r .id held.json).jsonl > $PROJECT/copy.jsonl'
+exec sh -c 'hark context replace --session $ID --up-to $(jq .upTo held.json) --runtime-session copy --cost 0.25'
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","position":[0-9]+\}$'
+exec sh -c 'hark events $ID --type context-replaced | jq -c "[.data.content, .data.usage, .data.costUsd]"'
+stdout '^\[\{"runtimeSessionId":"copy"\},"unknown",0.25\]$'
+exec sh -c 'hark session show $ID | jq -c "[.runtimeSession, .context.used]"'
+stdout '^\["none","replaced"\]$'
+exec sh say.sh $ID three
+exec sh chat.sh $ID
+cmp stdout chat
+exec sh -c 'hark session show $ID | jq -c .runtimeSession.id'
+stdout '^"copy"$'
+exec sh -c 'hark events $ID --type turn-ended | tail -n 1 | jq .data.costUsd'
+stdout '^0\.0017012$'
+exec sh -c 'jq -r "select(.message) | .message.content[0].text // empty" $PROJECT/copy.jsonl | sed -n "/^<conversation-replaced>/,/WORD/p"'
+stdout '^Your conversation before this point was replaced: you may have only a summary of$'
+stdout '^it\. The full history is in hark''s log\. When you need an exact detail, search it, with$'
+
+# One that a session of hark's uses is refused, its own included, as two
+# conversations would end up in it.
+! exec sh again.sh copy
+stderr '^error: runtime session copy is already used by session 00000000-0000-7000-8000-000000000001; hand over a copy that nothing else uses$'
+! exec hark context replace --session $ID --up-to 5 --runtime-session ''
+stderr '^error: --runtime-session is blank$'
+! exec hark context replace --session $ID --up-to 5 --runtime-session 'a b'
+stderr '^error: a runtime session ID is 1-256 characters without whitespace'
+! exec hark context replace --up-to 5 --runtime-session x
+stderr '^error: --session is required$'
+
+# One that Claude Code doesn't have costs nothing: the turn starts from hark's
+# history. A name that would match another transcript as a pattern is no ID.
+exec sh -c 'sha256sum $PROJECT/copy.jsonl > before'
+exec sh again.sh 'cop*'
+exec sh say.sh $ID four
+exec sh chat.sh $ID
+cmp stdout from-history
+exec sha256sum --check before
+
+# With a text that replaced the context before, it starts from that.
+exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(hark session show $ID | jq .runtimeSession.upTo)'
+exec sh say.sh $ID five
+exec sh again.sh missing
+exec sh -c 'hark session history $ID | jq -r .text'
+cmp stdout history
+exec sh say.sh $ID six
+exec sh chat.sh $ID
+cmp stdout from-text
+
+-- again.sh --
+# again.sh RID hands RID over, up to the last turn.
+hark context replace --session $ID --up-to $(hark session show $ID | jq .runtimeSession.upTo) --runtime-session "$1"
+-- chat --
+(replacement)
+user: one
+user: two
+user: GIVEN SINCE {
+[message from user] two
+[assistant] PELICAN
+} | three
+assistant: Run `sleep 30` with the bash tool.
+-- from-history --
+(checkpoint)
+user: <conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[message from user] one
+[assistant] PELICAN
+[message from user] two
+[assistant] PELICAN
+[message from user] three
+[assistant] Run `sleep 30` with the bash tool.
+} | four
+assistant: PELICAN
+-- history --
+SUMMARY
+
+[message from user] five
+[assistant] PELICAN
+
+-- from-text --
+(checkpoint)
+user: REPLACED {
+SUMMARY
+} SINCE {
+[message from user] five
+[assistant] PELICAN
+} | six
+assistant: PELICAN
+-- say.sh --
+# say.sh ID TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- chat.sh --
+# chat.sh ID prints how the session's claude was started, and what its Claude session holds: prompts and replies. Of the
+# text that hark adds, it leaves out the notes.
+bound=$(hark events $1 --type runtime-session-bound | tail -n 1)
+echo "$bound" | jq -r '"(" + .data.start + ")"'
+jq -r '
+  def short:
+    if startswith("<session-forked>") then "NOTE"
+    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-checkpoint>") then
+      sub("^[\\s\\S]*?tool-call-completed[^\n]*"; "CHECKPOINT {") | sub("</conversation-checkpoint>"; "}")
+    elif startswith("<conversation-replaced>\nYour conversation before this point was replaced:") then
+      sub("^[\\s\\S]*?</conversation-replaced>"; "GIVEN")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    elif startswith("<conversation-replaced>") then
+      "REPLACED {\n" + .[index("\n\n") + 2:]
+      | sub("\n</conversation-replaced>"; "\n}")
+      | sub("\n\n<conversation-catch-up>\n[\\s\\S]*?new messages follow\\.\n"; " SINCE {\n")
+      | sub("\n</conversation-catch-up>"; "\n}")
+    else . end;
+  select(.message) | .type + ": " + ([.message.content[] | .text // empty | short] | join(" | ")) | select(endswith(": ") | not)
+' $FAKE_CLAUDE_DIR/claude-config/projects/w/$(echo "$bound" | jq -r .data.runtimeSessionId).jsonl

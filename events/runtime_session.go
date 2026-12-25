@@ -38,19 +38,20 @@ type SessionStart struct {
 }
 
 var (
-	StartedNew        = SessionStart{"new"}
-	StartedCheckpoint = SessionStart{"checkpoint"}
-	StartedCompaction = SessionStart{"compaction"}
-	StartedCopy       = SessionStart{"copy"}
+	StartedNew         = SessionStart{"new"}
+	StartedCheckpoint  = SessionStart{"checkpoint"}
+	StartedCompaction  = SessionStart{"compaction"}
+	StartedReplacement = SessionStart{"replacement"}
+	StartedCopy        = SessionStart{"copy"}
 )
 
 func ParseSessionStart(raw string) (SessionStart, error) {
-	for _, start := range []SessionStart{StartedNew, StartedCheckpoint, StartedCompaction, StartedCopy} {
+	for _, start := range []SessionStart{StartedNew, StartedCheckpoint, StartedCompaction, StartedReplacement, StartedCopy} {
 		if start.value == raw {
 			return start, nil
 		}
 	}
-	return SessionStart{}, fmt.Errorf("invalid session start %q: want new, checkpoint, compaction or copy", raw)
+	return SessionStart{}, fmt.Errorf("invalid session start %q: want new, checkpoint, compaction, replacement or copy", raw)
 }
 
 func (s SessionStart) String() string {
@@ -67,7 +68,7 @@ func (s *SessionStart) UnmarshalText(raw []byte) (err error) {
 }
 
 // CopySource is the runtime session that a turn copied to make the one it ran on, or none when it copied nothing. A
-// compacted copy was made by its compaction, not by the turn that binds it.
+// runtime session that was handed over as a replacement was made before the turn that binds it.
 type CopySource struct {
 	none bool
 	id   RuntimeSessionID

@@ -305,6 +305,7 @@ live`).
   `fork` of `session-compacted` is one.
 - A **run** is a command that the server runs once a session's turn has ended,
   asked for with `hark run` by a session, its **asker**, or by the user.
-- A **replacement** is a text that stands for a session's history up to a
-  position of the log, in all that the model receives from the next turn on. It is
-  recorded with `hark session replace-context`, as `context-replaced`.
+- A **replacement** is a text, or a runtime session that has the conversation in
+  another form, that stands for a session's history up to a position of the log,
+  in all that the model receives from the next turn on. It is recorded with
+  `hark context replace`, as `context-replaced`.

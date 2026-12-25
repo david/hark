@@ -1,0 +1,40 @@
+# A database from before a context could be replaced with a runtime session
+# migrates in place: each stored text moves into content, and nothing else
+# changes. The old database is made by moving it back and forgetting the
+# migration.
+claude-script reply reply
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec hark message send --session $ID one
+await $ID turn-ended
+exec sh first.sh
+exec sh second.sh
+server stop
+sqlq 'select position, type, cast(data as text), metadata, recorded_at from events order by position'
+cp stdout events.now
+sql 'update events set data = cast(json_remove(json_insert(cast(data as text), ''$.text'', json_extract(cast(data as text), ''$.content.text'')), ''$.content'') as blob) where type = ''context-replaced.v1''; delete from goose_db_version where version_id >= 17'
+sqlq 'select data from events where type = ''context-replaced.v1'''
+! stdout content
+stdout -count=2 '"text":"'
+
+server start
+server stop
+sqlq 'select position, type, cast(data as text), metadata, recorded_at from events order by position'
+cmp stdout events.now
+sqlq 'select distinct typeof(data) from events'
+stdout '^blob$'
+! stdout text
+
+server start
+exec hark message send --session $ID two
+await $ID turn-ended 2
+exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout SECOND
+-- first.sh --
+printf 'a "quoted" \\ é \001 text\n' |
+  hark context replace --session $ID --up-to $(hark session history $ID | jq .upTo) --cost 0.1234567890123456
+-- second.sh --
+printf SECOND |
+  hark context replace --session $ID --up-to $(hark session history $ID | jq .upTo) \
+    --usage '{"inputTokens":1,"outputTokens":2,"cacheReadTokens":3,"cacheCreationTokens":4}'

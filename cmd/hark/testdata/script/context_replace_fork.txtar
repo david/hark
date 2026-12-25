@@ -9,7 +9,7 @@ exec sh say.sh $ID one
 exec sh -c 'hark session history $ID | jq .upTo > one'
 exec sh say.sh $ID two
 exec sh fork.sh $ID before
-exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(cat one)'
+exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(cat one)'
 exec sh fork.sh $ID waiting
 exec sh -c 'hark session show $(cat waiting) | jq -c .context.used'
 stdout '^"replaced"$'
@@ -28,10 +28,10 @@ cmp stdout original.chat
 
 exec sh -c 'hark session history $(cat before) | jq -r .text'
 cmp stdout before.history
-exec sh -c 'echo OWN | hark session replace-context $(cat before) --up-to $(cat one)'
+exec sh -c 'echo OWN | hark context replace --session $(cat before) --up-to $(cat one)'
 exec sh -c 'sh say.sh $(cat before) again; sh chat.sh $(cat before)'
 cmp stdout own.chat
-exec sh -c 'hark events $ID --type context-replaced | jq -r .data.text'
+exec sh -c 'hark events $ID --type context-replaced | jq -r .data.content.text'
 stdout '^SUMMARY$'
 ! stdout OWN
 

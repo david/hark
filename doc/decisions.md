@@ -165,6 +165,16 @@ by accident.
   turn always starts a new Claude Code session from it: there is nothing to
   prepare that could fail, and a turn's context doesn't change midway. The price
   is one cold cache.
+- A context can also be replaced with a runtime session (`--runtime-session`),
+  so that a program outside the server can use what only that runtime can do and
+  keep its warm cache. hark goes on in it at the next turn and knows nothing of
+  how it was made, so it tells the model to search the log for what it may lack,
+  then the turns after the replacement's end. It refuses one that a session of
+  its own already uses: two conversations would be written into one. It doesn't
+  check that the runtime has it, as it could be gone by the next turn anyway;
+  that turn then starts again from the latest text that replaced the context, or
+  from the whole log, so handing over a wrong ID loses nothing. What it cost
+  before isn't known, so its first turn counts as a copy's does (below).
 - A replacement may only end between turns, as the turns after it are told
   whole, and never before an earlier one's end: what that one left out would
   come back. Nor may it cover a turn that Claude may not have received, unless a

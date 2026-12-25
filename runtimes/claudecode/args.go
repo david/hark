@@ -56,8 +56,12 @@ func (r *Runtime) configDir() string {
 }
 
 // hasTranscript looks for the session's transcript in any project folder, so it doesn't depend on how Claude names them.
-// Only its existence is checked; hark never reads Claude's files.
+// Only its existence is checked; hark never reads Claude's files. An ID may have been handed over by any program, so one
+// that is no plain file name has none: as a pattern it could match another session's.
 func (r *Runtime) hasTranscript(claudeID string) bool {
+	if strings.ContainsAny(claudeID, `*?[\/`) {
+		return false
+	}
 	paths, _ := filepath.Glob(filepath.Join(r.configDir(), "projects", "*", claudeID+".jsonl"))
 	for _, path := range paths {
 		if info, err := os.Stat(path); err == nil && info.Size() > 0 {

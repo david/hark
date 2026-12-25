@@ -5,7 +5,7 @@ env ID=00000000-0000-7000-8000-000000000001
 server start
 exec hark session new
 exec sh say.sh $ID one
-exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(hark session history $ID | jq .upTo)'
+exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(hark session history $ID | jq .upTo)'
 exec sh say.sh $ID crashes
 exec sh say.sh $ID three
 exec sh chat.sh $ID

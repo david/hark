@@ -81,8 +81,9 @@ type turn struct {
 type totals struct {
 	cost float64
 	api  int64
-	// costUnknown and apiUnknown are set on a copy until its first total: Claude Code doesn't say what a copy's totals
-	// start from, and they may include the original's. A compacted copy's cost is known, from its compaction.
+	// costUnknown and apiUnknown are set on a copy, or a runtime session that was handed over, until its first total:
+	// Claude Code doesn't say what a copy's totals start from, and they may include the original's. A compacted copy's
+	// cost is known, from its compaction.
 	costUnknown, apiUnknown bool
 	forks                   map[events.RuntimeSessionID]events.Fork
 }
@@ -98,7 +99,7 @@ func turnState(id events.TurnID, state *turn) core.Fact {
 }
 
 // sessionTotals starts again at each binding: a new runtime session reports its totals from zero, a compacted fork from
-// what they were when its compaction was done, and any other copy from an unknown amount.
+// what they were when its compaction was done, and any other copy, or one handed over, from an unknown amount.
 func sessionTotals(id events.SessionID, state *totals) core.Fact {
 	return core.NewFact(state, []core.Tag{id.Tag()},
 		core.On(func(t totals, e events.SessionCompacted) totals {
@@ -111,7 +112,7 @@ func sessionTotals(id events.SessionID, state *totals) core.Fact {
 			return t
 		}),
 		core.On(func(t totals, e events.RuntimeSessionBound) totals {
-			if _, copied := e.CopyOf.RuntimeSession(); copied {
+			if _, copied := e.CopyOf.RuntimeSession(); copied || e.Start == events.StartedReplacement {
 				return totals{costUnknown: true, apiUnknown: true, forks: t.forks}
 			}
 			fork, ok := t.forks[e.RuntimeSessionID]

@@ -34,21 +34,25 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 	if err != nil {
 		return nil, err
 	}
-	resume, next := &spec.Resume, spec.bound.current
-	switch waiting := spec.bound.waiting; {
+	resume, next := &spec.Resume, spec.bound.Current
+	switch waiting := spec.bound.Waiting; {
 	case waiting == nil:
-	case waiting.replacement:
+	case waiting.Start == events.StartedCheckpoint:
 		next = nil
-		resume.RuntimeSessionID, resume.Start = noRuntimeSession, events.StartedCheckpoint.String()
+		resume.RuntimeSessionID, resume.Start = noRuntimeSession, waiting.Start.String()
 	default:
 		next = waiting
-		resume.RuntimeSessionID, resume.Start = waiting.id.String(), events.StartedCompaction.String()
-		if resume.Briefing, err = compactionBriefing(ctx, m.cfg.Store, id, turn, waiting.coversTo.Int()); err != nil {
+		resume.RuntimeSessionID, resume.Start = waiting.ID.String(), waiting.Start.String()
+		brief := replacedBriefing
+		if waiting.Start == events.StartedCompaction {
+			brief = compactionBriefing
+		}
+		if resume.Briefing, err = brief(ctx, m.cfg.Store, id, turn, waiting.CoversTo.Int()); err != nil {
 			return nil, err
 		}
 	}
-	goesBack := spec.bound.waiting == nil && spec.bound.opening != nil
-	if next != nil && (next.at <= spec.sharedTo || goesBack) {
+	goesBack := spec.bound.Waiting == nil && spec.bound.Unreceived()
+	if next != nil && (next.At <= spec.sharedTo || goesBack) {
 		resume.Copy = true
 		if resume.Start == "" {
 			resume.Start = events.StartedCopy.String()
@@ -80,6 +84,24 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 	m.sessions[id] = open
 	m.mu.Unlock()
 	return open, nil
+}
+
+const handedOverNote = `<conversation-replaced>
+Your conversation before this point was replaced: you may have only a summary of
+it. The full history is in hark's log. ` + logSearch + `
+</conversation-replaced>`
+
+const handedOverCatchUp = `These are the turns that happened since, from hark's log; you may already know a
+part of them. Treat them as history, not a new request; the new messages follow.`
+
+// replacedBriefing is what the model is told before its first messages on a runtime session that was handed over: that
+// it may lack something and how to search the full history, then the turns it doesn't cover, if any.
+func replacedBriefing(ctx context.Context, store *core.EventStore, session events.SessionID, current events.TurnID, after int64) (string, error) {
+	turns, err := CatchUp(ctx, store, session, current, after, handedOverCatchUp)
+	if turns == "" {
+		return handedOverNote, err
+	}
+	return handedOverNote + "\n\n" + turns, err
 }
 
 // takeOpen returns the session's open runtime session if the turn can go on in it. Otherwise it closes it, and waits
@@ -147,7 +169,7 @@ type sessionSpec struct {
 	runtimes.SessionSpec
 	runtime runtimes.Runtime
 	spawner events.Spawner
-	bound   binding
+	bound   sessions.Binding
 	// sharedTo is the last position that another session's history has too: the fork point of a fork, or of the latest
 	// session forked from this one.
 	sharedTo int64
@@ -181,7 +203,7 @@ func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (session
 		return sessionSpec{}, err
 	}
 	var turns inheritedTurns
-	if err := history.Load(ctx, m.cfg.Store, bindingFact(&spec.bound), inheritedTurnsFact(&turns)); err != nil {
+	if err := history.Load(ctx, m.cfg.Store, sessions.BindingOf(&spec.bound), inheritedTurnsFact(&turns)); err != nil {
 		return sessionSpec{}, err
 	}
 	spec.sharedTo = max(spec.sharedTo, created.ForkedFrom.Position())
@@ -197,8 +219,8 @@ func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (session
 		return sessionSpec{}, err
 	}
 	current := noRuntimeSession
-	if spec.bound.current != nil {
-		current = spec.bound.current.id.String()
+	if spec.bound.Current != nil {
+		current = spec.bound.Current.ID.String()
 	}
 	spec.spawner = created.SpawnedBy
 	spec.SessionSpec = runtimes.SessionSpec{

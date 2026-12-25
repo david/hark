@@ -4,9 +4,9 @@ env ID=00000000-0000-7000-8000-000000000001
 server start
 exec hark session new
 exec sh say.sh $ID one
-exec sh -c 'echo SUMMARY | hark session replace-context $ID --up-to $(hark session history $ID | jq .upTo)'
+exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(hark session history $ID | jq .upTo)'
 exec sh say.sh $ID two
-exec sh -c 'hark session history --all $ID > all.json; jq -r .text all.json | hark session replace-context $ID --up-to $(jq .upTo all.json)'
+exec sh -c 'hark session history --all $ID > all.json; jq -r .text all.json | hark context replace --session $ID --up-to $(jq .upTo all.json)'
 exec sh say.sh $ID three
 exec sh chat.sh $ID
 cmp stdout chat
@@ -15,8 +15,8 @@ cmp stdout chat
 exec sh -c '(echo LONG; head -c 307200 /dev/zero | tr ''\0'' x) | hark message send --session $ID --stdin'
 await $ID turn-ended 4
 exec sh say.sh $ID five
-exec sh -c 'hark session history --all $ID > all.json; echo SHORT | hark session replace-context $ID --up-to $(jq .upTo all.json)'
-! exec sh -c 'jq -r .text all.json | hark session replace-context $ID --up-to $(jq .upTo all.json)'
+exec sh -c 'hark session history --all $ID > all.json; echo SHORT | hark context replace --session $ID --up-to $(jq .upTo all.json)'
+! exec sh -c 'jq -r .text all.json | hark context replace --session $ID --up-to $(jq .upTo all.json)'
 stderr '^error: the text is 307[0-9]+ bytes; .* hark session history --fit does that'
 exec sh -c 'jq -c "[.shortened, (.text | contains(\"[truncated\"))]" all.json; hark session history $ID | jq -r .text'
 cmp stdout refused
@@ -25,7 +25,7 @@ cmp stdout refused
 # leaves out.
 exec sh -c 'hark session history --all --fit $ID > fit.json'
 exec sh -c 'test "$(jq -c "[.shortened, .upTo]" fit.json)" = "$(jq -c "[true, .upTo]" all.json)"'
-exec sh -c 'jq -r .text fit.json | hark session replace-context $ID --up-to $(jq .upTo fit.json)'
+exec sh -c 'jq -r .text fit.json | hark context replace --session $ID --up-to $(jq .upTo fit.json)'
 exec sh say.sh $ID six
 exec sh -c 'sh chat.sh $ID | sed "s/xxx*/XX/; s/event [0-9]*/event N/"'
 cmp stdout shortened.chat
