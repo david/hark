@@ -126,7 +126,8 @@ func TestAMessageFromAnotherSessionIsAPurpleBandWithLightText(t *testing.T) {
 		t.Errorf("got %q, want %q", rows, want)
 	}
 	rows := strings.Split(raw, "\n")
-	if fgBefore(t, rows[0], "▅") != purpleEdge || fgBefore(t, rows[2], "▀") != purpleEdge || !strings.Contains(rows[1], purpleFill) {
+	checkBlockColours(t, "purple", rows, 30, len("Session abc"), defaultTheme.other)
+	if !strings.Contains(rows[0], purpleEdge) || !strings.Contains(rows[2], purpleEdge) || !strings.Contains(rows[1], purpleFill) {
 		t.Errorf("the block isn't purple: %q", raw)
 	}
 	if fgBefore(t, rows[1], "Session") != purpleText || fgBefore(t, rows[1], noticeIcon) != purpleFoot {

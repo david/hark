@@ -433,8 +433,8 @@ type bandText struct {
 // pictures or problem, one row holds the icon, the text and, at the right, the details. The text sits on the band's own
 // colour, so the block reads as one piece.
 // A sender's name is on the darker title colour. Above the text it is a bar of one row, cut to fit: the ▅ takes its
-// colour, and a row of ▄ parts it from the text, its lower half in the text's colour. In one row it is a label before the
-// text.
+// colour, and a row of ▄ parts it from the text, its lower half in the text's colour. In one row the
+// title colour is a block at the band's left, on all its rows, from the edge to a cell after the name.
 // The icon is followed by a space in its own colours: kitty draws a Private Use Area glyph two cells wide when a plain
 // space follows it, so the icon spreads over the cell, which looks the same elsewhere.
 func band(t bandText, icon, details string, problem []row, width int, c bandLook, thumbs int) []row {
@@ -450,13 +450,19 @@ func band(t bandText, icon, details string, problem []row, width int, c bandLook
 	}
 	hidden := func(text string) row { return row{text: text, kind: hiddenRow} }
 	top, bottom := hidden(edge(strings.Repeat("▅", width))), hidden(edge(strings.Repeat("▀", width)))
+	oneTop, oneLeft, oneBottom := top, solid, bottom
 	lead, leadWidth := dim(icon+"  "), ansi.StringWidth(icon+"  ")
 	lines := []row{top}
 	if t.sender != "" {
 		shade := lipgloss.NewStyle().Foreground(c.title).Render
 		name := lipgloss.NewStyle().Foreground(c.text).Background(c.title).Render
-		lead = dim(icon+" ") + name(" "+t.sender+" ") + body(" ")
+		lead = lipgloss.NewStyle().Foreground(c.icon).Background(c.title).Render(icon+" ") + name(" "+t.sender+" ") + body(" ")
 		leadWidth += ansi.StringWidth(t.sender) + labelGap
+		block := min(bandEdge+leadWidth-1, width)
+		split := func(mark string) row {
+			return hidden(shade(strings.Repeat(mark, block)) + edge(strings.Repeat(mark, width-block)))
+		}
+		oneTop, oneLeft, oneBottom = split("▅"), shade("█"), split("▀")
 		short := ansi.Truncate(t.sender, inner, "…")
 		lines = []row{
 			hidden(shade(strings.Repeat("▅", width))),
@@ -468,8 +474,8 @@ func band(t bandText, icon, details string, problem []row, width int, c bandLook
 	if len(t.rows) == 1 && !t.tall && len(problem) == 0 && thumbs == 0 && space >= footGap {
 		only := t.rows[0].shifted(bandEdge + leadWidth)
 		only.margin += space + ansi.StringWidth(details) + bandEdge
-		only.text = solid + lead + body(only.text) + body(strings.Repeat(" ", space)) + dim(details) + solid
-		return []row{top, only, bottom}
+		only.text = oneLeft + lead + body(only.text) + body(strings.Repeat(" ", space)) + dim(details) + solid
+		return []row{oneTop, only, oneBottom}
 	}
 	add := func(rows []row, paint func(...string) string) {
 		for _, r := range rows {

@@ -89,6 +89,65 @@ func checkTitledColours(t *testing.T, name string, rows []string, width int, c b
 	}
 }
 
+// checkBlockColours holds every cell of a one-row band to a block in the title's colour, from the left edge to a cell
+// after the sender's name, and the band's fill right of it.
+func checkBlockColours(t *testing.T, name string, rows []string, width, sender int, c bandLook) {
+	t.Helper()
+	if len(rows) != 3 {
+		t.Fatalf("%s at %d: not one row: %q", name, width, rows)
+	}
+	screen := cellsOf(rows, width)
+	// The edge, the icon and its two spaces, the name and a cell.
+	block := 1 + 3 + sender + 1
+	for x := range width {
+		want := c.fill
+		if x < block {
+			want = c.title
+		}
+		top, middle, bottom := screen.CellAt(x, 0), screen.CellAt(x, 1), screen.CellAt(x, 2)
+		if top.Content != "▅" || !sameColor(top.Style.Fg, want) || top.Style.Bg != nil || bottom.Content != "▀" || !sameColor(bottom.Style.Fg, want) || bottom.Style.Bg != nil {
+			t.Fatalf("%s at %d: above or below cell %d isn't %v: %q", name, width, x, want, rows)
+		}
+		if edge := x == 0 || x == width-1; edge && (middle.Content != "█" || !sameColor(middle.Style.Fg, want)) || !edge && middle.Width > 0 && !sameColor(middle.Style.Bg, want) {
+			t.Fatalf("%s at %d: cell %d is %q in %v on %v, want %v", name, width, x, middle.Content, middle.Style.Fg, middle.Style.Bg, want)
+		}
+	}
+	if icon := screen.CellAt(1, 1); icon.Content != noticeIcon || !sameColor(icon.Style.Fg, c.icon) {
+		t.Errorf("%s at %d: the icon is %q in %v", name, width, icon.Content, icon.Style.Fg)
+	}
+	if after, gap := screen.CellAt(block-1, 1), screen.CellAt(block, 1); after.Content != " " || gap.Content != " " || screen.CellAt(block+1, 1).Content == " " {
+		t.Errorf("%s at %d: want a cell of each colour between the name and the text: %q", name, width, rows[1])
+	}
+}
+
+func TestAOneRowMessagesNameIsABlockAtItsLeftWhileItFits(t *testing.T) {
+	for _, sender := range []struct{ from, title, name string }{
+		{"schedule:job:check-passed", "", "Schedule job: check passed"},
+		{"session:abc", "移動 plan", `Session "移動 plan"`},
+	} {
+		for _, queued := range []bool{false, true} {
+			c, details := defaultTheme.other, "14:05"
+			if queued {
+				c, details = defaultTheme.otherQueued, "queued · 14:05"
+			}
+			it := atTwoOhFive(&conversation.Item{Kind: conversation.UserMessage, From: sender.from, Text: "hi", Queued: queued})
+			name := ansi.StringWidth(sender.name)
+			fits := 1 + 3 + name + 2 + len("hi") + footGap + ansi.StringWidth(details) + 1
+			for _, width := range []int{fits, fits - 1, fits + 40, 1, name, fits} {
+				rows := strings.Split(shortClock().draw(it, width, nil, sender.title), "\n")
+				if width >= fits {
+					checkBlockColours(t, sender.name, rows, width, name, c)
+					continue
+				}
+				if len(rows) == 3 {
+					t.Errorf("%s at %d: one row: %q", sender.name, width, rows)
+				}
+				checkTitledColours(t, sender.name, rows, max(width, 3), c)
+			}
+		}
+	}
+}
+
 func TestAnotherSessionsNameIsABarAboveItsLongMessage(t *testing.T) {
 	for _, c := range []struct{ title, bar string }{
 		{"", "Session abc"},
@@ -177,23 +236,7 @@ func TestAShortMessagesSenderIsALabelInFrontOfIt(t *testing.T) {
 	if want := []string{noticeIcon + `  Session "planner"  hi there`}; !slices.Equal(insides(rows), want) {
 		t.Fatalf("got %q, want %q", insides(rows), want)
 	}
-	screen, c := cellsOf(rows, 50), defaultTheme.other
-	// The label is the name with a cell on each side.
-	from, to := gutter-1, gutter+len(`Session "planner"`)+1
-	for x := 1; x < 49; x++ {
-		want := c.fill
-		if x >= from && x < to {
-			want = c.title
-		}
-		if cell := screen.CellAt(x, 1); !sameColor(cell.Style.Bg, want) {
-			t.Errorf("cell %d is %q on %v, want %v", x, cell.Content, cell.Style.Bg, want)
-		}
-	}
-	for x := range 50 {
-		if !sameColor(screen.CellAt(x, 0).Style.Fg, c.fill) || !sameColor(screen.CellAt(x, 2).Style.Fg, c.fill) {
-			t.Fatalf("an edge isn't the band's colour: %q", rows)
-		}
-	}
+	checkBlockColours(t, "planner", rows, 50, len(`Session "planner"`), defaultTheme.other)
 	for name, text := range map[string]string{"a code block": "```\nls\n```", "an indented code block": "    ls", "two lines": "a\nb"} {
 		rows := insides(strings.Split(colored.draw(theirs(text), 50, nil, "planner"), "\n"))
 		if rows[0] != `Session "planner"` || rows[1] != strings.Repeat("▄", 50) {
@@ -259,6 +302,9 @@ func TestTheBandsColoursAreReadable(t *testing.T) {
 			}
 			if got := contrast(c.look.text, c.look.title); got < c.least {
 				t.Errorf("%s: the title's contrast is %.2f", name, got)
+			}
+			if got := contrast(c.look.icon, c.look.title); got <= contrast(c.look.icon, c.look.fill) {
+				t.Errorf("%s: the icon is harder to read on the title's colour: %.2f", name, got)
 			}
 		}
 		k := c.look.marks
