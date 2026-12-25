@@ -123,7 +123,24 @@ func prune(log *slog.Logger, path, current string) {
 // No backup, no migration: a migration may rewrite stored events.
 func backup(ctx context.Context, log *slog.Logger, db *sql.DB, path string, version int64, now time.Time) (string, error) {
 	target := fmt.Sprintf("%s.bak-%d-%s", path, version, now.UTC().Format("20060102T150405Z"))
-	if _, err := db.ExecContext(ctx, "VACUUM INTO '"+strings.ReplaceAll(target, "'", "''")+"'"); err != nil {
+	// Written under another name first: one cut short, by a full disk or a crash, would otherwise pass for a backup,
+	// keep its space, and push a good one out when they are pruned.
+	partial := path + ".bak-partial"
+	remove := func() {
+		os.Remove(partial)
+		os.Remove(partial + "-journal")
+	}
+	remove()
+	defer remove()
+	_, err := db.ExecContext(ctx, "VACUUM INTO '"+strings.ReplaceAll(partial, "'", "''")+"'")
+	if err == nil {
+		if _, missing := os.Lstat(target); missing == nil {
+			err = fs.ErrExist
+		} else {
+			err = os.Rename(partial, target)
+		}
+	}
+	if err != nil {
 		return "", fmt.Errorf("back up database before migrating to %s: %w", target, err)
 	}
 	log.Info("database backed up before migrating", "version", version, "backup", target)

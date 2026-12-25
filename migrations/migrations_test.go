@@ -132,6 +132,9 @@ func TestBackupFailureStopsMigration(t *testing.T) {
 	if v := value(t, path); v != "old" {
 		t.Fatalf("database changed: %q", v)
 	}
+	if got := backups(t, dir); len(got) != 1 {
+		t.Fatalf("backups = %v, want only what was in the way", got)
+	}
 }
 
 func TestPruneKeepsNewestThree(t *testing.T) {
@@ -212,5 +215,24 @@ func TestFailedMigrationRemovesNothing(t *testing.T) {
 	}
 	if got := backups(t, dir); len(got) != 4 {
 		t.Fatalf("backups = %v, want the 3 old ones and the new one", got)
+	}
+}
+
+func TestABackupCutShortByACrashIsNeitherKeptNorCounted(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	if err := run(t, path, 1, at); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".bak-partial", ".bak-partial-journal"} {
+		if err := os.WriteFile(path+name, []byte("half"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run(t, path, 2, at); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := backups(t, dir), path+".bak-1-20260102T030405Z"; len(got) != 1 || got[0] != want {
+		t.Fatalf("backups = %v, want %s", got, want)
 	}
 }
