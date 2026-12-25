@@ -50,20 +50,23 @@ Keys:
                                 stays at the top, cut to two lines, unless
                                 the window is short
   End (empty input), Ctrl-End   go back to the end, and follow it again
-  drag with the mouse           select text and copy it to the clipboard
-                                (OSC 52, and wl-copy or xclip when there is
-                                one), without the line breaks that wrapping
-                                added; at the top or bottom edge it scrolls;
-                                most terminals still select natively with
-                                Shift held down
-                                while text is selected, the view stays put;
-                                a click clears it, and goes back to the end
-                                if the view was there before
-  double-click                  select and copy a word, path or URL
+  drag with the mouse           select text; at the top or bottom edge it
+                                scrolls; most terminals still select natively
+                                with Shift held down
+                                while text is selected, the view stays put,
+                                and a menu takes the place of the status bar;
+                                until it closes, the keyboard does only what
+                                follows, so Ctrl-C doesn't quit:
+                                c copies the text to the clipboard (OSC 52,
+                                and wl-copy or xclip when there is one),
+                                without the line breaks that wrapping added;
+                                q quotes it at the end of the input;
+                                Esc or a click clears the selection, and goes
+                                back to the end if the view was there before
+  double-click                  select a word, path or URL
   triple-click                  the sentence; in code or output, the line
   quadruple-click               the paragraph, list item, table cell or code
-                                block; a multi-click copies after a short
-                                pause in clicking
+                                block
   Ctrl-C, Ctrl-D                quit; the session keeps running
 
 Settings are in $XDG_CONFIG_HOME/hark/tui.toml, else ~/.config/hark/tui.toml,

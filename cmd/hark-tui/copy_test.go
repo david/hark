@@ -42,8 +42,15 @@ func multiClick(t *testing.T, m *model, x, y, n int) {
 	for range n {
 		press(m, x, y)
 	}
-	_, cmd := m.Update(copyDue(m.copyTicks))
-	perform(t, m, cmd)
+}
+
+// clickCopy selects by clicking and copies it. It returns what was highlighted.
+func clickCopy(t *testing.T, m *model, x, y, n int) []string {
+	t.Helper()
+	multiClick(t, m, x, y, n)
+	selected := highlighted(m)
+	copySelected(t, m)
+	return selected
 }
 
 // find is where a text is on the screen.
@@ -76,13 +83,13 @@ func fromUser(position int64, id, text string) client.Event {
 	return e
 }
 
-func dragAll(t *testing.T, m *model) {
+func copyAll(t *testing.T, m *model) []string {
 	t.Helper()
 	last := len(m.parts) - 1
 	if _, ok := m.parts[last].(working); ok {
 		last--
 	}
-	drag(t, m, 0, 0, m.width-1, m.ends[last]-1)
+	return dragCopy(t, m, 0, 0, m.width-1, m.ends[last]-1)
 }
 
 func TestDraggingOverWrappedTextCopiesItAsOneLine(t *testing.T) {
@@ -103,7 +110,7 @@ func TestDraggingOverWrappedTextCopiesItAsOneLine(t *testing.T) {
 	} {
 		m, copied := selecting(t, 26, nil)
 		m.events(appended(1, c.text))
-		dragAll(t, m)
+		copyAll(t, m)
 		if want := []string{c.want}; !slices.Equal(*copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, *copied, want)
 		}
@@ -122,7 +129,7 @@ func TestDraggingOverAWrappedMessageUndoesTheWrapping(t *testing.T) {
 		for _, width := range c.widths {
 			m, copied := selecting(t, width, nil)
 			m.events(c.e)
-			dragAll(t, m)
+			copyAll(t, m)
 			if want := []string{c.want}; !slices.Equal(*copied, want) {
 				t.Errorf("at %d, copied %q, want %q", width, *copied, want)
 			}
@@ -133,9 +140,9 @@ func TestDraggingOverAWrappedMessageUndoesTheWrapping(t *testing.T) {
 func TestADragThatStartsOrEndsAtAWrapAddsNoSpace(t *testing.T) {
 	m, copied := selecting(t, 26, nil)
 	m.events(appended(1, "alpha beta gamma delta epsilon zeta"))
-	drag(t, m, 25, 0, 7, 1)
-	drag(t, m, 18, 0, 0, 1)
-	drag(t, m, 18, 0, 1, 1)
+	dragCopy(t, m, 25, 0, 7, 1)
+	dragCopy(t, m, 18, 0, 0, 1)
+	dragCopy(t, m, 18, 0, 1, 1)
 	if want := []string{"epsilon", "delta", "delta e"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -144,9 +151,9 @@ func TestADragThatStartsOrEndsAtAWrapAddsNoSpace(t *testing.T) {
 func TestTheEmptyRowsAtADragsEndsArentCopied(t *testing.T) {
 	m, copied := selecting(t, 40, nil)
 	m.events(appended(1, "One.\n\nTwo.\n\n```\n    code\n```\n\nThree."))
-	drag(t, m, 0, 1, 39, 3)
-	drag(t, m, 0, 0, 39, 3)
-	drag(t, m, 39, 5, 0, 3)
+	dragCopy(t, m, 0, 1, 39, 3)
+	dragCopy(t, m, 0, 0, 39, 3)
+	dragCopy(t, m, 39, 5, 0, 3)
 	if want := []string{"Two.", "One.\n\nTwo.", "    code"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -166,9 +173,9 @@ func TestTheWorkingRowIsNeverSelected(t *testing.T) {
 	if len(*copied) != 0 {
 		t.Errorf("clicks copied %q", *copied)
 	}
-	drag(t, m, 1, 0, x+3, y)
-	if want := []string{"some words"}; !slices.Equal(*copied, want) || !slices.Equal(highlighted(m), want) {
-		t.Errorf("a drag copied %q and highlighted %q, want %q", *copied, highlighted(m), want)
+	selected := dragCopy(t, m, 1, 0, x+3, y)
+	if want := []string{"some words"}; !slices.Equal(*copied, want) || !slices.Equal(selected, want) {
+		t.Errorf("a drag copied %q and highlighted %q, want %q", *copied, selected, want)
 	}
 }
 
@@ -196,18 +203,18 @@ func TestADoubleClickCopiesAWord(t *testing.T) {
 		m, copied := selecting(t, 32, nil)
 		m.events(appended(1, c.text))
 		x, y := find(t, m, c.at)
-		multiClick(t, m, x, y, 2)
+		got := strings.Join(clickCopy(t, m, x, y, 2), "")
 		if want := []string{c.want}; !slices.Equal(*copied, want) {
 			t.Errorf("%q in %q: copied %q, want %q", c.at, c.text, *copied, want)
 		}
-		if got := strings.Join(highlighted(m), ""); got != c.want {
+		if got != c.want {
 			t.Errorf("%q in %q: highlighted %q, want %q", c.at, c.text, got, c.want)
 		}
 	}
 	m, copied := selecting(t, 32, nil)
 	m.events(appended(1, "one two"))
 	for _, x := range []int{0, 4, 20} {
-		multiClick(t, m, x, 0, 2)
+		clickCopy(t, m, x, 0, 2)
 	}
 	if len(*copied) != 0 || m.sel.shown() {
 		t.Errorf("a double-click on no word copied %q", *copied)
@@ -231,7 +238,7 @@ func TestATripleClickCopiesASentenceOrALineOfCode(t *testing.T) {
 		m, copied := selecting(t, 32, nil)
 		m.events(appended(1, c.text))
 		x, y := find(t, m, c.at)
-		multiClick(t, m, x, y, 3)
+		clickCopy(t, m, x, y, 3)
 		if want := []string{c.want}; !slices.Equal(*copied, want) {
 			t.Errorf("%q in %q: copied %q, want %q", c.at, c.text, *copied, want)
 		}
@@ -239,9 +246,9 @@ func TestATripleClickCopiesASentenceOrALineOfCode(t *testing.T) {
 	m, copied := selecting(t, 20, nil)
 	m.events(fromSession(1, "m1", "First of all. The second one wraps. Third."))
 	x, y := find(t, m, "First")
-	multiClick(t, m, x, y, 3)
+	clickCopy(t, m, x, y, 3)
 	x, y = find(t, m, "wraps")
-	multiClick(t, m, x, y, 3)
+	clickCopy(t, m, x, y, 3)
 	if want := []string{"First of all.", "The second one wraps."}; !slices.Equal(*copied, want) {
 		t.Errorf("in a message: copied %q, want %q", *copied, want)
 	}
@@ -260,7 +267,7 @@ func TestAQuadrupleClickCopiesAParagraphAListItemOrACodeBlock(t *testing.T) {
 		m, copied := selecting(t, 32, nil)
 		m.events(appended(1, reply))
 		x, y := find(t, m, c.at)
-		multiClick(t, m, x, y, 4)
+		clickCopy(t, m, x, y, 4)
 		if want := []string{c.want}; !slices.Equal(*copied, want) {
 			t.Errorf("%q in a reply: copied %q, want %q", c.at, *copied, want)
 		}
@@ -272,7 +279,7 @@ func TestAQuadrupleClickCopiesAParagraphAListItemOrACodeBlock(t *testing.T) {
 		m, copied := selecting(t, 32, nil)
 		m.events(fromSession(1, "m1", message))
 		x, y := find(t, m, c.at)
-		multiClick(t, m, x, y, 4)
+		clickCopy(t, m, x, y, 4)
 		if want := []string{c.want}; !slices.Equal(*copied, want) {
 			t.Errorf("%q in a message: copied %q, want %q", c.at, *copied, want)
 		}
@@ -296,11 +303,11 @@ func TestClicksInATableStayInTheirCell(t *testing.T) {
 			m, copied := selecting(t, 42, nil)
 			m.events(appended(1, prefix+strings.ReplaceAll(table, "\n", "\n"+prefix)))
 			x, y := find(t, m, c.at)
-			multiClick(t, m, x, y, c.n)
+			got := strings.Join(clickCopy(t, m, x, y, c.n), "")
 			if want := []string{c.want}; !slices.Equal(*copied, want) {
 				t.Errorf("%d clicks on %q after %q: copied %q, want %q", c.n, c.at, prefix, *copied, want)
 			}
-			if got := strings.Join(highlighted(m), ""); strings.ContainsAny(got, "│┌") || tidy(got) == "" {
+			if strings.ContainsAny(got, "│┌") || tidy(got) == "" {
 				t.Errorf("%d clicks on %q: highlighted %q", c.n, c.at, got)
 			}
 		}
@@ -309,7 +316,7 @@ func TestClicksInATableStayInTheirCell(t *testing.T) {
 
 func TestClicksCountOnlyWhenQuickAndInOnePlace(t *testing.T) {
 	now := time.Unix(1000, 0)
-	m, copied := selecting(t, 40, &now)
+	m, _ := selecting(t, 40, &now)
 	m.events(appended(1, "One two. Three four.\n\nOther"))
 	press(m, 5, 0)
 	press(m, 5, 0)
@@ -317,55 +324,29 @@ func TestClicksCountOnlyWhenQuickAndInOnePlace(t *testing.T) {
 		t.Fatalf("a double-click highlighted %q", got)
 	}
 	now = now.Add(clickEvery)
-	perform(t, m, press(m, 5, 0))
+	press(m, 5, 0)
 	if m.sel.shown() || len(highlighted(m)) != 0 {
 		t.Error("a slow third click didn't clear the selection")
 	}
-	if want := []string{"two"}; !slices.Equal(*copied, want) {
-		t.Errorf("copied %q, want %q", *copied, want)
-	}
 	for _, at := range []point{{0, 10}, {2, 2}, {0, 2}} {
-		perform(t, m, press(m, at.col, at.line))
+		press(m, at.col, at.line)
 		if m.sel.shown() {
 			t.Errorf("a click elsewhere, at %v, selected something", at)
 		}
 	}
-	if len(*copied) != 1 {
-		t.Errorf("single clicks copied: %q", *copied)
-	}
 }
 
-func TestAMultiClickHighlightsEachStepAndCopiesOnce(t *testing.T) {
+func TestAMultiClickHighlightsEachStep(t *testing.T) {
 	m, copied := selecting(t, 40, nil)
 	m.events(appended(1, "One two. Three four."))
-	var due []tea.Cmd
 	for i, want := range []string{"", "two", "One two.", "One two. Three four.", "One two. Three four."} {
-		due = append(due, press(m, 5, 0))
+		perform(t, m, press(m, 5, 0))
 		if got := strings.Join(highlighted(m), ""); got != want {
 			t.Errorf("click %d highlighted %q, want %q", i+1, got, want)
 		}
-		if len(*copied) != 0 {
-			t.Fatalf("click %d copied %q at once", i+1, *copied)
-		}
 	}
-	for _, cmd := range due {
-		perform(t, m, cmd)
-	}
-	if want := []string{"One two. Three four."}; !slices.Equal(*copied, want) {
-		t.Errorf("copied %q, want %q", *copied, want)
-	}
-}
-
-func TestAKeyRightAfterAMultiClickStillCopies(t *testing.T) {
-	m, copied := selecting(t, 40, nil)
-	m.events(appended(1, "One two."))
-	press(m, 5, 0)
-	due := press(m, 5, 0)
-	_, cmd := m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	perform(t, m, cmd)
-	perform(t, m, due)
-	if want := []string{"two"}; !slices.Equal(*copied, want) || m.sel.shown() {
-		t.Errorf("copied %q, want %q", *copied, want)
+	if len(*copied) != 0 {
+		t.Errorf("the clicks copied %q", *copied)
 	}
 }
 
@@ -378,7 +359,7 @@ func TestClickingTheTopRowOfAScrolledViewDoesntScrollIt(t *testing.T) {
 		m.view.ScrollUp(1)
 	}
 	offset := m.view.YOffset()
-	multiClick(t, m, 2, 0, 2)
+	clickCopy(t, m, 2, 0, 2)
 	if want := []string{"word"}; m.view.YOffset() != offset || !slices.Equal(*copied, want) {
 		t.Errorf("offset %d, want %d; copied %q, want %q", m.view.YOffset(), offset, *copied, want)
 	}
@@ -390,9 +371,9 @@ func TestOnlyWhatIsCopiedIsHighlighted(t *testing.T) {
 	e.RecordedAt = "2026-12-22T14:05:00Z"
 	m.events(e, fromSession(2, "m2", "its words, long enough to wrap over rows"), appended(3, "- a reply long enough that it wraps\n\n```\ncode\n```"))
 	m.Update(tea.WindowSizeMsg{Width: 30, Height: 40})
-	dragAll(t, m)
+	got := copyAll(t, m)
 	want := []string{"your words", "its words, long enough to", "wrap over rows", "· a reply long enough that", "it wraps", "code"}
-	if got := highlighted(m); !slices.Equal(got, want) {
+	if !slices.Equal(got, want) {
 		t.Errorf("highlighted %q, want %q\ncopied %q", got, want, *copied)
 	}
 }
@@ -416,7 +397,7 @@ func TestClicksInYourMessageCopyWhatItShows(t *testing.T) {
 		m, copied := selecting(t, 24, nil)
 		m.events(fromUser(1, "m1", c.text))
 		x, y := find(t, m, c.at)
-		multiClick(t, m, x, y, c.n)
+		got := clickCopy(t, m, x, y, c.n)
 		joint := " "
 		if c.text == code {
 			joint = "\n"
@@ -424,7 +405,7 @@ func TestClicksInYourMessageCopyWhatItShows(t *testing.T) {
 		if want := []string{strings.Join(c.want, joint)}; !slices.Equal(*copied, want) {
 			t.Errorf("%d clicks on %q in %q: copied %q, want %q", c.n, c.at, c.text, *copied, want)
 		}
-		if got := highlighted(m); !slices.Equal(got, c.want) {
+		if !slices.Equal(got, c.want) {
 			t.Errorf("%d clicks on %q in %q: highlighted %q, want %q", c.n, c.at, c.text, got, c.want)
 		}
 	}
@@ -433,7 +414,7 @@ func TestClicksInYourMessageCopyWhatItShows(t *testing.T) {
 func TestAQuadrupleClickOnBlankCodeSelectsNothing(t *testing.T) {
 	m, copied := selecting(t, 40, nil)
 	m.events(appended(1, "```\n   \n\t\n```"))
-	multiClick(t, m, 4, 0, 4)
+	clickCopy(t, m, 4, 0, 4)
 	if len(*copied) != 0 || m.sel.shown() {
 		t.Errorf("copied %q", *copied)
 	}
@@ -509,9 +490,9 @@ func TestAMessagesColourCodesArentCopied(t *testing.T) {
 	for name, e := range map[string]client.Event{"yours": fromUser(1, "m1", text), "a session's": fromSession(1, "m1", text)} {
 		m, copied := selecting(t, 40, nil)
 		m.events(e)
-		dragAll(t, m)
+		copyAll(t, m)
 		x, y := find(t, m, "words")
-		multiClick(t, m, x, y, 2)
+		clickCopy(t, m, x, y, 2)
 		if want := []string{"one red words here\ntwo", "words"}; !slices.Equal(*copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, *copied, want)
 		}
@@ -520,25 +501,15 @@ func TestAMessagesColourCodesArentCopied(t *testing.T) {
 
 func TestADoubleClickSoonAfterAnotherSelectsItsWord(t *testing.T) {
 	now := time.Unix(1000, 0)
-	m, copied := selecting(t, 40, &now)
+	m, _ := selecting(t, 40, &now)
 	m.events(appended(1, "one two three"))
-	press(m, 2, 0)
-	press(m, 2, 0)
-	first := copyDue(m.copyTicks)
+	multiClick(t, m, 2, 0, 2)
 	now = now.Add(300 * time.Millisecond)
-	perform(t, m, press(m, 6, 0))
-	now = now.Add(100 * time.Millisecond)
-	_, cmd := m.Update(first)
-	perform(t, m, cmd)
-	now = now.Add(50 * time.Millisecond)
+	press(m, 6, 0)
+	now = now.Add(150 * time.Millisecond)
 	press(m, 6, 0)
 	if got := highlighted(m); !slices.Equal(got, []string{"two"}) {
 		t.Errorf("highlighted %q, want the second word", got)
-	}
-	_, cmd = m.Update(copyDue(m.copyTicks))
-	perform(t, m, cmd)
-	if want := []string{"one", "two"}; !slices.Equal(*copied, want) {
-		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }
 
@@ -552,13 +523,12 @@ func TestAOneRowMessageCopiesAndHighlightsOnlyItsText(t *testing.T) {
 		if m.ends[0] != oneRowBand {
 			t.Fatalf("%s: not one row: %q", name, m.lines)
 		}
-		dragAll(t, m)
+		got := copyAll(t, m)
 		x, y := find(t, m, "text")
-		if got := highlighted(m); !slices.Equal(got, []string{c.want}) {
+		if !slices.Equal(got, []string{c.want}) {
 			t.Errorf("%s: highlighted %q, want %q", name, got, c.want)
 		}
-		multiClick(t, m, x, y, 2)
-		if got := highlighted(m); !slices.Equal(got, []string{"text"}) {
+		if got := clickCopy(t, m, x, y, 2); !slices.Equal(got, []string{"text"}) {
 			t.Errorf("%s: a double-click highlighted %q", name, got)
 		}
 		if want := []string{c.want, "text"}; !slices.Equal(*copied, want) {
@@ -602,8 +572,8 @@ func TestATabDoesntShiftTheHighlight(t *testing.T) {
 	m, copied := selecting(t, 60, nil)
 	m.events(appended(1, "aaa\tbbb ccc ddd"))
 	x, y := find(t, m, "bbb")
-	multiClick(t, m, x, y, 2)
-	if want := []string{"bbb"}; !slices.Equal(*copied, want) || !slices.Equal(highlighted(m), want) {
-		t.Errorf("copied %q and highlighted %q, want %q", *copied, highlighted(m), want)
+	got := clickCopy(t, m, x, y, 2)
+	if want := []string{"bbb"}; !slices.Equal(*copied, want) || !slices.Equal(got, want) {
+		t.Errorf("copied %q and highlighted %q, want %q", *copied, got, want)
 	}
 }

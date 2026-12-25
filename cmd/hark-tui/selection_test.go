@@ -37,6 +37,22 @@ func drag(t *testing.T, m *model, x0, y0, x1, y1 int) {
 	perform(t, m, cmd)
 }
 
+// copySelected presses c, which copies what is selected.
+func copySelected(t *testing.T, m *model) {
+	t.Helper()
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
+	perform(t, m, cmd)
+}
+
+// dragCopy selects by dragging and copies it. It returns what was highlighted.
+func dragCopy(t *testing.T, m *model, x0, y0, x1, y1 int) []string {
+	t.Helper()
+	drag(t, m, x0, y0, x1, y1)
+	selected := highlighted(m)
+	copySelected(t, m)
+	return selected
+}
+
 // copies is what a drag over the text puts on the clipboard: nothing when there is no text.
 func copies(text string) []string {
 	if text == "" {
@@ -45,7 +61,7 @@ func copies(text string) []string {
 	return []string{text}
 }
 
-func TestDraggingSelectsTextHighlightsItAndCopiesIt(t *testing.T) {
+func TestDraggingSelectsTextHighlightsItAndCCopiesIt(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	var copied []string
 	m.copier = func(text string) error {
@@ -54,19 +70,21 @@ func TestDraggingSelectsTextHighlightsItAndCopiesIt(t *testing.T) {
 	}
 	m.events(received(1, "m1", "alpha beta"), received(2, "m2", "gamma delta"))
 	drag(t, m, 1, 1, 8, 5)
+	view := m.view.View()
+	if !strings.Contains(view, "\x1b[7m") || !strings.Contains(ansi.Strip(view), "alpha beta") {
+		t.Errorf("the selection isn't highlighted, or the text changed:\n%q", view)
+	}
+	copySelected(t, m)
 	if want := []string{"alpha beta\n\ngamma"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
 	if !strings.Contains(m.snapshot, "\nstatus: copied") {
 		t.Errorf("no notice:\n%s", m.snapshot)
 	}
-	view := m.view.View()
-	if !strings.Contains(view, "\x1b[7m") || !strings.Contains(ansi.Strip(view), "alpha beta") {
-		t.Errorf("the selection isn't highlighted, or the text changed:\n%q", view)
-	}
-	m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
+	drag(t, m, 1, 1, 8, 5)
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	if strings.Contains(m.view.View(), "\x1b[7m") {
-		t.Error("a key press didn't clear the selection")
+		t.Error("Esc didn't clear the selection")
 	}
 	m.Update(tea.MouseClickMsg{X: 3, Y: 0, Button: tea.MouseLeft})
 	_, cmd := m.Update(tea.MouseReleaseMsg{X: 3, Y: 0, Button: tea.MouseLeft})
@@ -79,7 +97,7 @@ func TestACopyTheLocalToolRefusesSaysSo(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.copier = func(string) error { return errors.New("boom") }
 	m.events(received(1, "m1", "alpha beta"))
-	drag(t, m, 0, 1, 8, 1)
+	dragCopy(t, m, 0, 1, 8, 1)
 	if !strings.Contains(m.snapshot, "\nstatus: copied with OSC 52 only: boom") {
 		t.Errorf("got:\n%s", m.snapshot)
 	}
@@ -146,8 +164,8 @@ func TestACopyDropsARepliesMarginAndACodeBlocksIndent(t *testing.T) {
 		return nil
 	}
 	m.events(received(1, "m1", "hello"), appended(2, "Run **this**, then that:\n\n```\necho hi\n  indented\n```\n\n    four spaces\n\n- item"))
-	drag(t, m, 0, 0, 30, 11)
-	drag(t, m, 5, 4, 30, 7)
+	dragCopy(t, m, 0, 0, 30, 11)
+	dragCopy(t, m, 5, 4, 30, 7)
 	want := []string{
 		"hello\n\nRun this, then that:\n\necho hi\n  indented\n\nfour spaces\n\n· item",
 		"this, then that:\n\necho hi\n  indented",

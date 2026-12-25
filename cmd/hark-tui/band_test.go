@@ -175,7 +175,7 @@ func TestACopyOfAMessageHoldsOnlyItsText(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.lines[4]), bandIcon+"  12/22/2026 · 2:05 PM") {
 		t.Fatalf("set up: no footer: %q", ansi.Strip(m.lines[4]))
 	}
-	drag(t, m, 0, 0, 25, 5)
+	dragCopy(t, m, 0, 0, 25, 5)
 	if want := []string{"alpha beta gamma delta epsilon"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -222,7 +222,7 @@ func TestACopyOfAnotherSessionsMessageLeavesOutTheSenderName(t *testing.T) {
 			if first != want {
 				t.Fatalf("at %d titled %q, the band's sender shows as %q, want %q", width, title, first, want)
 			}
-			drag(t, m, 0, 0, width-1, m.ends[0]-1)
+			dragCopy(t, m, 0, 0, width-1, m.ends[0]-1)
 			if want := []string{"hello"}; !slices.Equal(copied, want) {
 				t.Errorf("at %d titled %q, copied %q, want %q", width, title, copied, want)
 			}
@@ -309,7 +309,7 @@ func TestACopyOfANoticeHoldsTheSentence(t *testing.T) {
 	}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
 	m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:abc","text":"{\"type\":\"turn-ended.v1\",\"reason\":\"completed\",\"errors\":[]}"}`), Metadata: jsontext.Value(`{"client":"notify"}`)})
-	drag(t, m, 0, 0, 59, m.ends[0]-1)
+	dragCopy(t, m, 0, 0, 59, m.ends[0]-1)
 	if want := []string{"Subagent finished its turn"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -446,7 +446,7 @@ func TestAQueuedMessageKeepsItsTextRowsWhenItsTurnStarts(t *testing.T) {
 		t.Errorf("queued: got %q, want %q below the text", queued, want)
 	}
 	top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
-	drag(t, m, 0, top, 39, top+7)
+	dragCopy(t, m, 0, top, 39, top+7)
 	if want := []string{"one\ntwo\nthree\nfour"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -468,7 +468,7 @@ func TestACopyOfAQueuedMessageHoldsOnlyItsText(t *testing.T) {
 	e.add("turn-started.v1", `{"messageIds":[]}`).add("message-received.v1", `{"messageId":"m1","from":"user","text":"short one"}`)
 	m.events(e.list...)
 	top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
-	drag(t, m, 0, top, 79, top+2)
+	dragCopy(t, m, 0, top, 79, top+2)
 	if want := []string{"short one"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -500,7 +500,7 @@ func TestACopyOfAWrappedMessageHoldsWhatItShows(t *testing.T) {
 		}
 		m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
 		m.events(client.Event{Position: 1, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"` + strings.ReplaceAll(text, "\n", `\n`) + `"}`)})
-		drag(t, m, c.x0, c.y0, c.x1, c.y1)
+		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if len(copied) != 1 || strings.TrimRight(copied[0], "\n") != c.want {
 			t.Errorf("%s: copied %q, want %q", name, copied, c.want)
 		}
@@ -552,7 +552,7 @@ func TestACopyOfYourMessageKeepsItsIndents(t *testing.T) {
 		}
 		m.Update(tea.WindowSizeMsg{Width: 40, Height: 20})
 		m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"all:\n\tgo build ./...\n\tgo test ./...\n\tgo vet ./..."}`)})
-		drag(t, m, c.x0, c.y0, c.x1, c.y1)
+		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if want := []string{c.want}; !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)
 		}

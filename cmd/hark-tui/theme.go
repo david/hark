@@ -27,7 +27,7 @@ type theme struct {
 	you, youQueued, unsent bandLook
 	other, otherQueued     bandLook
 	box                    boxLook
-	status                 fixedLook
+	status, menuKey        fixedLook
 }
 
 // The fixed colours are mostly Gruvbox dark. The input's box: its fill, its text, the dimmed placeholder and the selected text's background.
@@ -87,8 +87,10 @@ var defaultTheme = theme{
 	otherQueued: bandLook{fill: hex("#342a32"), title: hex("#2c232a"), text: hex("#a89984"), icon: hex("#7d6170"), problem: hex(errorRed), marks: mutedMarks("#7d6170")},
 	// Gruvbox's fg4, between the text and faint, which some terminals draw too dark for text read at a glance.
 	status: fixedLook{fg: hex("#a89984")},
-	box:    boxLook{hex(greyFill), hex(greyText), hex("#928374"), hex("#504945")},
-	unsent: bandLook{fill: hex("#5d2725"), text: hex("#ebdbb2"), icon: hex(errorRed), problem: hex(errorRed), marks: brightMarks("#a89984")},
+	// Gruvbox's bright orange, as the gauge's amber and red mean that little context is left.
+	menuKey: fixedLook{fg: hex("#fe8019"), bold: true},
+	box:     boxLook{hex(greyFill), hex(greyText), hex("#928374"), hex("#504945")},
+	unsent:  bandLook{fill: hex("#5d2725"), text: hex("#ebdbb2"), icon: hex(errorRed), problem: hex(errorRed), marks: brightMarks("#a89984")},
 }
 
 // with draws o over l: o's attributes are added, and its colours replace l's.

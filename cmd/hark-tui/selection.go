@@ -53,8 +53,6 @@ type clicks struct {
 	p  point
 }
 
-type copyDue int
-
 const clickEvery = 400 * time.Millisecond
 
 type dragTick int
@@ -102,23 +100,19 @@ func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
 	m.deselect()
 	if msg.Button != tea.MouseLeft || msg.Y >= m.view.Height() {
 		m.clicks = clicks{}
-		return m.copyNow()
+		return nil
 	}
 	p, now, last := m.point(msg.X, msg.Y), m.now(), m.clicks
 	m.sel = selection{dragging: true, resume: m.atEnd, stuck: msg.Y < m.stuck().covered(), anchor: p, x: msg.X, y: msg.Y}
 	m.atEnd = false
 	if last.n == 0 || now.Sub(last.at) >= clickEvery || !near(p, last.p) {
 		m.clicks = clicks{1, now, p}
-		return m.copyNow()
-	}
-	m.clicks = clicks{last.n + 1, now, last.p}
-	m.dropCopy()
-	m.sel.multi = true
-	m.take(m.clicked(last.p, last.n+1))
-	if !m.sel.shown() {
 		return nil
 	}
-	return m.copySoon()
+	m.clicks = clicks{last.n + 1, now, last.p}
+	m.sel.multi = true
+	m.take(m.clicked(last.p, last.n+1))
+	return m.run("show-selection-menu")
 }
 
 // near allows for the mouse moving a little during a multi-click.
@@ -129,17 +123,10 @@ func (m *model) release(x, y int) tea.Cmd {
 		m.drag(x, y)
 	}
 	m.sel.dragging = false
-	switch {
-	case !m.sel.shown():
+	if !m.sel.shown() {
 		m.deselect()
-		return nil
-	case m.sel.multi:
-		return nil
-	case !m.sel.moved && m.now().Sub(m.clicks.at) < clickEvery:
-		return m.copySoon()
 	}
-	m.clicks = clicks{}
-	return m.copy(m.sel.text)
+	return m.run("show-selection-menu")
 }
 
 func (m *model) wheel(button tea.MouseButton) {
@@ -169,7 +156,7 @@ func (m *model) showsEnd() bool { return m.view.YOffset()+m.view.Height() >= len
 
 func (m *model) deselect() {
 	m.atEnd = m.atEnd || m.sel.resume
-	m.sel = selection{}
+	m.sel, m.menu = selection{}, nil
 }
 
 // take selects the pieces, unless there is no text in them.
@@ -179,28 +166,6 @@ func (m *model) take(pieces []piece) {
 	if !m.sel.shown() {
 		m.sel.text = ""
 	}
-}
-
-// copySoon copies the selection once no further click can change it.
-func (m *model) copySoon() tea.Cmd {
-	m.dropCopy()
-	text, n := m.sel.text, m.copyTicks
-	m.toCopy = &text
-	return tea.Tick(clickEvery, func(time.Time) tea.Msg { return copyDue(n) })
-}
-
-func (m *model) dropCopy() {
-	m.toCopy = nil
-	m.copyTicks++
-}
-
-func (m *model) copyNow() tea.Cmd {
-	if m.toCopy == nil {
-		return nil
-	}
-	text := *m.toCopy
-	m.toCopy = nil
-	return m.copy(text)
 }
 
 func (m *model) copy(text string) tea.Cmd {
@@ -245,10 +210,7 @@ func (m *model) drag(x, y int) tea.Cmd {
 }
 
 func (m *model) moved() {
-	if m.sel.multi {
-		m.dropCopy()
-	}
-	m.sel.moved, m.sel.multi, m.clicks = true, false, clicks{}
+	m.sel.moved, m.sel.multi, m.clicks, m.menu = true, false, clicks{}, nil
 }
 
 // reach selects from the anchor to the mouse. A drag of what stuck keeps what it selected while its message is off the

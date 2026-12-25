@@ -111,7 +111,7 @@ func TestSelectingInTheConversationStillMapsRowsWithABoxBelow(t *testing.T) {
 	if row < 0 {
 		t.Fatalf("no row with message 3: %q", rows)
 	}
-	drag(t, m, 0, row, 39, row)
+	dragCopy(t, m, 0, row, 39, row)
 	if want := []string{"message 3"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}

@@ -207,7 +207,7 @@ func TestACopyOfYourMessageIsWhatItShows(t *testing.T) {
 	} {
 		m, copied := copying(t, 40)
 		m.events(fromYou(1, "m1", c.text))
-		drag(t, m, c.x0, c.y0, c.x1, c.y1)
+		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if !slices.Equal(*copied, copies(c.want)) {
 			t.Errorf("%s: copied %q, want %q of %q", name, *copied, c.want, ansi.Strip(strings.Join(m.lines, "\n")))
 		}
@@ -218,7 +218,7 @@ func TestACopyOfAMessageBeingSentIsWhatItShows(t *testing.T) {
 	m, copied := copying(t, 40)
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
 	m.enter("**one**\ntwo\nthree\nfour")
-	drag(t, m, 0, 0, 39, m.ends[0]-1)
+	dragCopy(t, m, 0, 0, 39, m.ends[0]-1)
 	if want := []string{"one\ntwo\nthree\nfour"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -255,13 +255,13 @@ func TestAForksOriginalConversationAndWhereItBeganWorkWithTheBands(t *testing.T)
 		t.Errorf("the line where the fork began is in a band's colours: %q", m.lines[forked])
 	}
 
-	drag(t, m, 0, 0, 49, len(m.lines)-1)
+	dragCopy(t, m, 0, 0, 49, len(m.lines)-1)
 	all := "my note\n\ntheir note\nover two lines\n\n"
 	if len(*copied) != 1 || !strings.HasPrefix((*copied)[0], all) || !strings.Contains((*copied)[0], "forked here from session \"the *original*\"\n\nafter the fork") {
 		t.Errorf("copied %q", *copied)
 	}
 	*copied = nil
-	drag(t, m, 0, forked, 49, forked)
+	dragCopy(t, m, 0, forked, 49, forked)
 	if want := []string{`forked here from session "the *original*"`}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -275,7 +275,7 @@ func TestASelectedListItemCopiesThatItemNotALaterMatch(t *testing.T) {
 	}{{1, 1, "· build"}, {2, 2, "· test"}, {1, 2, "· build\n· test"}} {
 		m, copied := copying(t, 60)
 		m.events(fromYou(1, "m1", text))
-		drag(t, m, 0, c.from, 59, c.to)
+		dragCopy(t, m, 0, c.from, 59, c.to)
 		if !slices.Equal(*copied, []string{c.want}) {
 			t.Errorf("rows %d to %d: copied %q, want %q", c.from, c.to, *copied, c.want)
 		}
@@ -309,7 +309,7 @@ func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
 		create := m.enter(text)
 		sending := m.newestBand(t)
 		checkColours(t, "creating", sending, 80, defaultTheme.youQueued)
-		drag(t, m, 0, 0, 79, m.ends[0]-1)
+		dragCopy(t, m, 0, 0, 79, m.ends[0]-1)
 		if !slices.Equal(copied, []string{shown}) {
 			t.Errorf("while the session is created, copied %q", copied)
 		}

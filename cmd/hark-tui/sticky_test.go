@@ -283,12 +283,12 @@ func TestADragBelowAStuckMessageCopiesExactlyWhatItCovers(t *testing.T) {
 	m, copied := answered(t, numbered("ask", 5))
 	m.scrollTo(m.ends[0] + 10)
 	checkTop(t, "set up", m, "▅", "ask 1.", "ask 2.…", "▀", "reply 1 line 14.", "reply 1 line 15.")
-	drag(t, m, 1, 4, 39, 5)
-	drag(t, m, 9, 5, 14, 5)
+	dragCopy(t, m, 1, 4, 39, 5)
+	got := dragCopy(t, m, 9, 5, 14, 5)
 	if want := []string{"reply 1 line 14.\nreply 1 line 15.", "line 1"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
-	if got := highlighted(m); !slices.Equal(got, []string{"line 1"}) {
+	if !slices.Equal(got, []string{"line 1"}) {
 		t.Errorf("highlighted %q", got)
 	}
 }
@@ -309,16 +309,17 @@ func TestADragOnAStuckMessageCopiesFromItAlone(t *testing.T) {
 		m.scrollTo(m.ends[0] + 10)
 		offset := m.view.YOffset()
 		drag(t, m, c.x0, c.y0, c.x1, c.y1)
-		if !slices.Equal(*copied, []string{c.want}) || m.view.YOffset() != offset {
-			t.Errorf("%s: copied %q, want %q; scrolled %d", name, *copied, c.want, m.view.YOffset()-offset)
-		}
 		if !strings.Contains(m.View().Content, "\x1b[7m") {
 			t.Errorf("%s: the selection isn't highlighted on screen", name)
+		}
+		copySelected(t, m)
+		if !slices.Equal(*copied, []string{c.want}) || m.view.YOffset() != offset {
+			t.Errorf("%s: copied %q, want %q; scrolled %d", name, *copied, c.want, m.view.YOffset()-offset)
 		}
 	}
 	m, copied := answered(t, numbered("ask", 5))
 	m.scrollTo(m.ends[0] + 10)
-	multiClick(t, m, 1, 1, 2)
+	clickCopy(t, m, 1, 1, 2)
 	if want := []string{"ask"}; !slices.Equal(*copied, want) {
 		t.Errorf("a double-click copied %q, want %q", *copied, want)
 	}
@@ -347,7 +348,8 @@ func TestADragOnAStuckMessageStaysOnItWhateverSticksLater(t *testing.T) {
 	hold()
 	wheel(tea.MouseWheelDown, stuckOn(4))
 	m.Update(tea.MouseMotionMsg{X: 9, Y: 12, Button: tea.MouseLeft})
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	hold()
 	wheel(tea.MouseWheelUp, stuckOn(0))
 	wheel(tea.MouseWheelUp, func() bool { return m.view.YOffset()+m.view.Height() <= m.starts[2] })
@@ -355,7 +357,8 @@ func TestADragOnAStuckMessageStaysOnItWhateverSticksLater(t *testing.T) {
 	if cmd != nil {
 		t.Error("it scrolls at the top edge")
 	}
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	// Pushed off, the message moves up under the mouse, to its end. Scrolled up to, it opens below the mouse, which is
 	// then before its start.
 	if want := []string{"ask 1.\nask 2.", "a"}; !slices.Equal(*copied, want) {
@@ -366,7 +369,8 @@ func TestADragOnAStuckMessageStaysOnItWhateverSticksLater(t *testing.T) {
 	hold()
 	wheel(tea.MouseWheelUp, func() bool { return m.view.YOffset() < m.starts[2]-5 })
 	m.Update(tea.MouseMotionMsg{X: 9, Y: 19, Button: tea.MouseLeft})
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if want := []string{numbered("ask", 5)}; !slices.Equal(*copied, want) {
 		t.Errorf("opened and dragged past its end, copied %q, want %q", *copied, want)
 	}
@@ -391,7 +395,8 @@ func TestADragUpOntoAStuckMessageScrollsAndCopiesOnlyTheReply(t *testing.T) {
 		t.Errorf("held on the message, it selects %q", text)
 	}
 	m.Update(tea.MouseMotionMsg{X: 1, Y: 4, Button: tea.MouseLeft})
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if want := []string{"reply 1 line 22.\nreply 1 line 23.\nreply 1 line 24.\nreply 1 line 25.\nreply 1 line 26."}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -408,7 +413,8 @@ func TestADragFromYourMessageThatThenSticksKeepsAllItSelected(t *testing.T) {
 	if m.stuck().covered() == 0 {
 		t.Fatal("set up: it doesn't stick")
 	}
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if len(*copied) != 1 || !strings.HasPrefix((*copied)[0], "the question\n\nreply 1 line 1.\nreply 1 line 2.") || !strings.Contains((*copied)[0], "line 24.") {
 		t.Errorf("copied %q", *copied)
 	}
@@ -503,5 +509,94 @@ func TestASpinnerBehindAStuckMessageDoesntTurnInIt(t *testing.T) {
 		if rows := strings.Join(m.onScreen()[:3], "\n"); !strings.Contains(rows, workingFrames[0]+" one") {
 			t.Errorf("at %d, the message's text turned:\n%s", offset, rows)
 		}
+	}
+}
+
+// Whether it is in the message that sticks or in the reply below it, selected text holds still on the screen, and is
+// what c copies and q quotes, whatever arrives.
+func TestSelectedTextHoldsStillWithAMessageAtTheTop(t *testing.T) {
+	for name, c := range map[string]struct {
+		text, want string
+		clicks     int
+		scrolled   bool
+	}{
+		"a word of the message":              {"ask", "ask", 2, false},
+		"the message's second row":           {"ask 2.", "ask 2.", 1, false},
+		"a line of the reply":                {"reply 1 line 38.", "reply 1 line 38.", 1, false},
+		"the message, scrolled back":         {"ask 2.", "ask 2.", 1, true},
+		"the reply right below, scrolled up": {"reply 1 line 14.", "reply 1 line 14.", 1, true},
+	} {
+		for _, key := range []string{"c", "q"} {
+			when := fmt.Sprintf("%s, %s", name, key)
+			m, copied := answered(t, numbered("ask", 5))
+			f := &feeder{m: m, e: events{position: 2}}
+			f.add("turn-started.v1", `{"messageIds":["m0"]}`)
+			if c.scrolled {
+				m.scrollTo(m.ends[0] + 10)
+			}
+			x, y := findOnScreen(t, m, c.text)
+			if c.clicks > 1 {
+				multiClick(t, m, x, y, c.clicks)
+			} else {
+				drag(t, m, x, y, x+len(c.text)-1, y)
+			}
+			checkMenu(t, m, when, true)
+			offset, before := m.view.YOffset(), strings.Split(m.View().Content, "\n")[:y+1]
+			if !strings.Contains(before[y], "\x1b[7m"+c.want+"\x1b[") {
+				t.Fatalf("%s: %q isn't highlighted in %q", when, c.want, before[y])
+			}
+			held := func(step string) {
+				t.Helper()
+				checkMenu(t, m, when+", "+step, true)
+				if after := strings.Split(m.View().Content, "\n")[:y+1]; !slices.Equal(after, before) {
+					t.Errorf("%s, %s: the screen changed to\n%q\nfrom\n%q", when, step, after, before)
+				}
+			}
+			f.text("a1", late)
+			held("the reply grew")
+			f.end("completed")
+			held("the turn ended")
+			m.events(fromYou(100, "m9", "the next question"))
+			f.e.position = 100
+			f.add("turn-started.v1", `{"messageIds":["m9"]}`)
+			f.text("a9", strings.ReplaceAll(numbered("next line", 40), "\n", `\n`))
+			held("the next message was answered")
+
+			_, cmd := m.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
+			perform(t, m, cmd)
+			if key == "c" && !slices.Equal(*copied, []string{c.want}) || key == "q" && m.input.Value() != "> "+c.want+"\n\n" {
+				t.Errorf("%s: copied %q, and the input holds %q", when, *copied, m.input.Value())
+			}
+			if len(highlighted(m)) != 0 || m.atEnd == c.scrolled || c.scrolled && m.view.YOffset() != offset {
+				t.Errorf("%s: cleared, highlighted %q, at the end: %v, scrolled %d", when, highlighted(m), m.atEnd, m.view.YOffset()-offset)
+			}
+			if !c.scrolled {
+				checkTop(t, when+", back at the end", m, "▅", "the next question", "▀")
+			}
+		}
+	}
+}
+
+// findOnScreen is where a text shows, also in what sticks.
+func findOnScreen(t *testing.T, m *model, text string) (x, y int) {
+	t.Helper()
+	for y, row := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		if i := strings.Index(row, text); i >= 0 {
+			return ansi.StringWidth(row[:i]), y
+		}
+	}
+	t.Fatalf("no %q on the screen", text)
+	return 0, 0
+}
+
+func TestEscGoesBackToTheEndFromAStuckMessage(t *testing.T) {
+	m, _ := answered(t, "the question")
+	multiClick(t, m, 5, 1, 2)
+	checkMenu(t, m, "selected", true)
+	m.events(appendedTo(3, "a0", "\n"+numbered("more", 30)))
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	checkMenu(t, m, "Esc", false)
+	if rows := m.onScreen(); !m.view.AtBottom() || !slices.Contains(rows, "more 30.") {
+		t.Errorf("not back at the end:\n%s", strings.Join(rows, "\n"))
 	}
 }

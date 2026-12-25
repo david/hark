@@ -128,8 +128,7 @@ type model struct {
 	sel        selection
 	dragTicks  int
 	clicks     clicks
-	toCopy     *string
-	copyTicks  int
+	menu       menu
 	lines      []string
 	painting   []string
 	parts      []any
@@ -247,7 +246,7 @@ func (m *model) attach() tea.Cmd {
 	}
 	m.holdNotice("")
 	m.workers, m.sessions = m.tally.count(m.session.SessionID)
-	m.sel, m.clicks, m.atEnd, m.seen, m.still = selection{}, clicks{}, true, 0, ""
+	m.sel, m.menu, m.clicks, m.atEnd, m.seen, m.still = selection{}, nil, clicks{}, true, 0, ""
 	m.lines, m.painting, m.parts, m.partRows, m.starts, m.ends, m.sticky, m.placed, m.above = nil, nil, nil, nil, nil, nil, nil, nil, 0
 	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
 	m.view.SetContent("")
@@ -295,14 +294,16 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return nil
 	case tea.KeyPressMsg:
 		m.clicks = clicks{}
-		return tea.Batch(m.copyNow(), m.key(msg))
-	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg, dragTick:
-		return m.mouse(msg)
-	case copyDue:
-		if int(msg) != m.copyTicks {
+		if m.menu != nil {
+			return m.menuKey(msg.String())
+		}
+		return m.key(msg)
+	case tea.PasteMsg:
+		if m.menu != nil {
 			return nil
 		}
-		return m.copyNow()
+	case tea.MouseClickMsg, tea.MouseMotionMsg, tea.MouseReleaseMsg, tea.MouseWheelMsg, dragTick:
+		return m.mouse(msg)
 	case copiedMsg:
 		if msg.err != nil {
 			return m.say("copied with OSC 52 only: " + msg.err.Error())
@@ -351,7 +352,6 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 }
 
 func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
-	m.deselect()
 	switch msg.String() {
 	case "ctrl+c", "ctrl+d":
 		m.cancel()

@@ -897,7 +897,7 @@ func TestACopySkipsWrappedPicturesAsItDoesOne(t *testing.T) {
 	for _, pictures := range [][][]byte{{strip}, {strip, strip, square, square}} {
 		m, copied := copying(t, 40)
 		m.events(sentPictures(1, "m1", "look", pictures...), received(2, "m2", "after"))
-		drag(t, m, 0, 0, 39, m.ends[1]-1)
+		dragCopy(t, m, 0, 0, 39, m.ends[1]-1)
 		texts = append(texts, *copied...)
 	}
 	if len(texts) != 2 || texts[0] != texts[1] || !strings.HasPrefix(texts[0], "look\n") || !strings.HasSuffix(texts[0], "\nafter") {

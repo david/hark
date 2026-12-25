@@ -138,13 +138,13 @@ func TestACopyOfAFailedMessageHoldsOnlyItsText(t *testing.T) {
 		}
 		m.Update(result(m.enter(text)))
 		top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
-		drag(t, m, 0, top, 79, m.ends[0]-1)
+		dragCopy(t, m, 0, top, 79, m.ends[0]-1)
 		if want := []string{want}; !slices.Equal(copied, want) {
 			t.Errorf("copied %q, want %q", copied, want)
 		}
 		// From inside the error, there is nothing of the message to copy.
 		copied = nil
-		drag(t, m, 0, m.ends[0]-4, 79, m.ends[0]-1)
+		dragCopy(t, m, 0, m.ends[0]-4, 79, m.ends[0]-1)
 		if len(copied) != 0 {
 			t.Errorf("from the error: copied %q", copied)
 		}

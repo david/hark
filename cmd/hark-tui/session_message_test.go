@@ -250,17 +250,17 @@ func TestACopyOfAnotherSessionsMarkdownIsThatOfAReply(t *testing.T) {
 		reply, copiedReply := copying(t, width)
 		reply.Update(tea.WindowSizeMsg{Width: width, Height: 300})
 		reply.events(appended(1, marked))
-		drag(t, reply, 0, 0, width-1, reply.ends[0]-1)
+		dragCopy(t, reply, 0, 0, width-1, reply.ends[0]-1)
 		m, copied := copying(t, width)
 		m.Update(tea.WindowSizeMsg{Width: width, Height: 300})
 		m.events(fromSession(1, "m1", marked), fromSession(2, "m2", "next"))
 		m.Update(titleMsg{"abc", "planner"})
-		drag(t, m, 0, 0, width-1, m.ends[0]-1)
+		dragCopy(t, m, 0, 0, width-1, m.ends[0]-1)
 		if !slices.Equal(*copied, *copiedReply) {
 			t.Errorf("at %d, copied\n%q\na reply copies\n%q", width, *copied, *copiedReply)
 		}
 		*copied = nil
-		drag(t, m, 0, 0, width-1, m.ends[1]-1)
+		dragCopy(t, m, 0, 0, width-1, m.ends[1]-1)
 		if want := (*copiedReply)[0] + "\n\nnext"; len(*copied) != 1 || (*copied)[0] != want {
 			t.Errorf("at %d, with the next message, copied %q, want %q", width, *copied, want)
 		}
@@ -273,7 +273,7 @@ func TestACopyFromTheTitleBarStartsAtTheMessage(t *testing.T) {
 		e := fromSession(1, "m1", "")
 		e.Data = jsontext.Value(`{"messageId":"m1","from":"session:abc","text":"**one**\ntwo"}`)
 		m.events(e)
-		drag(t, m, 3, from, 29, 4)
+		dragCopy(t, m, 3, from, 29, 4)
 		want := "one\ntwo"
 		if from == 3 {
 			want = "e\ntwo"
@@ -349,7 +349,7 @@ func TestEntitiesPutNoControlCharactersInABand(t *testing.T) {
 func TestAnUnterminatedEscapeLosesNoLines(t *testing.T) {
 	m, copied := copying(t, 40)
 	m.events(fromSession(1, "m1", "before\n\x1b]0;x\nlost line one\nlost line two"))
-	drag(t, m, 0, 0, 39, m.ends[0]-1)
+	dragCopy(t, m, 0, 0, 39, m.ends[0]-1)
 	if want := []string{"before\n\nlost line one\nlost line two"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -359,7 +359,7 @@ func TestAnUnterminatedEscapeLosesNoLines(t *testing.T) {
 	if shown := ansi.Strip(strings.Join(m.lines, "\n")); !strings.Contains(shown, "lost line one") {
 		t.Errorf("your message lost lines: %q", shown)
 	}
-	drag(t, m, 0, 0, 39, m.ends[0]-1)
+	dragCopy(t, m, 0, 0, 39, m.ends[0]-1)
 	if want := []string{"before\n\nlost line one\nlost line two"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}

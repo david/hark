@@ -224,7 +224,7 @@ func TestACopyOfOneRowMessagesHoldsOnlyTheirText(t *testing.T) {
 		if !strings.HasSuffix(ansi.Strip(m.lines[5]), "14:05█") {
 			t.Fatalf("set up: %q", ansi.Strip(m.lines[5]))
 		}
-		drag(t, m, c.x0, c.y0, c.x1, c.y1)
+		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if want := copies(c.want); !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)
 		}
@@ -242,7 +242,7 @@ func TestACopyOfAOneRowMessageBeingSentOrQueuedHoldsOnlyItsText(t *testing.T) {
 	m.events(receivedAt(2, "m1", "first one"))
 	m.enter("second one")
 	top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
-	drag(t, m, 0, top, 39, top+6)
+	dragCopy(t, m, 0, top, 39, top+6)
 	if want := []string{"first one\n\nsecond one"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -259,7 +259,7 @@ func TestACopyAcrossOneRowAndTallMessagesHoldsOnlyTheirText(t *testing.T) {
 	m.events(receivedAt(1, "m1", "short"), receivedAt(2, "m2", `two\nlines`),
 		client.Event{Position: 3, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m3","from":"session:abc","text":"theirs"}`)},
 		receivedAt(4, "m4", "last"))
-	drag(t, m, 0, 0, 39, m.ends[3]-1)
+	dragCopy(t, m, 0, 0, 39, m.ends[3]-1)
 	if want := []string{"short\n\ntwo\nlines\n\ntheirs\n\nlast"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -333,7 +333,7 @@ func TestACopyOfAnotherSessionsOneRowMessageHoldsOnlyWhatItSays(t *testing.T) {
 		if m.ends[0] != 3 {
 			t.Fatalf("%s: set up: not one row: %q", name, m.block(t))
 		}
-		drag(t, m, c.x0, 1, c.x1, 1)
+		dragCopy(t, m, c.x0, 1, c.x1, 1)
 		if want := copies(c.want); !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)
 		}

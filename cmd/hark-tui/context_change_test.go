@@ -77,7 +77,7 @@ func TestCopyingAContextChangeCopiesItsLine(t *testing.T) {
 	if row < 0 {
 		t.Fatalf("no line: %q", rows)
 	}
-	drag(t, m, 0, row, 59, row)
+	dragCopy(t, m, 0, row, 59, row)
 	if len(copied) != 1 || strings.TrimRight(copied[0], "\n") != "skill commit and AGENTS.md changed" {
 		t.Errorf("copied %q", copied)
 	}

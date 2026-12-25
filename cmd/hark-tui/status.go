@@ -18,14 +18,12 @@ type noticeExpired int
 
 // The bottom row is a stack of areas: only the topmost with something to show is drawn, and it has the whole row. The
 // status bar is the lowest, and these cover it.
-type area struct {
-	text  string
-	paint paint
-}
+type area struct{ text, drawn string }
 
 func (m *model) covering() area {
 	for _, a := range []area{
-		{m.notice, colored.status},
+		{m.menu.String(), m.menu.draw(colored.status, look(defaultTheme.menuKey).style().Render)},
+		{m.notice, colored.status(m.notice)},
 	} {
 		if a.text != "" {
 			return a
@@ -183,7 +181,7 @@ func sides(segments []segment, shown []string) (left, right []string) {
 // that one.
 func (m *model) statusLine(width int) string {
 	if a := m.covering(); a.text != "" {
-		return a.paint(ansi.Truncate(a.text, width, "…"))
+		return ansi.Truncate(a.drawn, width, "…")
 	}
 	segments := m.segments(true)
 	shown := make([]string, len(segments))

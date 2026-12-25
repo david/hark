@@ -85,7 +85,7 @@ func TestACopyPastTheLastItemEndsWithIt(t *testing.T) {
 	f.add("message-received.v1", `{"messageId":"m1","from":"user","text":"alpha"}`)
 	f.add("turn-started.v1", `{"messageIds":["m1"]}`)
 	f.add("turn-ended.v1", `{"reason":"completed","errors":[]}`)
-	drag(t, m, 0, 0, 20, 10)
+	dragCopy(t, m, 0, 0, 20, 10)
 	if want := []string{"alpha\n\ncompleted"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}

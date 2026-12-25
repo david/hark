@@ -211,7 +211,7 @@ func (m *model) carry(c *carrier) {
 		moved = append(moved, now...)
 	}
 	if len(m.sel.pieces) > 0 && moved == nil {
-		m.sel.text = ""
+		m.sel.text, m.menu = "", nil
 	}
 	m.sel.pieces = moved
 	switch {

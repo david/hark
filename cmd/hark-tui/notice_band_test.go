@@ -161,7 +161,7 @@ func TestACopyOfAWrittenMessageFromAnotherSessionHoldsOnlyItsText(t *testing.T) 
 	for _, width := range []int{14, 30, 80} {
 		m, copied := copying(t, width)
 		m.events(fromSession(1, "m1", text))
-		drag(t, m, 0, 0, width-1, m.ends[0]-1)
+		dragCopy(t, m, 0, 0, width-1, m.ends[0]-1)
 		if want := []string{text}; !slices.Equal(*copied, want) {
 			t.Errorf("at %d, copied %q, want %q", width, *copied, want)
 		}
@@ -184,7 +184,7 @@ func TestAFailedTurnsErrorCanBeCopied(t *testing.T) {
 	} {
 		m, copied := copying(t, 40)
 		m.events(fromChild(1, "m1", finished("error", c.error)))
-		drag(t, m, c.x0, c.y0, c.x1, c.y1)
+		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if want := copies(c.want); !slices.Equal(*copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, *copied, want)
 		}
@@ -199,7 +199,7 @@ func TestATitleArrivingLateRedrawsTheBlock(t *testing.T) {
 	if got := m.block(t); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	drag(t, m, 0, 0, 29, m.ends[0]-1)
+	dragCopy(t, m, 0, 0, 29, m.ends[0]-1)
 	if len(*copied) != 1 || !strings.HasSuffix((*copied)[0], "turn failed\nboom") {
 		t.Errorf("copied %q", *copied)
 	}
@@ -228,7 +228,7 @@ func TestANarrowWindowDrawsOtherSessionsBlocksWithoutOverflowing(t *testing.T) {
 		m.events(fromChild(1, "m1", finished("error", "boom")), fromSession(2, "m2", "hello there"))
 		m.View()
 		if width > 0 {
-			drag(t, m, 0, 0, width-1, 29)
+			dragCopy(t, m, 0, 0, width-1, 29)
 		}
 		for _, it := range items {
 			for _, row := range strings.Split(ansi.Strip(inUTC().draw(it, width, nil, "a title")), "\n") {

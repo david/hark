@@ -35,10 +35,8 @@ func holdDrag(m *model, x0, y0, x1, y1 int) {
 	m.Update(tea.MouseMotionMsg{X: x1, Y: y1, Button: tea.MouseLeft})
 }
 
-func letGo(t *testing.T, m *model) {
-	t.Helper()
-	_, cmd := m.Update(tea.MouseReleaseMsg{X: m.sel.x, Y: m.sel.y, Button: tea.MouseLeft})
-	perform(t, m, cmd)
+func letGo(m *model) {
+	m.Update(tea.MouseReleaseMsg{X: m.sel.x, Y: m.sel.y, Button: tea.MouseLeft})
 }
 
 // checkHeld checks that the text is highlighted, alone, in the row of the screen it was in.
@@ -60,7 +58,7 @@ func TestSelectedTextStaysInItsRowWhenTextArrivesAroundIt(t *testing.T) {
 			x, y := find(t, m, "words")
 			holdDrag(m, x, y, x+4, y)
 			if !held {
-				letGo(t, m)
+				letGo(m)
 			}
 			when := fmt.Sprintf("%s, held %v", name, held)
 			checkHeld(t, m, when, "words", y)
@@ -76,8 +74,9 @@ func TestSelectedTextStaysInItsRowWhenTextArrivesAroundIt(t *testing.T) {
 			f.text("a3", late)
 			checkHeld(t, m, when+", a reply below", "words", y)
 			if held {
-				letGo(t, m)
+				letGo(m)
 			}
+			copySelected(t, m)
 			if want := []string{"words"}; !slices.Equal(*copied, want) {
 				t.Errorf("%s: copied %q, want %q", when, *copied, want)
 			}
@@ -105,8 +104,9 @@ func TestADragOverTheWorkingRowKeepsItsTextWhenTheTurnEnds(t *testing.T) {
 			checkHeld(t, m, when, "some words", y0)
 			f.end("completed")
 			checkHeld(t, m, when+", ended", "some words", y0)
-			letGo(t, m)
+			letGo(m)
 			checkHeld(t, m, when+", released", "some words", y0)
+			copySelected(t, m)
 			if want := []string{"some words"}; !slices.Equal(*copied, want) {
 				t.Errorf("%s: copied %q, want %q", when, *copied, want)
 			}
@@ -129,7 +129,7 @@ func TestSelectedTextStaysInItsRowWhenTheTextAboveShrinks(t *testing.T) {
 	m.Update(tea.MouseMotionMsg{X: x - 1, Y: y, Button: tea.MouseLeft})
 	m.Update(tea.MouseMotionMsg{X: x + 9, Y: y, Button: tea.MouseLeft})
 	checkHeld(t, m, "dragged on", "words here", y)
-	letGo(t, m)
+	letGo(m)
 	press(m, 0, 0)
 	if m.above != 0 || m.below != 0 || !strings.Contains(m.lines[0], "▅") {
 		t.Errorf("once cleared, the empty rows stay: %d above, %d below", m.above, m.below)
@@ -149,7 +149,8 @@ func TestADragOverTextThatArrivesBetweenItsEndsKeepsWhatItSelected(t *testing.T)
 	if _, y := find(t, m, "start"); y != y0 {
 		t.Errorf("the drag's start moved from row %d to %d", y0, y)
 	}
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if len(*copied) != 1 || strings.Contains((*copied)[0], "Late") || !strings.HasSuffix((*copied)[0], "queued") {
 		t.Errorf("copied %q", *copied)
 	}
@@ -168,7 +169,8 @@ func TestADragCopiesItsTextWhenTheRowItBeganInIsGone(t *testing.T) {
 	checkHeld(t, m, "the row is gone", "alpha beta", y)
 	m.Update(tea.MouseMotionMsg{X: x + 6, Y: y, Button: tea.MouseLeft})
 	checkHeld(t, m, "dragged on", "beta", y)
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if len(*copied) != 1 || strings.TrimSpace((*copied)[0]) != "beta" {
 		t.Errorf("copied %q", *copied)
 	}
@@ -183,7 +185,8 @@ func TestADragFromBelowAReplyLeavesOutWhatArrivesLater(t *testing.T) {
 		f.text("a1", "\\n\\nlater\\n\\nlast")
 		m.Update(tea.MouseMotionMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
 		checkHeld(t, m, "moved", "lpha beta", y)
-		letGo(t, m)
+		letGo(m)
+		copySelected(t, m)
 		if want := []string{"lpha beta"}; !slices.Equal(*copied, want) {
 			t.Errorf("copied %q, want %q", *copied, want)
 		}
@@ -198,7 +201,8 @@ func TestAPressBelowAGrowingReplyHoldsWhatIsAboveIt(t *testing.T) {
 	f.text("a1", "\\n\\nlater\\n\\nlast")
 	m.Update(tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseLeft})
 	checkHeld(t, m, "dragged up", "alpha beta", y)
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if len(*copied) != 1 || strings.TrimSpace((*copied)[0]) != "alpha beta" {
 		t.Errorf("copied %q", *copied)
 	}
@@ -227,14 +231,14 @@ func TestTheEmptyRowsAroundAShortConversationArentPartOfIt(t *testing.T) {
 		if m.above < 3 {
 			t.Fatalf("set up: %d empty rows above", m.above)
 		}
-		*copied = nil
 		return m, copied, f
 	}
 	m, copied, f := setUp()
 	m.pad(-m.above)
 	x, y := find(t, m, "start")
 	holdDrag(m, 0, 1, x+4, y)
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if want := []string{"start"}; !slices.Equal(*copied, want) {
 		t.Errorf("from above, copied %q, want %q", *copied, want)
 	}
@@ -250,7 +254,8 @@ func TestTheEmptyRowsAroundAShortConversationArentPartOfIt(t *testing.T) {
 		t.Errorf("the press moved to line %d", m.sel.anchor.line)
 	}
 	m.Update(tea.MouseMotionMsg{X: x + 4, Y: y, Button: tea.MouseLeft})
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if want := []string{"start"}; !slices.Equal(*copied, want) {
 		t.Errorf("pressed above before text arrived, copied %q, want %q", *copied, want)
 	}
@@ -265,7 +270,8 @@ func TestTheEmptyRowsAroundAShortConversationArentPartOfIt(t *testing.T) {
 			t.Fatalf("set up: %d empty rows below", m.below)
 		}
 		m.Update(tea.MouseMotionMsg{X: 5, Y: len(m.lines) - m.view.YOffset() + down, Button: tea.MouseLeft})
-		letGo(t, m)
+		letGo(m)
+		copySelected(t, m)
 		below = append(below, *copied...)
 	}
 	if len(below) != 2 || below[0] != below[1] || strings.TrimSpace(below[0]) != "words here" {
@@ -311,7 +317,8 @@ func TestASelectionInATableStaysWhenAColumnGetsWider(t *testing.T) {
 		if _, now := find(t, m, c.from); name == "a cell" && now != y0 {
 			t.Errorf("the cell moved from row %d to %d", y0, now)
 		}
-		letGo(t, m)
+		letGo(m)
+		copySelected(t, m)
 		if want := []string{text}; !slices.Equal(*copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, *copied, want)
 		}
@@ -327,7 +334,8 @@ func TestAHalfWrittenTableRowIsntHighlightedAsItGrows(t *testing.T) {
 	if got := highlighted(m); len(got) != 1 || letters(got[0]) != "c alpha" {
 		t.Errorf("highlighted %q", got)
 	}
-	letGo(t, m)
+	letGo(m)
+	copySelected(t, m)
 	if len(*copied) != 1 || letters((*copied)[0]) != "c alpha" {
 		t.Errorf("copied %q", *copied)
 	}
@@ -341,9 +349,7 @@ func TestClearingASelectionGoesBackToTheEndIfTheViewWasThere(t *testing.T) {
 	for name, clear := range map[string]func(m *model){
 		"a click":               func(m *model) { press(m, 3, 3) },
 		"a click on the status": func(m *model) { press(m, 3, m.height-1) },
-		"End":                   func(m *model) { m.press("end") },
-		"Ctrl-End":              func(m *model) { m.press("ctrl+end") },
-		"sending a message":     func(m *model) { m.enter("next") },
+		"Esc":                   func(m *model) { m.Update(tea.KeyPressMsg{Code: tea.KeyEscape}) },
 		"a resize":              func(m *model) { m.Update(tea.WindowSizeMsg{Width: 41, Height: 17}) },
 		"the wheel": func(m *model) {
 			for range 20 {
@@ -380,7 +386,7 @@ func TestClearingASelectionInAScrolledUpViewLeavesItThere(t *testing.T) {
 	}
 	x, y := find(t, m, "message 1")
 	offset := m.view.YOffset()
-	for name, clear := range map[string]func(){"a click": func() { press(m, 3, 3) }, "a key": func() { m.typed("x") }} {
+	for name, clear := range map[string]func(){"a click": func() { press(m, 3, 3) }, "Esc": func() { m.Update(tea.KeyPressMsg{Code: tea.KeyEscape}) }} {
 		drag(t, m, x, y, x+6, y)
 		f.text("a1", late)
 		checkHeld(t, m, name, "message", y)
@@ -506,16 +512,16 @@ func TestTextStaysSelectedForAsLongAsItReadsTheSame(t *testing.T) {
 			x, y := find(t, m, text)
 			holdDrag(m, x, y, x+len(text)-1, y)
 			if !held {
-				letGo(t, m)
-				*copied = nil
+				letGo(m)
 			}
 			change()
 			if c.stays {
 				checkHeld(t, m, name, text, y)
 				if held {
-					letGo(t, m)
+					letGo(m)
 				}
-				if want := []string{text}; held && !slices.Equal(*copied, want) {
+				copySelected(t, m)
+				if want := []string{text}; !slices.Equal(*copied, want) {
 					t.Errorf("%s: copied %q, want %q", name, *copied, want)
 				}
 				continue
@@ -524,7 +530,7 @@ func TestTextStaysSelectedForAsLongAsItReadsTheSame(t *testing.T) {
 				t.Errorf("%s: still highlighted: %q", name, got)
 			}
 			if held {
-				letGo(t, m)
+				letGo(m)
 			}
 			if len(*copied) != 0 || !m.atEnd || !m.view.AtBottom() {
 				t.Errorf("%s, held %v: copied %q, or not back at the end", name, held, *copied)
@@ -567,7 +573,8 @@ func TestASelectionInYourMessageStaysWhileItIsSent(t *testing.T) {
 				m.Update(tea.MouseMotionMsg{X: x + 2, Y: y, Button: tea.MouseLeft})
 				want = c.more
 			}
-			letGo(t, m)
+			letGo(m)
+			copySelected(t, m)
 			if !slices.Equal(*copied, []string{want}) {
 				t.Errorf("%s, dragged on %v: copied %q, want %q", name, dragOn, *copied, want)
 			}
@@ -583,7 +590,8 @@ func TestASelectionInASessionsMessageStaysWhenItsNameArrives(t *testing.T) {
 		holdDrag(m, x, y, x+9, y)
 		m.Update(titleMsg{"abc", "A title that takes a row of its own"})
 		checkHeld(t, m, "named", "alpha beta", y)
-		letGo(t, m)
+		letGo(m)
+		copySelected(t, m)
 		if want := []string{"alpha beta"}; !slices.Equal(*copied, want) {
 			t.Errorf("copied %q, want %q", *copied, want)
 		}
@@ -599,26 +607,8 @@ func TestSelectedWordsStayHighlightedWhenTheyWrap(t *testing.T) {
 	if got, want := highlighted(m), []string{"row", "alp"}; !slices.Equal(got, want) {
 		t.Errorf("highlighted %q, want %q", got, want)
 	}
+	copySelected(t, m)
 	if want := []string{"row alp"}; !slices.Equal(*copied, want) {
-		t.Errorf("copied %q, want %q", *copied, want)
-	}
-}
-
-func TestAMultiClickCopiesWhatItHighlightedWhenTheTextChangesFirst(t *testing.T) {
-	m, copied, f := talking(t, 20, 16, nil)
-	x, y := find(t, m, "words")
-	press(m, x, y)
-	due := press(m, x, y)
-	f.text("a1", late)
-	checkHeld(t, m, "double-clicked", "words", y)
-	perform(t, m, due)
-	f.text("a1", "\\n\\nsay **alpha")
-	x, y = find(t, m, "alpha")
-	press(m, x, y)
-	due = press(m, x, y)
-	f.text("a1", "** beta")
-	perform(t, m, due)
-	if want := []string{"words", "**alpha"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }
@@ -632,8 +622,7 @@ func TestAMultiClickGoesOnWhenTextArrivesBetweenItsClicks(t *testing.T) {
 		t.Fatalf("set up: the message moved from row %d to %d", y, now)
 	}
 	press(m, x, y)
-	_, cmd := m.Update(copyDue(m.copyTicks))
-	perform(t, m, cmd)
+	copySelected(t, m)
 	if want := []string{"words"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -664,22 +653,16 @@ func TestADragRightAfterAClickSelectsWhatItCovers(t *testing.T) {
 		m, copied := selecting(t, 40, nil)
 		m.events(appended(1, "one two three four\nfive six"))
 		x, y := find(t, m, "two")
-		var due []tea.Cmd
-		for range clicks {
-			due = append(due, press(m, x, y))
-		}
-		drag(t, m, x, y, x+8, y)
-		for _, cmd := range due {
-			perform(t, m, cmd)
-		}
-		if want := []string{"two three"}; !slices.Equal(*copied, want) || !slices.Equal(highlighted(m), want) {
-			t.Errorf("after %d clicks, copied %q and highlighted %q, want %q", clicks, *copied, highlighted(m), want)
+		multiClick(t, m, x, y, clicks)
+		selected := dragCopy(t, m, x, y, x+8, y)
+		if want := []string{"two three"}; !slices.Equal(*copied, want) || !slices.Equal(selected, want) {
+			t.Errorf("after %d clicks, copied %q and highlighted %q, want %q", clicks, *copied, selected, want)
 		}
 	}
 	m, copied := selecting(t, 40, nil)
 	m.events(appended(1, "one\ntwo"))
 	press(m, 1, 0)
-	drag(t, m, 1, 0, 1, 1)
+	dragCopy(t, m, 1, 0, 1, 1)
 	if want := []string{"one\nt"}; !slices.Equal(*copied, want) {
 		t.Errorf("straight down, copied %q, want %q", *copied, want)
 	}
@@ -700,19 +683,13 @@ func TestAJitterDoesntBreakAMultiClick(t *testing.T) {
 			m.atEnd = false
 			x, y := find(t, m, "two")
 			offset := m.view.YOffset()
-			var due []tea.Cmd
 			for i := range n {
 				by := 1 - 2*(i%2)
 				m.Update(tea.MouseClickMsg{X: x + 1, Y: y, Button: tea.MouseLeft})
 				m.Update(tea.MouseMotionMsg{X: x + 1 + by, Y: y, Button: tea.MouseLeft})
-				_, cmd := m.Update(tea.MouseReleaseMsg{X: x + 1 + by, Y: y, Button: tea.MouseLeft})
-				due = append(due, cmd)
+				m.Update(tea.MouseReleaseMsg{X: x + 1 + by, Y: y, Button: tea.MouseLeft})
 			}
-			_, cmd := m.Update(copyDue(m.copyTicks))
-			perform(t, m, cmd)
-			for _, cmd := range due {
-				perform(t, m, cmd)
-			}
+			copySelected(t, m)
 			if !slices.Equal(*copied, []string{want}) || m.view.YOffset() != offset {
 				t.Errorf("%d clicks, in the top row %v: copied %q, want %q; scrolled %d", n, top, *copied, want, m.view.YOffset()-offset)
 			}
@@ -723,7 +700,7 @@ func TestAJitterDoesntBreakAMultiClick(t *testing.T) {
 func TestAShortQuickDragStillCopies(t *testing.T) {
 	m, copied := selecting(t, 40, nil)
 	m.events(appended(1, "if x"))
-	drag(t, m, 1, 0, 2, 0)
+	dragCopy(t, m, 1, 0, 2, 0)
 	if want := []string{"if"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
@@ -790,6 +767,9 @@ func TestASelectionHoldsThroughAnything(t *testing.T) {
 			m.View()
 			if m.sel.shown() == (m.sel.text == "") {
 				t.Fatalf("selected %d pieces with the text %q", len(m.sel.pieces), m.sel.text)
+			}
+			if finished := m.sel.shown() && (m.sel.multi || !m.sel.dragging); finished != (m.menu != nil) {
+				t.Fatalf("a finished selection: %v; the menu: %q", finished, m.menu)
 			}
 			if !arrived || !before.shown() || !m.sel.shown() {
 				continue

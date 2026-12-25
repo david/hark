@@ -134,7 +134,7 @@ func TestACopyOfAReplyLeavesOutItsMargin(t *testing.T) {
 		}
 		m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
 		m.events(appended(1, "alpha beta gamma\nzeta\n\n```\nif x {\n    y\n}\n```"))
-		drag(t, m, c.x0, c.y0, c.x1, c.y1)
+		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if len(copied) != 1 || strings.TrimRight(copied[0], "\n") != c.want {
 			t.Errorf("%s: copied %q, want %q", name, copied, c.want)
 		}

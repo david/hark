@@ -167,7 +167,7 @@ func TestACopyAcrossStackedCallsHasNoBlankLines(t *testing.T) {
 	f.call("c1", "One", 0)
 	f.call("c2", "Two", 0)
 	f.call("c3", "Three")
-	drag(t, m, 0, 4, 20, 6)
+	dragCopy(t, m, 0, 4, 20, 6)
 	if want := []string{"One\nTwo\nThree"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
