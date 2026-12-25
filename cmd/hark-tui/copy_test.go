@@ -398,7 +398,7 @@ func TestOnlyWhatIsCopiedIsHighlighted(t *testing.T) {
 }
 
 func TestClicksInYourMessageCopyWhatItShows(t *testing.T) {
-	const cut = "One two three four five six seven. Eight nine ten eleven twelve thirteen fourteen. Fifteen\nsixteen.\n\nOther paragraph."
+	const wrapped = "One two three four five six seven. Eight nine ten eleven twelve thirteen fourteen. Fifteen\nsixteen.\n\nOther paragraph."
 	const code = "```\nif x {\n    a()\n    b()\n\tc()\n}\n```\nafter"
 	for _, c := range []struct {
 		text, at string
@@ -408,10 +408,10 @@ func TestClicksInYourMessageCopyWhatItShows(t *testing.T) {
 		{"**Fix** `foo_bar.go`", "bar", 2, []string{"foo_bar.go"}},
 		{"**Fix** it. Then\n- land", "Fix", 3, []string{"Fix it."}},
 		{"do:\n- run *vet*", "vet", 4, []string{"run vet"}},
-		{cut, "seven", 3, []string{"One two three four", "five six seven."}},
-		{cut, "ten", 3, []string{"Eight", "nine ten eleven twelv"}},
-		{cut, "ten", 4, []string{"One two three four", "five six seven. Eight", "nine ten eleven twelv"}},
-		{code, "if x", 4, []string{"if x {", "    a()", "    b()"}},
+		{wrapped, "seven", 3, []string{"One two three four", "five six seven."}},
+		{wrapped, "ten", 3, []string{"Eight", "nine ten eleven twelve", "thirteen fourteen."}},
+		{wrapped, "thirteen", 3, []string{"Eight", "nine ten eleven twelve", "thirteen fourteen."}},
+		{code, "if x", 4, []string{"if x {", "    a()", "    b()", "    c()", "}"}},
 	} {
 		m, copied := selecting(t, 24, nil)
 		m.events(fromUser(1, "m1", c.text))

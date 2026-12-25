@@ -341,10 +341,10 @@ func TestTheIconIsFollowedByASpaceNotABlock(t *testing.T) {
 	}
 }
 
-func TestYourMessageShowsThreeRowsAnEllipsisAnEmptyRowAndTheFooter(t *testing.T) {
+func TestYourMessageShowsInFullAboveAnEmptyRowAndTheFooter(t *testing.T) {
 	edge := func(r string) string { return strings.Repeat(r, 30) }
 	row := func(text string) string { return "█" + text + strings.Repeat(" ", 28-ansi.StringWidth(text)) + "█" }
-	want := []string{edge("▅"), row("one"), row("two"), row("three…"), row(""), row(bandIcon + "  12/22/2026 · 2:05 PM"), edge("▀")}
+	want := []string{edge("▅"), row("one"), row("two"), row("three"), row("four"), row("five"), row(""), row(bandIcon + "  12/22/2026 · 2:05 PM"), edge("▀")}
 	it := mine("one\ntwo\nthree\nfour\nfive")
 	it.At = time.Date(2026, 12, 22, 14, 5, 59, 0, time.UTC)
 	if got := strings.Split(ansi.Strip(inUTC().render(it, 30)), "\n"); !slices.Equal(got, want) {
@@ -352,16 +352,13 @@ func TestYourMessageShowsThreeRowsAnEllipsisAnEmptyRowAndTheFooter(t *testing.T)
 	}
 	long := "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
 	rows := bandRows(mine(long), 30)
-	if len(rows) != 7 || !strings.Contains(rows[3], "…") || !strings.HasSuffix(rows[3], "█") || ansi.StringWidth(rows[3]) != 30 {
-		t.Fatalf("got %q", rows)
-	}
-	if got := bandRows(mine("a\nb\nc"), 30); len(got) != 7 || strings.Contains(got[3], "…") {
-		t.Errorf("a 3-line message was cut: %q", got)
+	if len(rows) != 8 || strings.Contains(strings.Join(rows, ""), "…") {
+		t.Errorf("a wrapped one was cut: %q", rows)
 	}
 	q := mine("a\nb\nc\nd")
 	q.Queued = true
-	if got := bandRows(q, 30); len(got) != 7 || !strings.Contains(got[3], "c…") {
-		t.Errorf("a queued one isn't cut: %q", got)
+	if got := bandRows(q, 30); len(got) != 8 || inside(got[4]) != "d" {
+		t.Errorf("a queued one was cut: %q", got)
 	}
 	full := &conversation.Item{Kind: conversation.UserMessage, From: "session:abc", Text: long}
 	if got := bandRows(full, 30); len(got) < 4 || strings.Contains(strings.Join(got, ""), "…") {
@@ -437,7 +434,7 @@ func TestAQueuedMessageKeepsItsTextRowsWhenItsTurnStarts(t *testing.T) {
 	band := func() []string {
 		for i, line := range m.lines {
 			if strings.HasPrefix(ansi.Strip(line), "▅") {
-				return strings.Split(ansi.Strip(strings.Join(m.lines[i:i+7], "\n")), "\n")
+				return strings.Split(ansi.Strip(strings.Join(m.lines[i:i+8], "\n")), "\n")
 			}
 		}
 		t.Fatal("no band")
@@ -445,17 +442,17 @@ func TestAQueuedMessageKeepsItsTextRowsWhenItsTurnStarts(t *testing.T) {
 	}
 	m.events(e.list[:2]...)
 	queued := band()
-	if got, want := inside(queued[5]), bandIcon+"  queued · 12/22/2026 · 2:05 PM"; got != want || inside(queued[3]) != "three…" {
-		t.Errorf("queued: got %q, want %q below the cut text", queued, want)
+	if got, want := inside(queued[6]), bandIcon+"  queued · 12/22/2026 · 2:05 PM"; got != want || inside(queued[4]) != "four" {
+		t.Errorf("queued: got %q, want %q below the text", queued, want)
 	}
 	top := slices.IndexFunc(m.lines, func(l string) bool { return strings.HasPrefix(ansi.Strip(l), "▅") })
-	drag(t, m, 0, top, 39, top+6)
-	if want := []string{"one\ntwo\nthree"}; !slices.Equal(copied, want) {
+	drag(t, m, 0, top, 39, top+7)
+	if want := []string{"one\ntwo\nthree\nfour"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
 	m.events(e.list[2:]...)
 	started := band()
-	if got, want := inside(started[5]), bandIcon+"  12/22/2026 · 2:05 PM"; got != want || !slices.Equal(started[:5], queued[:5]) {
+	if got, want := inside(started[6]), bandIcon+"  12/22/2026 · 2:05 PM"; got != want || !slices.Equal(started[:6], queued[:6]) {
 		t.Errorf("once its turn started: got %q, want the rows of %q and the footer %q", started, queued, want)
 	}
 }
@@ -477,7 +474,7 @@ func TestACopyOfAQueuedMessageHoldsOnlyItsText(t *testing.T) {
 	}
 }
 
-func TestACopyOfACutMessageHoldsWhatItShows(t *testing.T) {
+func TestACopyOfAWrappedMessageHoldsWhatItShows(t *testing.T) {
 	const text = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen\nfifteen sixteen"
 	shown, _, _ := strings.Cut(text, "\n")
 	all := func(from string) string { return shown[strings.Index(shown, from):] }
@@ -485,13 +482,13 @@ func TestACopyOfACutMessageHoldsWhatItShows(t *testing.T) {
 		x0, y0, x1, y1 int
 		want           string
 	}{
-		"the whole band":            {0, 0, 29, 6, shown},
+		"the whole band":            {0, 0, 29, 7, text},
 		"from the first row":        {9, 1, 29, 3, all("three")},
-		"from the first row, below": {9, 1, 5, 5, all("three")},
+		"from the first row, below": {9, 1, 5, 6, text[strings.Index(text, "three"):]},
 		"from the second row":       {7, 2, 29, 3, all("eight")},
 		"from the third row":        {8, 3, 29, 3, all("thirteen")},
 		"the first row only":        {1, 1, 7, 1, "one two"},
-		"to the ellipsis":           {1, 1, 29, 3, shown},
+		"to the third row":          {1, 1, 29, 3, shown},
 		"ending inside row two":     {1, 1, 5, 2, "one two three four five six seven"},
 		"ending inside row three":   {1, 1, 6, 3, text[:strings.Index(text, " thirteen")]},
 	} {
@@ -503,9 +500,6 @@ func TestACopyOfACutMessageHoldsWhatItShows(t *testing.T) {
 		}
 		m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
 		m.events(client.Event{Position: 1, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"` + strings.ReplaceAll(text, "\n", `\n`) + `"}`)})
-		if rows := strings.Split(ansi.Strip(strings.Join(m.lines, "\n")), "\n"); !strings.Contains(rows[3], "…") {
-			t.Fatalf("%s: set up: %q", name, rows)
-		}
 		drag(t, m, c.x0, c.y0, c.x1, c.y1)
 		if len(copied) != 1 || strings.TrimRight(copied[0], "\n") != c.want {
 			t.Errorf("%s: copied %q, want %q", name, copied, c.want)
@@ -539,14 +533,14 @@ func TestEveryEntryKeepsItsIconInColumnTwoAndItsTextInColumnFive(t *testing.T) {
 	}
 }
 
-func TestACopyOfACutMessageKeepsItsIndents(t *testing.T) {
-	const shown = "all:\n    go build ./...\n    go test ./..."
+func TestACopyOfYourMessageKeepsItsIndents(t *testing.T) {
+	const shown = "all:\n    go build ./...\n    go test ./...\n    go vet ./..."
 	for name, c := range map[string]struct {
 		x0, y0, x1, y1 int
 		want           string
 	}{
-		"the whole band":             {0, 0, 39, 5, shown},
-		"from an indented row":       {5, 2, 39, 3, shown[strings.Index(shown, "go build"):]},
+		"the whole band":             {0, 0, 39, 6, shown},
+		"from an indented row":       {5, 2, 39, 4, shown[strings.Index(shown, "go build"):]},
 		"ending inside an indented":  {1, 1, 6, 3, "all:\n    go build ./...\n    go"},
 		"from the third into its go": {5, 3, 6, 3, "go"},
 	} {
@@ -558,9 +552,6 @@ func TestACopyOfACutMessageKeepsItsIndents(t *testing.T) {
 		}
 		m.Update(tea.WindowSizeMsg{Width: 40, Height: 20})
 		m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"all:\n\tgo build ./...\n\tgo test ./...\n\tgo vet ./..."}`)})
-		if !strings.Contains(ansi.Strip(m.lines[3]), "…") {
-			t.Fatalf("set up: not cut: %q", ansi.Strip(m.lines[3]))
-		}
 		drag(t, m, c.x0, c.y0, c.x1, c.y1)
 		if want := []string{c.want}; !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)

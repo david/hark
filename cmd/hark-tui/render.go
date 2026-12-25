@@ -171,9 +171,8 @@ func (s styles) marked(p paint, glyph, plainMark, text string, width int) []row 
 
 func yours(it *conversation.Item) bool { return conversation.Sender(it.From) == "you" }
 
-// A message from another session or a schedule is a band like yours, told apart by its colours and its icon. It shows in full, apart from
-// its sender's name, and yours three rows at most: they matter less than the replies they'd push off the screen. Both
-// show their Markdown rendered. A notice is a plain sentence that has no name.
+// A message from another session or a schedule is a band like yours, told apart by its colours, its icon and its
+// sender's name. Both show in full, with their Markdown rendered. A notice is a plain sentence that has no name.
 func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache, title string) []row {
 	_, thumbs := s.cell.boxes(shapes(it.Images), width)
 	if yours(it) {
@@ -181,7 +180,7 @@ func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache,
 		if it.Queued {
 			look = s.theme.youQueued
 		}
-		return band(s.messageText(it.Text, width, cache, look, userRows), bandIcon, s.details(it), nil, width, look, thumbs)
+		return band(s.messageText(it.Text, width, cache, look), bandIcon, s.details(it), nil, width, look, thumbs)
 	}
 	look := s.theme.other
 	if it.Queued {
@@ -194,15 +193,14 @@ func (s styles) messageBand(it *conversation.Item, width int, cache *blockCache,
 	if sender == "" {
 		words.rows = literalRows(text, width, proseRow)
 	} else {
-		words = s.messageText(text, width, cache, look, 0)
+		words = s.messageText(text, width, cache, look)
 		words.sender = sender
 	}
 	return band(words, noticeIcon, s.details(it), errorRows(why, width), width, look, thumbs)
 }
 
-// messageText is a message's Markdown as a band's rows, on its colours: yours with the most rows it may have, of which
-// the last then ends in …, or another session's, which shows in full, with 0.
-func (s styles) messageText(text string, width int, cache *blockCache, c bandLook, most int) bandText {
+// messageText is a message's Markdown as a band's rows, on its colours.
+func (s styles) messageText(text string, width int, cache *blockCache, c bandLook) bandText {
 	if cache == nil {
 		cache = &blockCache{}
 	}
@@ -239,9 +237,6 @@ func (s styles) messageText(text string, width int, cache *blockCache, c bandLoo
 			out.tall = out.tall || r.code
 			out.rows = append(out.rows, r)
 		}
-	}
-	if most > 0 {
-		out.rows = cutRows(out.rows, width)
 	}
 	on := look{fg: c.text, bg: c.fill}.sgr()
 	for i := range out.rows {
@@ -382,18 +377,18 @@ func pendingRows(s styles, p *pendingSend, queued bool, width int) []row {
 		for i := range problem {
 			problem[i].kind = hiddenRow
 		}
-		return band(s.messageText(p.text, width, nil, s.theme.unsent, userRows), bandIcon, "not sent", problem, width, s.theme.unsent, 0)
+		return band(s.messageText(p.text, width, nil, s.theme.unsent), bandIcon, "not sent", problem, width, s.theme.unsent, 0)
 	}
 	// Blanks as wide as the details it will show once it arrives keep its height from changing then, but for pictures.
 	blank := strings.Repeat(" ", ansi.StringWidth(s.stamp(queued, p.sentAt)))
-	return band(s.messageText(p.text, width, nil, s.theme.youQueued, userRows), workingFrames[0], blank, nil, width, s.theme.youQueued, 0)
+	return band(s.messageText(p.text, width, nil, s.theme.youQueued), workingFrames[0], blank, nil, width, s.theme.youQueued, 0)
 }
 
-const userRows = 3
+const errorLines = 3
 
 func bandInner(width int) int { return max(width, 2*bandEdge+1) - 2*bandEdge }
 
-// The rows of why something failed, cut like your own text.
+// The rows of why something failed.
 func errorRows(why string, width int) []row {
 	why = cleanError(why)
 	if why == "" {

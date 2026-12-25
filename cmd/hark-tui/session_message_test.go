@@ -360,7 +360,7 @@ func TestAnUnterminatedEscapeLosesNoLines(t *testing.T) {
 		t.Errorf("your message lost lines: %q", shown)
 	}
 	drag(t, m, 0, 0, 39, m.ends[0]-1)
-	if want := []string{"before\n\nlost line one"}; !slices.Equal(*copied, want) {
+	if want := []string{"before\n\nlost line one\nlost line two"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }

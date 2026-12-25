@@ -536,9 +536,9 @@ func TestTextStaysSelectedForAsLongAsItReadsTheSame(t *testing.T) {
 func TestASelectionInYourMessageStaysWhileItIsSent(t *testing.T) {
 	const text = "**say** `alpha` beta\n- one *two*\n- three\n- four\n- five"
 	for name, c := range map[string]struct{ from, to, want, more string }{
-		"in a row":      {"alpha", "beta", "alpha beta", "alpha beta\n· one two"},
-		"over rows":     {"say", "one", "say alpha beta\n· one", "say alpha beta\n· one two"},
-		"through the …": {"· one", "three…", "· one two\n· three", "· one two"},
+		"in a row":   {"alpha", "beta", "alpha beta", "alpha beta\n· one two"},
+		"over rows":  {"say", "one", "say alpha beta\n· one", "say alpha beta\n· one two"},
+		"over items": {"· one", "three", "· one two\n· three", "· one two"},
 	} {
 		for _, dragOn := range []bool{false, true} {
 			m, copied, f := talking(t, 20, 30, nil)

@@ -191,14 +191,14 @@ func (r row) broken(width int) []row {
 	return out
 }
 
-// cutRows keeps your own messages, and errors, to three rows, the third ending in …, because they matter less than the
-// replies they'd push off the screen.
+// cutRows keeps errors to three rows, the third ending in …, because they matter less than the replies they'd push off
+// the screen.
 func cutRows(rows []row, width int) []row {
-	if len(rows) <= userRows {
+	if len(rows) <= errorLines {
 		return rows
 	}
-	out := slices.Clone(rows[:userRows])
-	last := &out[userRows-1]
+	out := slices.Clone(rows[:errorLines])
+	last := &out[errorLines-1]
 	shown := ansi.Truncate(last.text, bandInner(width)-1, "")
 	last.text = shown + "…"
 	if strings.Contains(shown, "\x1b") {

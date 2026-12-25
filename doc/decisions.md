@@ -413,9 +413,8 @@ by accident.
   light/dark themes land. So does the Markdown in messages, yours too, as the
   16 colours may not be readable on their bands. A message's Markdown, unlike a
   reply's, has no setext headings or link reference definitions, which would
-  hide a line of a pasted log. Your message copies as it shows, like a reply,
-  without the part that a cut one hides: mapping what is drawn back to its
-  source took more code than it was worth. No chroma: +5.3 MB, and its themes
+  hide a line of a pasted log. Your message copies as it shows, like a reply:
+  mapping what is drawn back to its source took more code than it was worth. No chroma: +5.3 MB, and its themes
   bring that problem back.
 - Image thumbnails are Bubble Tea's own `View.Images`, which uses kitty's
   Unicode placeholders, so they scroll with the text and survive redraws, and

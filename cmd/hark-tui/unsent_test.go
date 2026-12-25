@@ -112,7 +112,7 @@ func TestAFailedMessageShowsWhyBetweenTheEmptyRowAndTheFooter(t *testing.T) {
 	}
 	long := &pendingSend{text: "one\ntwo\nthree\nfour", err: errors.New("first\nsecond\nthird\nfourth")}
 	got = drawn(long)
-	want = []string{edge("▅"), row("one"), row("two"), row("three…"), row(""), row("first"), row("second"), row("third…"), row(bandIcon + "  not sent"), edge("▀")}
+	want = []string{edge("▅"), row("one"), row("two"), row("three"), row("four"), row(""), row("first"), row("second"), row("third…"), row(bandIcon + "  not sent"), edge("▀")}
 	if !slices.Equal(got, want) {
 		t.Errorf("long: got %q, want %q", got, want)
 	}
@@ -129,7 +129,7 @@ func TestAFailedMessageShowsWhyBetweenTheEmptyRowAndTheFooter(t *testing.T) {
 }
 
 func TestACopyOfAFailedMessageHoldsOnlyItsText(t *testing.T) {
-	for text, want := range map[string]string{"short": "short", "one\ntwo\nthree\nfour": "one\ntwo\nthree"} {
+	for text, want := range map[string]string{"short": "short", "one\ntwo\nthree\nfour": "one\ntwo\nthree\nfour"} {
 		m := testModel(t, &fakeAPI{err: errors.New("first\nsecond\nthird\nfourth")})
 		var copied []string
 		m.copier = func(s string) error {

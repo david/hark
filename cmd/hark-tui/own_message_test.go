@@ -54,9 +54,9 @@ func checkColours(t *testing.T, name string, rows []string, width int, c bandLoo
 	}
 }
 
-func TestYourMessagesMarkdownIsRenderedInThreeRows(t *testing.T) {
+func TestYourMessagesMarkdownIsRendered(t *testing.T) {
 	rows := strings.Split(colored.render(mine("**Fix** the `build`:\n- run vet\n- run tests\n- land it"), 40), "\n")
-	want := []string{"Fix the build:", "· run vet", "· run tests…", "", bandIcon}
+	want := []string{"Fix the build:", "· run vet", "· run tests", "· land it", "", bandIcon}
 	if got := insides(rows); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -66,13 +66,6 @@ func TestYourMessagesMarkdownIsRenderedInThreeRows(t *testing.T) {
 	}
 	if code, bullet := screen.CellAt(9, 1), screen.CellAt(1, 2); !sameColor(code.Style.Fg, defaultTheme.you.marks.green) || !sameColor(bullet.Style.Fg, defaultTheme.you.marks.blue) {
 		t.Errorf("the code is in %v and the bullet in %v", code.Style.Fg, bullet.Style.Fg)
-	}
-	// The cut row's … is in the band's own colour, whatever style the row was cut in.
-	cut := strings.Split(colored.render(mine("a\nb\n`a long code span that is cut here`\nd"), 20), "\n")
-	screen = cellsOf(cut, 20)
-	row := ansi.Strip(cut[3])
-	if cell := screen.CellAt(ansi.StringWidth(row[:max(0, strings.Index(row, "…"))]), 3); cell.Content != "…" || !sameColor(cell.Style.Fg, defaultTheme.you.text) {
-		t.Errorf("got %q in %v: %q", cell.Content, cell.Style.Fg, ansi.Strip(cut[3]))
 	}
 	if got := insides(strings.Split(colored.render(mine("**go** `ahead`"), 30), "\n")); !slices.Equal(got, []string{bandIcon + "  go ahead"}) {
 		t.Errorf("a short one isn't one row: %q", got)
@@ -152,6 +145,7 @@ func TestAMessageLooksTheSameWhileItIsSentAndOnceItArrives(t *testing.T) {
 		for _, width := range []int{20, 40, 80} {
 			for _, running := range []bool{false, true} {
 				m := shortClockModel(t, &fakeAPI{id: "m1"}, width)
+				m.Update(tea.WindowSizeMsg{Width: width, Height: 60})
 				if running {
 					m.events((&events{}).add("turn-started.v1", `{"messageIds":[]}`).list...)
 				}
@@ -193,14 +187,14 @@ func TestACopyOfYourMessageIsWhatItShows(t *testing.T) {
 		"inside a bold run":        {"is **very important**", 4, 1, 39, 1, "very important"},
 		"up to a bold word":        {"it is **important**", 4, 1, 39, 1, "is important"},
 		"a link's line":            {"see [docs](u)\nnow", 0, 1, 39, 1, "see docs (u)"},
-		"all of a cut one":         {long, 0, 0, 39, 6, "Title\n\none two three"},
-		"a cut one's first row":    {long, 0, 1, 39, 1, "Title"},
-		"from the cut row":         {long, 1, 3, 39, 3, "one two three"},
-		"to inside the cut row":    {long, 0, 0, 7, 3, "Title\n\none two"},
+		"all of a long one":        {long, 0, 0, 39, 9, "Title\n\none two three\n\nfour\n\n· five"},
+		"a long one's first row":   {long, 0, 1, 39, 1, "Title"},
+		"from its third row":       {long, 1, 3, 39, 3, "one two three"},
+		"to inside its third row":  {long, 0, 0, 7, 3, "Title\n\none two"},
 		"all of code":              {code, 0, 0, 39, 5, "run:\ngo build ./...\ngo test"},
 		"a code line":              {code, 0, 2, 39, 2, "go build ./..."},
 		"the code's lines":         {code, 0, 2, 39, 3, "go build ./...\ngo test"},
-		"a table":                  {table, 0, 0, 39, 6, "┌──────┬──────┐\n│ name │ size │\n├──────┼──────┤"},
+		"a table":                  {table, 0, 0, 39, 8, "┌──────┬──────┐\n│ name │ size │\n├──────┼──────┤\n│ a    │ 1    │\n└──────┴──────┘"},
 		"an indented line":         {log, 0, 2, 39, 2, "    at y"},
 		"from an indented word":    {log, 5, 2, 39, 2, "at y"},
 		"a repeated word":          {"go go go", 7, 1, 8, 1, "go"},
@@ -225,7 +219,7 @@ func TestACopyOfAMessageBeingSentIsWhatItShows(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 30})
 	m.enter("**one**\ntwo\nthree\nfour")
 	drag(t, m, 0, 0, 39, m.ends[0]-1)
-	if want := []string{"one\ntwo\nthree"}; !slices.Equal(*copied, want) {
+	if want := []string{"one\ntwo\nthree\nfour"}; !slices.Equal(*copied, want) {
 		t.Errorf("copied %q, want %q", *copied, want)
 	}
 }
@@ -305,7 +299,7 @@ func (m *model) newestBand(t *testing.T) []string {
 }
 
 func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
-	for text, shown := range map[string]string{"**go** `ahead`": "go ahead", "**Fix** the `build`:\n- run vet\n- run tests\n- land it": "Fix the build:\n· run vet\n· run tests"} {
+	for text, shown := range map[string]string{"**go** `ahead`": "go ahead", "**Fix** the `build`:\n- run vet\n- run tests\n- land it": "Fix the build:\n· run vet\n· run tests\n· land it"} {
 		m := newSessionModel(t, &fakeAPI{newID: "s1", id: "m1", titles: map[string]string{"s1": ""}})
 		var copied []string
 		m.copier = func(s string) error {
