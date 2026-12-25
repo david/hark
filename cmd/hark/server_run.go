@@ -100,8 +100,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 			return err
 		}
 	}
-	systemPromptFile, err := filepath.Abs(filepath.Join(filepath.Dir(configPath), config.SystemPromptName))
-	if err != nil {
+	if configPath, err = filepath.Abs(configPath); err != nil {
 		return err
 	}
 	hark, err := os.Executable()
@@ -122,9 +121,10 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		DB:               *db,
 		DefaultModel:     defaultModel,
 		DefaultEffort:    defaultEffort,
-		Claude:           claudeConfig(loaded.Claude),
+		Claude:           claudecode.FromSettings(loaded),
 		BasePrompt:       basePrompt(),
-		SystemPromptFile: systemPromptFile,
+		ConfigFile:       configPath,
+		SystemPromptFile: filepath.Join(filepath.Dir(configPath), config.SystemPromptName),
 		NewID:            uuid.NewV7,
 		Now:              time.Now,
 		Log:              slog.New(slog.NewTextHandler(os.Stderr, nil)),
@@ -171,10 +171,6 @@ func listenToken(listen string) (string, error) {
 func basePrompt() events.SystemPrompt {
 	base, _ := events.ParseSystemPrompt(prompt.Base + "\n\n" + systemPromptCommands())
 	return base
-}
-
-func claudeConfig(c config.Claude) claudecode.Config {
-	return claudecode.Config{Path: c.Path, Env: c.Env, IdleTimeout: c.IdleTimeout, ConfigDir: c.ConfigDir}
 }
 
 func loadConfig(path string) (config.Config, error) {

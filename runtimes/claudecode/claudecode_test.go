@@ -18,7 +18,7 @@ import (
 )
 
 func TestClaudeGetsTheServersEnvironmentWithoutHarksOwnAndSettingsThatWouldChangeIt(t *testing.T) {
-	r := New(Config{BaseEnv: []string{"PATH=/bin", "HARK_SESSION_TOKEN=secret", "HARK_SERVER_TOKEN=secret", "HARK_SERVER=/s", "CLAUDE_CODE_SIMPLE=1", "CLAUDE_CODE_EFFORT_LEVEL=max", "MCP_TOOL_TIMEOUT=5", "CLAUDE_CODE_ENTRYPOINT=cli", "HOME=/h"}, Env: []string{"ANTHROPIC_BASE_URL=http://x"}})
+	r := New(Config{BaseEnv: []string{"PATH=/bin", "HARK_SESSION_TOKEN=secret", "HARK_SERVER_TOKEN=secret", "HARK_SERVER=/s", "CLAUDE_CODE_SIMPLE=1", "CLAUDE_CODE_EFFORT_LEVEL=max", "MCP_TOOL_TIMEOUT=5", "CLAUDE_CODE_ENTRYPOINT=cli", "PWD=/w", "SHLVL=2", "_=/bin/x", "HOME=/h"}, Env: []string{"ANTHROPIC_BASE_URL=http://x"}})
 	env := r.env()
 	for _, want := range []string{"PATH=/bin", "HOME=/h", "ANTHROPIC_BASE_URL=http://x", "ENABLE_TOOL_SEARCH=false"} {
 		if !slices.Contains(env, want) {
@@ -26,7 +26,7 @@ func TestClaudeGetsTheServersEnvironmentWithoutHarksOwnAndSettingsThatWouldChang
 		}
 	}
 	for _, entry := range env {
-		if strings.HasPrefix(entry, "HARK_") || strings.HasPrefix(entry, "CLAUDE_CODE_SIMPLE=") || strings.HasPrefix(entry, "CLAUDE_CODE_EFFORT_LEVEL=") || strings.HasPrefix(entry, "MCP_TOOL_TIMEOUT=") || strings.HasPrefix(entry, "CLAUDE_CODE_ENTRYPOINT=") {
+		if strings.HasPrefix(entry, "HARK_") || strings.HasPrefix(entry, "CLAUDE_CODE_SIMPLE=") || strings.HasPrefix(entry, "CLAUDE_CODE_EFFORT_LEVEL=") || strings.HasPrefix(entry, "MCP_TOOL_TIMEOUT=") || strings.HasPrefix(entry, "CLAUDE_CODE_ENTRYPOINT=") || strings.HasPrefix(entry, "PWD=") || strings.HasPrefix(entry, "SHLVL=") || strings.HasPrefix(entry, "_=") {
 			t.Errorf("%s reached claude", entry)
 		}
 	}

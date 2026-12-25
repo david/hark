@@ -89,6 +89,7 @@ planned.
 | `hark schedule` | `cmd/hark-schedule` |
 | `hark-titler`, a policy that names sessions | `cmd/hark-titler` |
 | `hark-compactor`, a policy that compacts sessions | `cmd/hark-compactor` |
+| `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `claudecompact`, `cmd/hark-claude-compact` |
 | The release archives, their licences, and the installer in them, `install.sh` | `release` |
 | Test helpers: fake `claude`, servers, stores | `harktest` |
 
@@ -100,11 +101,13 @@ planned.
   The TUI is a separate binary, `hark-tui`, run as `hark tui`. A test
   checks that `hark`'s dependencies include neither. `hark-worktree`, run as
   `hark worktree`, is another separate binary, and so are `hark-schedule`,
-  `hark-titler` and `hark-compactor`.
+  `hark-titler`, `hark-compactor` and `hark-claude-compact`.
 - Clients of hark (`hark tui`, and later a phone app) build on `client` and
   `client/conversation`, which use only the standard library: no server code
   and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
-  `hark-compactor` only `client` and `settings`, and `hark-worktree` nothing at all. `cmd/hark/boundaries_test.go` holds these rules.
+  `hark-compactor` only `client` and `settings`, and `hark-worktree` nothing at all.
+  `hark-claude-compact` also uses `config` and `runtimes/claudecode`, to launch
+  `claude` with the server's own code. `cmd/hark/boundaries_test.go` holds these rules.
 
 ## Invariants
 

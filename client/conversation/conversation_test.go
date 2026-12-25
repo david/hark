@@ -144,6 +144,61 @@ func TestACompactionShowsWhenItStartsAndWhenItEnds(t *testing.T) {
 	}
 }
 
+const (
+	compact    = `","command":["hark-claude-compact","s"]}`
+	handedOver = `{"upTo":3,"content":{"runtimeSessionId":"r"}}`
+)
+
+func TestACommandThatCompactsShowsAsACompactionOnceItStarts(t *testing.T) {
+	ended := func(id, exit, reason, stderr string) string {
+		return fmt.Sprintf(`{"runId":%q,"exitCode":%s,"error":%q,"stdout":"","stderr":%q}`, id, exit, reason, stderr)
+	}
+	started := []string{"compacting context"}
+	for name, tc := range map[string]struct {
+		then func(*events)
+		want []string
+	}{
+		"requested": {func(*events) {}, nil},
+		"started":   {func(e *events) { e.add("run-started.v1", `{"runId":"r1"}`) }, started},
+		"it worked": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("context-replaced.v1", handedOver).add("run-ended.v1", ended("r1", "0", "none", ""))
+		}, append(started, "context compacted")},
+		"it failed": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("run-ended.v1", ended("r1", "1", "none", "error: claude exited:\n  boom\n"))
+		}, append(started, "compaction failed: claude exited: boom")},
+		"no reason": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("run-ended.v1", ended("r1", "2", "none", ""))
+		}, append(started, "compaction failed: exit code 2")},
+		"stopped": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("run-ended.v1", ended("r1", `"none"`, "the server stopped", ""))
+		}, append(started, "compaction failed: the server stopped")},
+		"not there": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("run-ended.v1", ended("r1", "127", "none", "bash: not found"))
+		}, append(started, "compaction failed: hark-claude-compact isn't installed next to hark on the server's machine")},
+		"never ran": {func(e *events) { e.add("run-ended.v1", ended("r1", `"none"`, "the command never started", "")) }, []string{"compaction failed: the command never started"}},
+		"a replaced context meanwhile": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("context-replaced.v1", `{"upTo":3,"content":{"text":"SUMMARY"}}`)
+		}, append(started, "context replaced")},
+		"handed over by anything else": {func(e *events) { e.add("context-replaced.v1", handedOver) }, []string{"context replaced"}},
+		"two at once": {func(e *events) {
+			e.add("run-requested.v1", `{"runId":"r2`+compact).add("run-started.v1", `{"runId":"r1"}`).add("run-started.v1", `{"runId":"r2"}`).
+				add("run-ended.v1", ended("r2", "1", "none", "error: session s is already being compacted")).add("context-replaced.v1", handedOver)
+		}, append(started, "compaction failed: session s is already being compacted", "context compacted")},
+		"a fork made meanwhile": {func(e *events) {
+			e.add("run-started.v1", `{"runId":"r1"}`).add("session-created.v1", `{"cwd":"/w","forkedFrom":{"sessionId":"a","position":1}}`)
+		}, []string{"forked here from session a"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := (&events{}).add("run-requested.v1", `{"runId":"r1`+compact)
+			tc.then(e)
+			c := project(e)
+			if got := items(c); !slices.Equal(got, tc.want) || len(c.Queued()) != 0 {
+				t.Errorf("got %q and %d queued, want %q", got, len(c.Queued()), tc.want)
+			}
+		})
+	}
+}
+
 func TestAContextReplacedDuringATurnShowsAfterItAndOtherwiseAtOnce(t *testing.T) {
 	e := (&events{}).
 		add("turn-started.v1", `{"messageIds":[]}`).
@@ -211,12 +266,15 @@ func TestAForkShowsNoCommandOfItsOriginalAsUnfinished(t *testing.T) {
 
 func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing.T) {
 	for name, end := range map[string]struct{ event, data, line string }{
-		"done":   {"session-compacted.v1", `{"turnId":"none"}`, "context compacted"},
-		"failed": {"compaction-failed.v1", `{"error":"boom"}`, "compaction failed: boom"},
+		"done":        {"session-compacted.v1", `{"turnId":"none"}`, "context compacted"},
+		"failed":      {"compaction-failed.v1", `{"error":"boom"}`, "compaction failed: boom"},
+		"handed over": {"context-replaced.v1", handedOver, "context compacted"},
+		"run failed":  {"run-ended.v1", `{"runId":"r1","exitCode":1,"error":"none","stdout":"","stderr":"error: boom\n"}`, "compaction failed: boom"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := (&events{}).
-				add("compaction-started.v1", `{"coversTo":3}`).
+				add("run-requested.v1", `{"runId":"r1`+compact).
+				add("run-started.v1", `{"runId":"r1"}`).
 				add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
 				add("turn-started.v1", `{"messageIds":["m1"]}`).
 				add("assistant-text-appended.v1", `{"messageId":"a1","text":"Let me "}`).

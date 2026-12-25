@@ -87,6 +87,9 @@ skill     skill add NAME: load a skill's instructions
 mw        try bash middleware; mw exec is the innermost step the server runs
 server    server run: the user starts it (systemd), agents don't; server version: the running one's (hark --version: this program's)
 
+External (hark NAME runs hark-NAME from PATH; hark NAME --help):
+  claude-compact compact a session on Claude Code, with its /compact; hark session compact runs it
+
 Env: HARK_SERVER         socket (default $XDG_RUNTIME_DIR/hark.sock) or http://host:port
      HARK_SERVER_TOKEN   bearer token, sent only to an http:// HARK_SERVER
      HARK_CLIENT         label for callers outside sessions, recorded with their events

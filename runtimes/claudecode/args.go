@@ -42,7 +42,8 @@ func (r *Runtime) args(spec runtimes.SessionSpec, start start) []string {
 // unset would change how claude behaves for hark: a simple mode that skips OAuth, an effort or tool timeout from the shell.
 // CLAUDE_CODE_EFFORT_LEVEL in particular overrides --effort, which would defeat the session's own level.
 // CLAUDE_CODE_ENTRYPOINT is never set, so Claude Code's own label applies: doc/overview.md, Account safety.
-var unset = []string{"CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_EFFORT_LEVEL", "MCP_TOOL_TIMEOUT", "CLAUDE_CODE_ENTRYPOINT"}
+// What a shell keeps for itself differs between the server and a program it runs, whose claude must get the same.
+var unset = []string{"CLAUDE_CODE_SIMPLE", "CLAUDE_CODE_EFFORT_LEVEL", "MCP_TOOL_TIMEOUT", "CLAUDE_CODE_ENTRYPOINT", "PWD", "OLDPWD", "SHLVL", "_"}
 
 func (r *Runtime) configDir() string {
 	env := r.env()

@@ -134,9 +134,53 @@ type Conversation struct {
 	runs map[string]*runLine
 }
 
+// runLine's item is nil for a compaction that hasn't started, or that started beside another one: only one line says so.
 type runLine struct {
-	item    *Item
-	command string
+	item       *Item
+	command    string
+	compaction bool
+	started    bool
+}
+
+// compactionRuns says whether a command that compacts the session is running.
+func (c *Conversation) compactionRuns() bool {
+	for _, line := range c.runs {
+		if line.compaction && line.started {
+			return true
+		}
+	}
+	return false
+}
+
+// notice adds a line, or, during a turn, keeps it for the turn's end.
+func (c *Conversation) notice(text string) {
+	if c.status == Running {
+		c.beside = append(c.beside, text)
+		return
+	}
+	c.add(&Item{Kind: Notice, Text: text})
+}
+
+// compactionEvent words the start and the end of a command that compacts the session as what it is. That it worked is
+// told by the replaced context.
+func (c *Conversation) compactionEvent(line *runLine, ended bool, exit, reason, stderr string) {
+	switch {
+	case !ended:
+		if !c.compactionRuns() {
+			line.item = &Item{Kind: Notice, Text: "compacting context"}
+			c.add(line.item)
+		}
+		line.started = true
+	case exit == "0":
+	case exit == `"none"`:
+		c.notice("compaction failed: " + short(oneLine(reason)))
+	case exit == "127":
+		c.notice("compaction failed: " + client.CompactProgram + " isn't installed next to hark on the server's machine")
+	case oneLine(stderr) == "":
+		c.notice("compaction failed: exit code " + exit)
+	default:
+		c.notice("compaction failed: " + short(strings.TrimPrefix(oneLine(stderr), "error: ")))
+	}
 }
 
 func (l *runLine) show(state string) {
@@ -341,11 +385,16 @@ func (c *Conversation) Apply(e client.Event) {
 		}
 		c.add(&Item{Kind: Notice, Text: "context compacted"})
 	case "context-replaced":
-		if c.status == Running {
-			c.beside = append(c.beside, "context replaced")
-			return
+		var d struct {
+			Content struct {
+				RuntimeSessionID string `json:"runtimeSessionId"`
+			} `json:"content"`
 		}
-		c.add(&Item{Kind: Notice, Text: "context replaced"})
+		if decode(e.Data, &d) && d.Content.RuntimeSessionID != "" && c.compactionRuns() {
+			c.notice("context compacted")
+		} else {
+			c.notice("context replaced")
+		}
 	case "compaction-failed":
 		c.compacting = nil
 		var d struct {
@@ -366,6 +415,10 @@ func (c *Conversation) Apply(e client.Event) {
 			Command []string `json:"command"`
 		}
 		if !decode(e.Data, &d) {
+			return
+		}
+		if len(d.Command) > 0 && d.Command[0] == client.CompactProgram {
+			c.runs[d.RunID] = &runLine{compaction: true}
 			return
 		}
 		line := &runLine{item: &Item{Kind: Notice}, command: shortTo(oneLine(strings.Join(d.Command, " ")), 100)}
@@ -389,6 +442,8 @@ func (c *Conversation) Apply(e client.Event) {
 		}
 		line := c.runs[d.RunID]
 		switch exit := string(d.ExitCode); {
+		case line.compaction:
+			c.compactionEvent(line, e.Name() == "run-ended", exit, d.Error, d.Stderr)
 		case e.Name() == "run-started":
 			line.show("running")
 		case exit == "0":

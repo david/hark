@@ -104,7 +104,7 @@ func TestTheFirstMessageCreatesTheSessionWithTheFlags(t *testing.T) {
 
 	id := a.id()
 	session, err := s.client().Session(t.Context(), id)
-	if want := (client.Session{SessionID: id, Title: "My work", Runtime: "scripted", Model: "my-model", Effort: "low", Cwd: cwd, SpawnedBy: "none", Status: "idle", Home: s.cfg.Home}); err != nil || session != want {
+	if want := (client.Session{SessionID: id, Title: "My work", Runtime: "scripted", Model: "my-model", Effort: "low", Cwd: cwd, SystemPrompt: "test base prompt\n\nBe brief.", SpawnedBy: "none", Status: "idle", Home: s.cfg.Home}); err != nil || session != want {
 		t.Errorf("got %+v, %v; want %+v", session, err, want)
 	}
 	if shown, err := s.client().Call(t.Context(), "GET", "/sessions/"+id, nil); err != nil || !strings.Contains(string(shown), `Be brief."`) {

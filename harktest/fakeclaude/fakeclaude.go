@@ -251,7 +251,13 @@ func (f *fake) startLog(args []string) error {
 		}
 		break
 	}
-	var env []string
+	// Of the rest only the names are logged, as a developer's environment may hold secrets.
+	var env, names []string
+	for _, entry := range os.Environ() {
+		name, _, _ := strings.Cut(entry, "=")
+		names = append(names, name)
+	}
+	slices.Sort(names)
 	for _, name := range loggedEnv {
 		if value, ok := os.LookupEnv(name); ok {
 			env = append(env, name+"="+value)
@@ -261,6 +267,7 @@ func (f *fake) startLog(args []string) error {
 	return errors.Join(
 		os.WriteFile(filepath.Join(f.log, "argv"), []byte(strings.Join(args, "\n")+"\n"), 0o600),
 		os.WriteFile(filepath.Join(f.log, "env"), []byte(strings.Join(env, "\n")+"\n"), 0o600),
+		os.WriteFile(filepath.Join(f.log, "env-names"), []byte(strings.Join(names, "\n")+"\n"), 0o600),
 		os.WriteFile(filepath.Join(f.log, "pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600),
 	)
 }

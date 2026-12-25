@@ -105,7 +105,7 @@ func (m *Manager) spillDir(id events.SessionID) string {
 	return filepath.Join(m.cfg.DataDir, "sessions", id.String(), "spill")
 }
 
-var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID"}
+var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID", "HARK_CONFIG"}
 
 // env is what every command that hark runs gets: the server's environment, without what belongs to one session or to the
 // server alone.

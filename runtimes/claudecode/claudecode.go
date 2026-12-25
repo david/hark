@@ -46,6 +46,12 @@ type Runtime struct {
 	tool jsontext.Value
 }
 
+// FromSettings is how hark.toml has claude launched, the same for the server's turns and for a program's Copy.
+func FromSettings(settings config.Config) Config {
+	c := settings.Claude
+	return Config{Path: c.Path, Env: c.Env, IdleTimeout: c.IdleTimeout, ConfigDir: c.ConfigDir, MaxOutput: settings.MaxOutput}
+}
+
 func New(cfg Config) *Runtime {
 	if cfg.Path == "" {
 		cfg.Path = "claude"

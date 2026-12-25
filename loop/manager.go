@@ -31,9 +31,11 @@ type Config struct {
 	Now        func() time.Time
 	Log        *slog.Logger
 
-	HarkPath   string
-	Socket     string
-	DataDir    string
+	HarkPath string
+	Socket   string
+	DataDir  string
+	// ConfigFile is the server's hark.toml, whose path a run gets.
+	ConfigFile string
 	MaxOutput  int64
 	Middleware []executor.Entry
 	Env        []string

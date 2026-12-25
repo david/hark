@@ -1,0 +1,107 @@
+# hark-claude-compact launches the copy it compacts exactly as the server
+# launches the session's claude: the same program with the same arguments but
+# for how it opens the session, the same environment and the same initialize
+# request and tool, byte for byte. A difference could make the copy miss the
+# prompt cache, and pay for the whole conversation again. Its settings are the
+# server's own, also what hark.toml keeps secret, which nothing of hark's shows.
+claude-script reply compact_manual reply_resumed crash
+env CLAUDE_CONFIG_DIR=$WORK/wrong
+env ANTHROPIC_FROM_THE_SHELL=x
+env PLAIN_PATH=$PATH
+exec sh make-config.sh
+exec mkdir -p other-claude w
+exec touch w/compact-go
+cp wrong-claude other-claude/claude
+exec chmod +x other-claude/claude
+env PATH=$PATH:$WORK/other-claude
+exec sh -c 'cd / && exec hark server run --config $WORK/settings/hark.toml --db $WORK/hark.db 2> $WORK/log' &serve&
+ready $WORK/hark.sock
+exec sh -c 'hark session new --cwd w --model sonnet --effort high --system system | jq -r .sessionId > id'
+exec sh say.sh one
+exec sh compact.sh
+exec sh -c 'jq -c .data ended.json'
+stdout '^\{"sessionId":"[0-9a-f-]+","runId":"[0-9a-f-]+","exitCode":0,"error":"none","stdout":"\{\\"sessionId\\":\\"[0-9a-f-]+\\",\\"runtimeSessionId\\":\\"[0-9a-f-]+\\",\\"upTo\\":[0-9]+,\\"usage\\":\{\\"inputTokens\\":1895,\\"outputTokens\\":892,\\"cacheReadTokens\\":31320,\\"cacheCreationTokens\\":6\},\\"costUsd\\":0.00094945,\\"position\\":[0-9]+\}\\n","stderr":""\}$'
+
+# log/1 is the session's claude and log/2 the copy's.
+exec sh same.sh
+! stderr .
+exec tail -n 5 $WORK/fake/log/2/argv
+stdout '^--resume\n[0-9a-f-]{36}\n--fork-session\n--session-id\n[0-9a-f-]{36}\n$'
+exec cat $WORK/fake/log/2/env
+stdout '^CLAUDE_CONFIG_DIR='$WORK'/claude-config$'
+stdout '^MAX_MCP_OUTPUT_TOKENS=1540096$'
+stdout '^PATH='$PLAIN_PATH':'$WORK'/other-claude$'
+exec cat $WORK/fake/log/2/env-names
+stdout '^MY_SECRET$'
+stdout '^ANTHROPIC_FROM_THE_SHELL$'
+! stdout '^(HARK_.*|PWD|OLDPWD|SHLVL|_)$'
+exec cat $WORK/fake/log/2/system-prompt
+stdout 'Answer "briefly", é.'
+exec sh -c 'grep ''"type":"user"'' fake/log/2/stdin.jsonl'
+stdout '^\{"type":"user","session_id":"","message":\{"role":"user","content":\[\{"type":"text","text":"/compact"\}\]\},"parent_tool_use_id":null,"client_composed":false\}$'
+
+# The original's transcript is as it was, and the next turn goes on in the copy.
+exec sh -c 'sha256sum --check original.sum'
+exec sh say.sh two
+exec sh -c 'test "$(tail -n 1 fake/log/3/argv)" = "$(tail -n 1 fake/log/2/argv)"'
+
+# Nor does a compaction that fails show the secret, not even when it is what
+# makes hark.toml unreadable.
+exec sh compact.sh
+exec sh -c 'jq -c .data ended.json'
+stdout '"exitCode":1,.*"stderr":"error: claude exited with status 3: '
+exec sh -c 'echo "[claude.env" >> settings/hark.toml; echo "BROKEN = hunter2" >> settings/hark.toml'
+exec sh say.sh three
+exec sh compact.sh
+exec sh -c 'jq -r .data.stderr ended.json'
+stdout '^error: the server''s settings in .*/settings/hark.toml have a mistake; hark server run says which$'
+kill -INT serve
+wait serve
+! grep hunter2 log
+sqlq 'select count(*) from events where cast(data as text) like ''%hunter2%'' or cast(metadata as text) like ''%hunter2%'''
+stdout '^0$'
+
+-- system --
+Answer "briefly", é.
+-- wrong-claude --
+#!/bin/sh
+exit 9
+-- make-config.sh --
+mkdir -p settings
+cat > settings/hark.toml <<END
+[bash]
+max-output = "40KiB"
+[claude]
+config-dir = "$WORK/claude-config"
+[claude.env]
+MY_SECRET = "hunter2"
+FAKE_CLAUDE_DIR = "$WORK/fake"
+CLAUDE_CODE_DISABLE_TERMINAL_TITLE = "1"
+END
+mkdir -p fake && mv .fake-claude/script.jsonl fake/
+-- same.sh --
+cd fake/log
+head -n -2 1/argv > 1/flags
+head -n -5 2/argv > 2/flags
+for file in flags env env-names initialize.json system-prompt tools.json; do
+  test -s 1/$file && cmp 1/$file 2/$file || exit 1
+done
+test "$(tail -n 1 1/argv)" = "$(tail -n 4 2/argv | head -n 1)"
+-- say.sh --
+# say.sh TEXT sends a message, and waits until its turn has ended.
+n=$(hark events $(cat id) --type turn-ended | wc -l)
+hark message send --session $(cat id) "$1" > sent.json
+for i in $(seq 600); do
+  test $(hark events $(cat id) --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- compact.sh --
+# compact.sh compacts the session, and waits for the end, in ended.json.
+sha256sum claude-config/projects/w/*.jsonl > original.sum
+run=$(hark run --session $(cat id) --after turn-ended -- hark-claude-compact $(cat id) | jq -r .runId)
+for i in $(seq 600); do
+  hark events $(cat id) --type run-ended | grep "$run" > ended.json && exit 0
+  sleep 0.05
+done
+exit 1

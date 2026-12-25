@@ -42,15 +42,17 @@ type Version struct {
 }
 
 type Config struct {
-	Version          Version
-	Socket, DB       string
-	Listen           string
-	Listener         net.Listener
-	ServerToken      string
-	DefaultModel     events.ModelName
-	DefaultEffort    events.Effort
-	Claude           claudecode.Config
-	BasePrompt       events.SystemPrompt
+	Version       Version
+	Socket, DB    string
+	Listen        string
+	Listener      net.Listener
+	ServerToken   string
+	DefaultModel  events.ModelName
+	DefaultEffort events.Effort
+	Claude        claudecode.Config
+	BasePrompt    events.SystemPrompt
+	// ConfigFile is the hark.toml the settings come from, for the programs that hark run starts.
+	ConfigFile       string
 	SystemPromptFile string
 	NewID            func() uuid.UUID
 	Now              func() time.Time
@@ -136,6 +138,7 @@ func Run(ctx context.Context, cfg Config) error {
 		HarkPath:   cfg.HarkPath,
 		Socket:     cfg.Socket,
 		DataDir:    filepath.Dir(cfg.DB),
+		ConfigFile: cfg.ConfigFile,
 		MaxOutput:  maxOutput,
 		Middleware: cfg.Middleware,
 		Env:        cfg.Env,

@@ -140,10 +140,3 @@ func (c *compacting) result(raw []byte) (runtimes.Compaction, error) {
 	}
 	return done, nil
 }
-
-// noTools keeps the bash tool in the fork's requests, which its cache needs, and refuses to run anything.
-type noTools struct{}
-
-func (noTools) Bash(context.Context, runtimes.BashCall) (runtimes.BashResult, error) {
-	return runtimes.BashResult{}, errors.New("no command runs while the session is compacted")
-}

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"net/url"
@@ -19,15 +20,33 @@ type NewSession struct {
 }
 
 type Session struct {
-	SessionID string `json:"sessionId"`
-	Title     string `json:"title"`
-	Runtime   string `json:"runtime"`
-	Model     string `json:"model"`
-	Effort    string `json:"effort"`
-	Cwd       string `json:"cwd"`
-	SpawnedBy string `json:"spawnedBy"`
-	Status    string `json:"status"`
-	Home      string `json:"home"`
+	SessionID      string         `json:"sessionId"`
+	Title          string         `json:"title"`
+	Runtime        string         `json:"runtime"`
+	Model          string         `json:"model"`
+	Effort         string         `json:"effort"`
+	Cwd            string         `json:"cwd"`
+	SystemPrompt   string         `json:"systemPrompt"`
+	SpawnedBy      string         `json:"spawnedBy"`
+	Status         string         `json:"status"`
+	RuntimeSession RuntimeSession `json:"runtimeSession"`
+	Home           string         `json:"home"`
+}
+
+// RuntimeSession is the runtime session that holds a session's conversation, up to a position of the log. It is zero
+// when the server gives none, "none".
+type RuntimeSession struct {
+	ID   string `json:"id"`
+	UpTo int64  `json:"upTo"`
+}
+
+func (r *RuntimeSession) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	*r = RuntimeSession{}
+	if dec.PeekKind() != '{' {
+		return dec.SkipValue()
+	}
+	type plain RuntimeSession
+	return json.UnmarshalDecode(dec, (*plain)(r))
 }
 
 // Listed is one row of the session list. Position is where the list was read in the event log, the same on every row.

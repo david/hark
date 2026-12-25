@@ -304,7 +304,7 @@ remove any skills you added, cancel what `~/.local/bin/hark-schedule list` shows
 systemctl --user disable --now hark hark-compactor hark-titler
 rm -f ~/.config/systemd/user/hark{,-compactor,-titler}.service
 systemctl --user daemon-reload
-rm -f ~/.local/bin/hark{,-compactor,-schedule,-titler,-tui,-worktree}
+rm -f ~/.local/bin/hark{,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
 rm -f ~/.local/share/hark/{installed,hark.example.toml}
 ```
 

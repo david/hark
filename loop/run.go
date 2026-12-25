@@ -175,6 +175,11 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		}
 		env, middleware = tools{m: m, session: asker, token: token, spawner: spawner}.env(), m.cfg.Middleware
 	}
+	env = append(env, "HARK_RUN_ID="+r.id.String())
+	if m.cfg.ConfigFile != "" {
+		// Its path, not what is in it: that may be secret, and a run's output is recorded.
+		env = append(env, "HARK_CONFIG="+m.cfg.ConfigFile)
+	}
 	request := executor.Request{Command: shellCommand(r.command), Description: "Run a command asked for with hark run"}
 	if asked {
 		request.Session = asker.String()
@@ -182,7 +187,7 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 	response := executor.Chain{
 		Argv:      executor.ChainArgv(middleware, executor.ExecArgv(m.cfg.HarkPath, m.cfg.MaxOutput, m.spillDir(id))),
 		Dir:       r.cwd.String(),
-		Env:       append(env, "HARK_RUN_ID="+r.id.String()),
+		Env:       env,
 		MaxOutput: m.cfg.MaxOutput,
 		// The user's commands are kept under no session, so only the server's end stops what they leave running.
 		Started: func(pgid int) { m.addGroup(asker, pgid) },

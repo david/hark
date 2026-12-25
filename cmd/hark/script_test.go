@@ -23,6 +23,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
+	"hark/claudecompact"
 	"hark/client"
 	"hark/config"
 	"hark/events"
@@ -36,7 +37,7 @@ var update = flag.Bool("update", false, "update the testscript files from the ac
 
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": main, "claude": fakeclaude.Main})
+	testscript.Main(m, map[string]func(){"hark": main, "claude": fakeclaude.Main, "hark-claude-compact": claudecompact.Main})
 }
 
 func TestScript(t *testing.T) {
@@ -145,6 +146,7 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	cfg.Middleware, cfg.MaxOutput = settings.Middleware, settings.MaxOutput
 	cfg.ContextFiles, cfg.ContextSkills = settings.ContextFiles, settings.ContextSkills
 	cfg.TextFlush = settings.TextFlush
+	cfg.ConfigFile = filepath.Join(ts.Getenv("WORK"), "hark.toml")
 	cfg.SystemPromptFile = filepath.Join(ts.Getenv("WORK"), config.SystemPromptName)
 	if settings.Claude.Path != "" {
 		cfg.Claude.Path = settings.Claude.Path
@@ -339,7 +341,7 @@ const awaitTimeout = 30 * time.Second
 
 // agentEnv gives the agent's commands the script's own variables, which the in-process server doesn't have.
 func agentEnv(ts *testscript.TestScript) []string {
-	names := []string{"WORK", "HOME", "PATH", "TMPDIR", "HARK_SERVER_TOKEN", "CLAUDE_CODE_EFFORT_LEVEL"}
+	names := []string{"WORK", "HOME", "PATH", "TMPDIR", "HARK_SERVER_TOKEN", "CLAUDE_CODE_EFFORT_LEVEL", "FAKE_CLAUDE_DIR"}
 	var env []string
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -350,5 +352,6 @@ func agentEnv(ts *testscript.TestScript) []string {
 	for _, name := range names {
 		env = append(env, name+"="+ts.Getenv(name))
 	}
-	return env
+	// hark-claude-compact finds the sessions where the server's claude has them.
+	return append(env, "CLAUDE_CONFIG_DIR="+filepath.Join(ts.Getenv("FAKE_CLAUDE_DIR"), "claude-config"))
 }
