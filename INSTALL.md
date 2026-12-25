@@ -94,7 +94,7 @@ their profile doesn't add the directory: ask, then add
 
 On a server, nothing needs turning off in Claude Code: hark disables
 auto-compaction only for its own processes. Never set `DISABLE_COMPACT`: it
-would stop `hark-compactor`'s compaction too. Check the server (section 6), then
+would stop every compaction, `hark-compactor`'s too. Check the server (section 6), then
 do what applies.
 
 ### Other machines connect to this server
@@ -236,8 +236,12 @@ machine it runs, a client too: `hark tui --help` describes them.
 
 ## 5. Updating
 
-Sections 1 to 3, on the server, then each client. Do the clients before the
-server restarts, and have every open `hark tui` reopened, the server's too: an
+Sections 1 to 3, on the server, then each client. `hark`, `hark-compactor` and
+`hark-claude-compact`, which compacts sessions when the server runs it, go
+together: they must be of one version, and `hark` and `hark-compactor` must both
+restart. Restarting `hark` restarts `hark-compactor` too. Until then, a new
+`hark session compact` fails, and leaves the session as it was. Do the clients
+before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
 
 A `.old` file the installer names is a unit that was edited. **Don't open it:**
@@ -289,6 +293,7 @@ $hark session archive "$id"
 | `no hark server at …`, or a unit isn't `active` | `journalctl --user -u hark -n 30` (or `-u hark-compactor`, `-u hark-titler`); often a mistake in `hark.toml`. |
 | `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing: install the newest release again. |
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
+| `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |
 | `status=243/CREDENTIALS` | Rename `server-token.cred` to `server-token.cred.unused` and tell the user. On systemd older than 258, also remove `listen`, then `systemctl --user reset-failed` and start `hark`. Otherwise it was made for another user or machine: ask before making a new one, which every client needs. |
 | With `listen`, `hark` `failed` after a reboot | The private network wasn't up yet: `systemctl --user reset-failed hark && systemctl --user start hark`. |
 | A client can't connect | Check the address and `listen`; a server firewall is the user's to open. `invalid HARK_SERVER_TOKEN`: store the token again. |

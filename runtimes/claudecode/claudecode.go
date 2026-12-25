@@ -29,7 +29,6 @@ type Config struct {
 	StartTimeout   time.Duration
 	InterruptGrace time.Duration
 	IdleTimeout    time.Duration
-	CompactTimeout time.Duration
 
 	Raw RawLog
 
@@ -64,9 +63,6 @@ func New(cfg Config) *Runtime {
 	}
 	if cfg.IdleTimeout == 0 {
 		cfg.IdleTimeout = 5 * time.Minute
-	}
-	if cfg.CompactTimeout == 0 {
-		cfg.CompactTimeout = 15 * time.Minute
 	}
 	if cfg.InterruptGrace == 0 {
 		cfg.InterruptGrace = 10 * time.Second

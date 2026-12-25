@@ -76,6 +76,16 @@ func (l *lines) String() string {
 	return l.data.String()
 }
 
+// claudeSettings is the hark.toml that has hark-claude-compact launch the same claude as the server.
+func claudeSettings(path string, env []string) string {
+	settings := fmt.Sprintf("[claude]\npath = %q\n[claude.env]\n", path)
+	for _, entry := range env {
+		name, value, _ := strings.Cut(entry, "=")
+		settings += fmt.Sprintf("%s = %q\n", name, value)
+	}
+	return settings
+}
+
 func startReal(t *testing.T, model string, env []string) *realServer {
 	t.Helper()
 	claude := realClaude(t)
@@ -84,6 +94,10 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
+	// The server's home, where the commands of hark run start.
+	if err := os.Mkdir(filepath.Join(dir, "home"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	s := &realServer{t: t, dir: dir, tee: &lines{}, model: model}
 	var cancel context.CancelFunc
 	var stopped chan struct{}
@@ -92,6 +106,10 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 		cfg := servertest.Config(dir, ids, time.Now)
 		cfg.DefaultModel = mustModel(t, model)
 		cfg.Claude.Path = claude
+		cfg.ConfigFile = filepath.Join(dir, "hark.toml")
+		if err := os.WriteFile(cfg.ConfigFile, []byte(claudeSettings(claude, env)), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		cfg.Claude.Env = env
 		// Claude keeps the transcripts of earlier runs, so an ID that repeats would find theirs.
 		cfg.Claude.NewID = uuid.NewV4

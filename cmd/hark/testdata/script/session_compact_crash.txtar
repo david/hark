@@ -13,7 +13,7 @@ exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended
 server restart
 
 exec hark message send --session 00000000-0000-7000-8000-000000000001 two
@@ -35,10 +35,10 @@ cmp stdout third
 # Each of them resumed the copy, and hark's record says so.
 exec sh -c 'for n in 3 4 5; do tail -n 2 $FAKE_CLAUDE_DIR/log/$n/argv; done | sort -u'
 cp stdout resumed
-exec sh -c 'printf "%s\n" --resume $(hark events 00000000-0000-7000-8000-000000000001 --type session-compacted | jq -r .data.fork.runtimeSessionId) | sort -u'
+exec sh -c 'printf "%s\n" --resume $(hark events 00000000-0000-7000-8000-000000000001 --type context-replaced | jq -r .data.content.runtimeSessionId) | sort -u'
 cmp stdout resumed
 exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
-stdout -count=3 '"start":"compaction"'
+stdout -count=3 '"start":"replacement"'
 
 # That turn was answered, so nothing is told again, also in a new process.
 server restart
@@ -94,8 +94,8 @@ five
 -- told.sh --
 # The Nth claude's last prompt after the note and the catch-up's intro, which must both be there.
 sh prompt.sh $1 > prompt
-grep -q '^<conversation-compacted>$' prompt || echo no note
-sed '1,/^history, not a new request; the new messages follow.$/d' prompt
+grep -q '^<conversation-replaced>$' prompt || echo no note
+sed '1,/^part of them. Treat them as history, not a new request; the new messages follow.$/d' prompt
 -- prompt.sh --
 # The text of the last prompt that the Nth claude got, a line of dashes after each block; an image shows as its type.
 grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/$1/stdin.jsonl" | tail -n 1 | jq -r ".message.content[] | (.text // .type), \"---\"" | sed "s|$WORK|WORK|g"

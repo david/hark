@@ -1,30 +1,51 @@
-# What can't be compacted is refused, and nothing is recorded.
+# A session that isn't there, or is killed or archived, is refused, and nothing is
+# recorded. What else can't be compacted fails, and the run's end says why.
 claude-script reply
+env ID=00000000-0000-7000-8000-000000000001
 server start
 exec hark session new
-! exec hark session compact 00000000-0000-7000-8000-000000000001
-stderr '^error: session 00000000-0000-7000-8000-000000000001 has nothing to compact: the model has answered none of its turns yet$'
-exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
-await 00000000-0000-7000-8000-000000000001 turn-ended
-exec hark session archive 00000000-0000-7000-8000-000000000001
-! exec hark session compact 00000000-0000-7000-8000-000000000001
+exec hark session compact $ID
+await $ID run-ended
+exec sh ends.sh $ID
+stdout '^\[1,"error: session 00000000-0000-7000-8000-000000000001 has nothing new to compact: the model has answered no turn since it was created, or since its context was last compacted or replaced\\n"\]$'
+exec hark message send --session $ID hi
+await $ID turn-ended
+exec hark session archive $ID
+! exec hark session compact $ID
 stderr '^error: session 00000000-0000-7000-8000-000000000001 is archived$'
-exec hark session kill 00000000-0000-7000-8000-000000000001
-! exec hark session compact 00000000-0000-7000-8000-000000000001
+exec hark session kill $ID
+! exec hark session compact $ID
 stderr '^error: session 00000000-0000-7000-8000-000000000001 is killed$'
 ! exec hark session compact 00000000-0000-7000-8000-000000000099
 stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
 ! exec hark session compact nope
 stderr '^error: '
+exec hark events $ID --type run-requested
+stdout -count=1 '"type"'
 
-exec hark session new --runtime scripted --script turns.txt
-stdout '"sessionId":"(\S+)"'
-exec sh -c 'hark session list | jq -r ".[-1].sessionId" > id && hark message send --session $(cat id) hi'
-exec sh -c 'until hark events $(cat id) --type turn-ended | grep -q .; do sleep 0.01; done; hark session compact $(cat id) 2>err; test $? = 1'
-exec cat err
-stdout '^error: the scripted runtime can''t compact a session$'
-exec hark events --all --type compaction-requested,compaction-started,compaction-failed
-! stdout .
+exec sh -c 'hark session new --runtime scripted --script turns.txt | jq -r .sessionId > id; hark message send --session $(cat id) hi'
+exec sh -c 'until hark events $(cat id) --type turn-ended | grep -q .; do sleep 0.01; done; hark session compact $(cat id)'
+exec sh -c 'until hark events $(cat id) --type run-ended | grep -q .; do sleep 0.01; done; sh ends.sh $(cat id)'
+stdout '^\[1,"error: the scripted runtime can''t compact a session: hark-claude-compact is only for claude-code\\n"\]$'
 
+# The program does nothing when it isn't started for the session it compacts.
+exec sh -c 'hark run --session $(cat id) --after turn-ended -- hark-claude-compact $ID'
+exec sh -c 'until test $(hark events $(cat id) --type run-ended | wc -l) = 2; do sleep 0.01; done; sh ends.sh $(cat id)'
+stdout '^\[1,"error: this command isn''t one that compacts session 00000000-0000-7000-8000-000000000001 once its turn has ended: use hark session compact 00000000-0000-7000-8000-000000000001\\n"\]$'
+! exec hark-claude-compact $ID
+stderr '^error: hark''s server starts this program: use hark session compact ID$'
+env HARK_RUN_ID=00000000-0000-7000-8000-000000000098
+! exec hark-claude-compact $ID
+stderr '^error: the hark server is older than this program: it has to be restarted$'
+env HARK_RUN_ID=
+! exec hark-claude-compact
+stderr '^error: want one argument'
+exec hark claude-compact --help
+stdout '^hark claude-compact: '
+exec sh -c 'ls $FAKE_CLAUDE_DIR/log | wc -l'
+stdout '^ *1$'
+
+-- ends.sh --
+hark events $1 --type run-ended | jq -c "[.data.exitCode, .data.stderr]"
 -- turns.txt --
 reply ok

@@ -97,11 +97,7 @@ func originalState(id events.SessionID, value *original) core.Fact {
 			o.context, o.running, o.position = o.context.Settle(), false, position
 			return o
 		}),
-		// A compacted copy that waits, or a replaced context, is what the fork starts from too.
-		core.OnPosition(func(o original, _ events.SessionCompacted, position int64) original {
-			o.position = position
-			return o
-		}),
+		// A replaced context is what the fork starts from too.
 		core.OnPosition(func(o original, _ events.ContextReplaced, position int64) original {
 			o.position = position
 			return o

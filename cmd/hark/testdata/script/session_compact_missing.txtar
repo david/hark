@@ -1,0 +1,17 @@
+# Without hark-claude-compact next to hark, or on the server's PATH, a compaction
+# fails, and the log says that the command isn't there.
+mkdir alone
+exec cp $HARK_BIN/hark alone/hark
+env FULL_PATH=$PATH
+env PATH=/usr/bin:/bin
+env HOME=$WORK/home
+exec sh -c 'exec alone/hark server run --config /dev/null --db $WORK/hark.db 2> log' &serve&
+ready $WORK/hark.sock
+env PATH=$FULL_PATH
+exec sh -c 'hark session new --runtime scripted --script turns.txt | jq -r .sessionId > id; hark session compact $(cat id)'
+exec sh -c 'until hark events $(cat id) --type run-ended | grep -q .; do sleep 0.01; done; hark events $(cat id) --type run-ended | jq -c "[.data.exitCode, .data.stderr]"'
+stdout '^\[127,"bash: line 1: hark-claude-compact: command not found\\n"\]$'
+kill -INT serve
+wait serve
+-- turns.txt --
+reply ok

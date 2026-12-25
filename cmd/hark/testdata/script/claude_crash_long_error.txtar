@@ -15,9 +15,9 @@ stdout -count=1 '"reason":"completed"'
 
 # A compaction that fails the same way ends too, and the next one starts.
 exec hark session compact 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 compaction-failed
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-failed
-stdout '"error":"claude exited with status 3: �+…+fake claude: '
+await 00000000-0000-7000-8000-000000000001 run-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type run-ended
+stdout '"stderr":"error: claude exited with status 3: �+…+fake claude: '
 exec hark session compact 00000000-0000-7000-8000-000000000001
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 context-replaced

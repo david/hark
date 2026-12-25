@@ -1,0 +1,40 @@
+# A compaction that an agent asked for ends with the agent: archiving it stops
+# the program and its claude, and the session it was for keeps its context. One
+# whose own session is archived meanwhile still counts, once that is back.
+claude-script reply compact_manual compact_manual reply_resumed
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec hark message send --session $ID hi
+await $ID turn-ended
+exec sh -c 'hark session new --runtime scripted --script agent.txt | jq -r .sessionId > agent; hark message send --session $(cat agent) go'
+exec sh cursor.sh 2
+exec sh -c 'until test $(hark events $(cat agent) --type turn-ended | wc -l) = 1; do sleep 0.01; done; hark session archive $(cat agent)'
+await $ID run-ended
+exec sh -c 'hark events $ID --type run-ended | jq -r .data.error'
+stdout '^the command was stopped: session [0-9a-f-]+, which asked for it, was archived$'
+exec sh gone.sh 2
+exec hark events $ID --type context-replaced
+! stdout .
+
+exec hark session compact $ID
+exec sh cursor.sh 3
+exec hark session archive $ID
+exec touch compact-go
+await $ID context-replaced
+exec hark session unarchive $ID
+exec hark message send --session $ID 'What now?'
+await $ID turn-ended 2
+exec hark events $ID --type runtime-session-bound
+stdout '"start":"replacement"'
+
+-- agent.txt --
+bash {"command":"hark session compact $ID","description":"Compact the other session","env":{"ID":"00000000-0000-7000-8000-000000000001"}}
+reply asked
+-- cursor.sh --
+for i in $(seq 600); do test "$(cat $FAKE_CLAUDE_DIR/cursor)" = $1 && exit 0; sleep 0.05; done
+exit 1
+-- gone.sh --
+# gone.sh N waits until the Nth claude is gone, which stops once the program that started it does.
+for i in $(seq 200); do kill -0 $(cat $FAKE_CLAUDE_DIR/log/$1/pid) 2>/dev/null || exit 0; sleep 0.05; done
+exit 1

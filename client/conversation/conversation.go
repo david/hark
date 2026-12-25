@@ -123,12 +123,9 @@ type Conversation struct {
 	cwd, home string
 	skills    map[string]string
 
-	// beside holds the lines of compactions that ended, and contexts replaced, beside the running turn: they wait for the turn's end, since the
+	// beside holds the lines of what happened to the context beside the running turn: they wait for the turn's end, since the
 	// turn keeps its context and a line among its replies would cut one in two.
 	beside []string
-
-	// compacting is the line of a compaction that hasn't ended.
-	compacting *Item
 
 	// runs has the lines of commands asked for with hark run that haven't ended, by run ID.
 	runs map[string]*runLine
@@ -371,19 +368,6 @@ func (c *Conversation) Apply(e client.Event) {
 		if c.status == Archived {
 			c.status = Idle
 		}
-	case "compaction-started":
-		c.compacting = &Item{Kind: Notice, Text: "compacting context"}
-		c.add(c.compacting)
-	case "session-compacted":
-		c.compacting = nil
-		var d struct {
-			TurnID string `json:"turnId"`
-		}
-		if decode(e.Data, &d) && d.TurnID == "none" && c.status == Running {
-			c.beside = append(c.beside, "context compacted")
-			return
-		}
-		c.add(&Item{Kind: Notice, Text: "context compacted"})
 	case "context-replaced":
 		var d struct {
 			Content struct {
@@ -395,20 +379,6 @@ func (c *Conversation) Apply(e client.Event) {
 		} else {
 			c.notice("context replaced")
 		}
-	case "compaction-failed":
-		c.compacting = nil
-		var d struct {
-			Error string `json:"error"`
-		}
-		if !decode(e.Data, &d) {
-			return
-		}
-		text := "compaction failed: " + short(strings.Join(strings.Fields(d.Error), " "))
-		if c.status == Running {
-			c.beside = append(c.beside, text)
-			return
-		}
-		c.add(&Item{Kind: Notice, Text: text})
 	case "run-requested":
 		var d struct {
 			RunID   string   `json:"runId"`
@@ -531,14 +501,11 @@ func (c *Conversation) Apply(e client.Event) {
 // fork begins the fork's own part. What was unfinished in the original stays there, so it doesn't make the fork look busy.
 func (c *Conversation) fork(original string) {
 	c.abandon()
-	if c.compacting != nil {
-		c.items = slices.DeleteFunc(c.items, func(it *Item) bool { return it == c.compacting })
-	}
 	for _, line := range c.runs {
 		c.items = slices.DeleteFunc(c.items, func(it *Item) bool { return it == line.item })
 	}
 	clear(c.runs)
-	c.status, c.waiting, c.queued, c.beside, c.compacting = Idle, false, nil, nil, nil
+	c.status, c.waiting, c.queued, c.beside = Idle, false, nil, nil
 	c.began, c.ran = time.Time{}, nil
 	c.add(&Item{Kind: Forked, From: "session:" + original, Text: "forked here from session " + original})
 }

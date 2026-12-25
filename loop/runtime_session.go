@@ -43,11 +43,7 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 	default:
 		next = waiting
 		resume.RuntimeSessionID, resume.Start = waiting.ID.String(), waiting.Start.String()
-		brief := replacedBriefing
-		if waiting.Start == events.StartedCompaction {
-			brief = compactionBriefing
-		}
-		if resume.Briefing, err = brief(ctx, m.cfg.Store, id, turn, waiting.CoversTo.Int()); err != nil {
+		if resume.Briefing, err = replacedBriefing(ctx, m.cfg.Store, id, turn, waiting.CoversTo.Int()); err != nil {
 			return nil, err
 		}
 	}
@@ -175,8 +171,7 @@ type sessionSpec struct {
 	sharedTo int64
 }
 
-// sessionSpec is what a runtime needs to launch the session on the runtime session it is bound to, the same for its
-// turns and for a compaction.
+// sessionSpec is what a runtime needs to launch the session on the runtime session it is bound to.
 func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (sessionSpec, error) {
 	var created *events.SessionCreated
 	var script *events.Script

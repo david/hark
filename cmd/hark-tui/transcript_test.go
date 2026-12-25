@@ -109,14 +109,14 @@ func TestATurnEndShowsWhoInterruptedItOrWhyItFailed(t *testing.T) {
 		add("turn-ended.v1", `{"reason":"interrupted","errors":[]}`, `{"actor":"user","client":"hark-tui"}`).
 		add("turn-started.v1", `{"messageIds":[]}`).
 		add("turn-ended.v1", `{"reason":"error","errors":["boom","bang"]}`).
-		add("session-compacted.v1", `{}`).
+		add("context-replaced.v1", `{}`).
 		add("session-killed.v1", `{"sessionId":"s"}`, `{"actor":"session:p1"}`)
 	c := project(e)
 	want := strings.Join([]string{
 		"✗ Sleep for 30 seconds",
 		"· interrupted by you",
 		"✗ failed", "  boom", "  bang",
-		"· context compacted",
+		"· context replaced",
 		"· session killed by session p1",
 	}, "\n")
 	if got := transcript(c); got != want {
@@ -129,7 +129,9 @@ func TestATurnEndShowsWhoInterruptedItOrWhyItFailed(t *testing.T) {
 
 func TestALongCompactionFailureWrapsAndIsCapped(t *testing.T) {
 	failure := func(reason string) *conversation.Item {
-		return project((&events{}).add("compaction-failed.v1", `{"error":"`+reason+`"}`)).Items()[0]
+		return project((&events{}).
+			add("run-requested.v1", `{"runId":"r","command":["hark-claude-compact","s"]}`).
+			add("run-ended.v1", `{"runId":"r","exitCode":1,"stderr":"error: `+reason+`"}`)).Items()[0]
 	}
 	got := plain.render(failure(`claude exited:\nboom and much more`), 30)
 	if want := "· compaction failed: claude\n  exited: boom and much more"; got != want {

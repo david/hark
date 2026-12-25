@@ -75,21 +75,14 @@ func (c gapConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx,
 	return c.sqliteConn.BeginTx(ctx, opts)
 }
 
-func TestATurnEndsWithItsResultWhenACompactionIsDoneAtTheSameMoment(t *testing.T) {
+func TestATurnEndsWithItsResultWhenItsBindingIsRecordedAtTheSameMoment(t *testing.T) {
 	store, arm := gapStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	cost := 0.5
 	start(t, store, func(_ context.Context, in runtimes.TurnInput, out chan<- runtimes.Event) {
 		if in.TurnNumber == 1 {
 			arm(func() {
-				storetest.Given(t, store,
-					events.CompactionStarted{SessionID: session, CoversTo: storetest.Must(events.NewLogPosition(1))},
-					events.SessionCompacted{SessionID: session, TurnID: events.NoCompactionTurn(), Trigger: events.CompactedManual, PreTokens: storetest.Must(events.NewCount(1)), Fork: events.CompactedInFork(events.Fork{
-						RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("fork")),
-						Usage:            events.NoUsage(),
-						CostUSD:          storetest.Must(events.NewCostUSD(0)),
-						RuntimeCostUSD:   events.NoRuntimeCost(),
-					})})
+				storetest.Given(t, store, events.RuntimeSessionBound{SessionID: session, TurnID: storetest.Must(events.ParseTurnID(in.TurnID)), RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("bound")), Start: events.StartedNew, CopyOf: events.NoCopy()})
 			})
 		}
 		out <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn", RuntimeCostUSD: &cost}
@@ -104,7 +97,7 @@ func TestATurnEndsWithItsResultWhenACompactionIsDoneAtTheSameMoment(t *testing.T
 	for _, e := range storetest.Saved(t, store) {
 		types = append(types, strings.TrimSuffix(e.Type, ".v1"))
 	}
-	if got, want := strings.Join(types, " "), "session-created message-received turn-started compaction-started session-compacted turn-ended message-received turn-started turn-ended"; got != want {
+	if got, want := strings.Join(types, " "), "session-created message-received turn-started runtime-session-bound turn-ended message-received turn-started turn-ended"; got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	first := string(await(t, store, "turn-ended.v1", 2)[0].Data)
@@ -146,33 +139,6 @@ func TestATurnEndThatCannotBeRecordedIsRecordedAsAFailure(t *testing.T) {
 				t.Errorf("the second turn ended with %s", second)
 			}
 		})
-	}
-}
-
-type compactingRuntime struct {
-	fakeRuntime
-	err error
-}
-
-func (r compactingRuntime) Compact(context.Context, runtimes.SessionSpec) (runtimes.Compaction, error) {
-	return runtimes.Compaction{}, r.err
-}
-
-func TestACompactionFailureThatCannotBeRecordedIsRecordedSimply(t *testing.T) {
-	store := storetest.NewStore(t)
-	storetest.Given(t, store, storetest.SessionCreated(sessionID))
-	startWith(t, store, compactingRuntime{fakeRuntime{turn: replying}, errors.New("bo\xffom")})
-	message(t, store, 1)
-	await(t, store, "turn-ended.v1", 1)
-
-	storetest.Given(t, store, events.CompactionRequested{SessionID: session})
-	await(t, store, "compaction-failed.v1", 1)
-	storetest.Given(t, store, events.CompactionRequested{SessionID: session})
-
-	for _, failed := range await(t, store, "compaction-failed.v1", 2) {
-		if !strings.Contains(string(failed.Data), `"error":"bo�om\nthe compaction's end could not be recorded as it was: `) {
-			t.Errorf("got %s", failed.Data)
-		}
 	}
 }
 

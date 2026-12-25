@@ -87,7 +87,7 @@ jq -r '
   def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
   def short:
     if startswith("<session-forked>") then "NOTE"
-    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-replaced>\nYour conversation before this point was replaced:") then "COMPACTED" + after("new messages follow.\n")
     elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
     elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
     else . end;

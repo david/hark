@@ -11,17 +11,17 @@ exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for it.'
 await 00000000-0000-7000-8000-000000000001 tool-call-requested
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"status":"running".*"context":\{"used":"compacted",'
+stdout '"status":"running".*"context":\{"used":"replaced",'
 exec touch go
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
 stdout '"contextTokens":1195,'
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+stdout '"context":\{"used":"replaced","window":1000000,"left":"none","added":"none"\}'
 exec hark session list
-stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+stdout '"context":\{"used":"replaced","window":1000000,"left":"none","added":"none"\}'
 
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
 await 00000000-0000-7000-8000-000000000001 turn-ended 3

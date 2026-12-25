@@ -129,21 +129,6 @@ func items(c *Conversation) (lines []string) {
 	return lines
 }
 
-func TestACompactionShowsWhenItStartsAndWhenItEnds(t *testing.T) {
-	compacted := `{"turnId":"none","fork":{"runtimeSessionId":"r"}}`
-	e := (&events{}).
-		add("compaction-requested.v1", `{}`).
-		add("compaction-started.v1", `{"coversTo":3}`).
-		add("session-compacted.v1", compacted).
-		add("compaction-requested.v1", `{}`).
-		add("compaction-started.v1", `{"coversTo":3}`).
-		add("compaction-failed.v1", `{"error":"claude exited:\n  boom\n"}`)
-	want := []string{"compacting context", "context compacted", "compacting context", "compaction failed: claude exited: boom"}
-	if got := items(project(e)); !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
-	}
-}
-
 const (
 	compact    = `","command":["hark-claude-compact","s"]}`
 	handedOver = `{"upTo":3,"content":{"runtimeSessionId":"r"}}`
@@ -202,14 +187,14 @@ func TestACommandThatCompactsShowsAsACompactionOnceItStarts(t *testing.T) {
 func TestAContextReplacedDuringATurnShowsAfterItAndOtherwiseAtOnce(t *testing.T) {
 	e := (&events{}).
 		add("turn-started.v1", `{"messageIds":[]}`).
-		add("context-replaced.v1", `{"upTo":1,"text":"SUMMARY"}`).
+		add("context-replaced.v1", `{"upTo":1,"content":{"text":"SUMMARY"}}`).
 		add("assistant-text-appended.v1", `{"messageId":"a1","text":"done"}`).
 		add("turn-ended.v1", `{"reason":"completed","errors":[]}`)
 	want := []string{"done", "completed", "context replaced"}
 	if got := items(project(e)); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	e.add("context-replaced.v1", `{"upTo":4,"text":"SUMMARY"}`)
+	e.add("context-replaced.v1", `{"upTo":4,"content":{"text":"SUMMARY"}}`)
 	if got := items(project(e)); !slices.Equal(got, append(want, "context replaced")) {
 		t.Errorf("between turns: got %q", got)
 	}
@@ -266,8 +251,6 @@ func TestAForkShowsNoCommandOfItsOriginalAsUnfinished(t *testing.T) {
 
 func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing.T) {
 	for name, end := range map[string]struct{ event, data, line string }{
-		"done":        {"session-compacted.v1", `{"turnId":"none"}`, "context compacted"},
-		"failed":      {"compaction-failed.v1", `{"error":"boom"}`, "compaction failed: boom"},
 		"handed over": {"context-replaced.v1", handedOver, "context compacted"},
 		"run failed":  {"run-ended.v1", `{"runId":"r1","exitCode":1,"error":"none","stdout":"","stderr":"error: boom\n"}`, "compaction failed: boom"},
 	} {
@@ -348,7 +331,8 @@ func TestAForkShowsWhereItBeganAndNothingOfItsOriginalIsUnfinishedInIt(t *testin
 		add("message-received.v1", `{"messageId":"m1","from":"user","text":"one"}`).
 		add("turn-started.v1", `{"messageIds":["m1"]}`).
 		add("turn-ended.v1", `{"reason":"completed","contextTokens":400}`).
-		add("compaction-started.v1", `{"coversTo":3}`).
+		add("run-requested.v1", `{"runId":"r1`+compact).
+		add("run-started.v1", `{"runId":"r1"}`).
 		add("session-created.v1", forkOf("a")).
 		add("message-received.v1", `{"messageId":"m2","from":"user","text":"two"}`).
 		add("turn-started.v1", `{"messageIds":["m2"]}`).

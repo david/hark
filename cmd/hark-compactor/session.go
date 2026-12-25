@@ -1,24 +1,23 @@
 package main
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"time"
 
 	"hark/client"
 )
 
-const eventTypes = "turn-started,turn-ended,context-window-reported,compaction-requested,compaction-failed,session-compacted,context-replaced"
+const eventTypes = "turn-started,turn-ended,context-window-reported,run-requested,run-ended,context-replaced"
 
 // session is what the log says of one session.
 type session struct {
 	running     bool
 	turnStarted int64
-	// outdated is set when a compaction finishes, or the context is replaced, during a turn: the turn keeps the old
-	// context, the next one doesn't.
+	// outdated is set when the context is replaced, as by a compaction, during a turn: the turn keeps the old context, the
+	// next one doesn't.
 	outdated bool
-	// compacting is from a compaction's request to its end.
-	compacting bool
+	// compacting has the run ID of each compaction from its request to its end.
+	compacting map[string]bool
 	window     int64
 	// context is the size a compaction would shrink, or 0 when none is due before another turn ends: after a
 	// compaction, done or failed, or a replaced context, the last turn's size says nothing any more.
@@ -58,23 +57,34 @@ func (s *session) apply(e client.Event) error {
 		if data.ContextTokens > 0 && !s.outdated {
 			s.context, s.answered, s.ended, s.lastUse = data.ContextTokens, s.turnStarted, ended, time.Time{}
 		}
-	case "compaction-requested":
-		s.compacting = true
-	case "compaction-failed":
-		s.compacting, s.context = false, 0
-	case "context-replaced":
-		s.context, s.outdated = 0, s.running
-	case "session-compacted":
+	case "run-requested":
 		var data struct {
-			Fork jsontext.Value `json:"fork"`
+			RunID   string   `json:"runId"`
+			Command []string `json:"command"`
 		}
 		if err := json.Unmarshal(e.Data, &data); err != nil {
 			return err
 		}
-		// Without a fork, Claude Code compacted by itself during the turn, whose end tells the new size.
-		if data.Fork.Kind() == '{' {
-			s.compacting, s.context, s.outdated = false, 0, s.running
+		if len(data.Command) == 0 || data.Command[0] != client.CompactProgram {
+			return nil
 		}
+		if s.compacting == nil {
+			s.compacting = map[string]bool{}
+		}
+		s.compacting[data.RunID] = true
+	case "run-ended":
+		var data struct {
+			RunID string `json:"runId"`
+		}
+		if err := json.Unmarshal(e.Data, &data); err != nil {
+			return err
+		}
+		if s.compacting[data.RunID] {
+			delete(s.compacting, data.RunID)
+			s.context = 0
+		}
+	case "context-replaced":
+		s.context, s.outdated = 0, s.running
 	}
 	return nil
 }

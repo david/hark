@@ -1,36 +1,106 @@
-# A database from before hark compacted sessions itself migrates in place: each
-# stored session-compacted event, all of them Claude Code compacting in a turn,
-# gains "fork":"none", and nothing else changes. The old database is made by
-# taking the fork out of a current one and forgetting its migration.
-claude-script compact compact_manual reply
-exec touch compact-go
-server start
-exec hark session new
-exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
-await 00000000-0000-7000-8000-000000000001 turn-ended
-server stop
-sql 'update events set data = cast(json_remove(cast(data as text), ''$.fork'') as blob) where type = ''session-compacted.v1''; delete from goose_db_version where version_id >= 12'
-sqlq 'select data from events where type = ''session-compacted.v1'''
-stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","trigger":"auto","preTokens":155000\}$'
-sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.fork'') from events order by position'
-cp stdout events.before
-sqlq 'select position, tag from event_tags order by position, tag'
+# A database from when hark's server compacted sessions migrates in place: a
+# compacted copy that hark had made becomes the replacement of the context that
+# it was, and the rest of a compaction stays in the log as plain history. No
+# event is lost, and totals and other events are as they were.
+claude-script reply_resumed reply_resumed reply_resumed reply_resumed
+env S1=00000000-0000-7000-8000-000000000001
+env F1=00000000-0000-7000-8000-000000000011
+env S2=00000000-0000-7000-8000-000000000012
+env S3=00000000-0000-7000-8000-000000000022
+env S4=00000000-0000-7000-8000-000000000027
+old-db compactions_v16
+exec sh transcripts.sh
+sqlq 'select position, type, cast(data as text), cast(metadata as text), recorded_at from events where type not like ''%compact%'' order by position'
+cp stdout others.before
+sqlq 'select position, cast(metadata as text), recorded_at from events order by position'
+cp stdout all.before
+sqlq 'select position, tag from event_tags where not (tag like ''turn:%'' and position = 52) order by position, tag'
 cp stdout tags.before
 
 server start
 server stop
-sqlq 'select data from events where type = ''session-compacted.v1'''
-stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","trigger":"auto","preTokens":155000,"fork":"none"\}$'
-sqlq 'select typeof(data) from events where type = ''session-compacted.v1'''
-stdout '^blob$'
-sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.fork'') from events order by position'
-cmp stdout events.before
+exec sh -c 'ls hark.db.bak-16-*'
+sqlq 'select position, type, cast(data as text) from events where type like ''client:%'' or type = ''context-replaced.v1'' order by position'
+cmp stdout rewritten
+sqlq 'select position, type, json_set(cast(data as text), ''$.start'', ''compaction''), cast(metadata as text), recorded_at from events where position = 41'
+cp stdout copy.after
+exec grep '^41 ' others.before
+cmp stdout copy.after
+sqlq 'select position, type, cast(data as text), cast(metadata as text), recorded_at from events where position <> 41 and type not like ''client:%'' and type <> ''context-replaced.v1'' order by position'
+cp stdout others.after
+exec sh -c 'grep -v "^41 " others.before | cmp - others.after'
+sqlq 'select position, cast(metadata as text), recorded_at from events order by position'
+cmp stdout all.before
 sqlq 'select position, tag from event_tags order by position, tag'
 cmp stdout tags.before
+sqlq 'select distinct typeof(data) from events'
+stdout '^blob$'
+! stdout text
 
-# The session still works, and can be compacted.
+# Every reader takes them, and what each session cost is what it was.
 server start
-exec hark session compact 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 session-compacted 2
-exec hark message send --session 00000000-0000-7000-8000-000000000001 again
-await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec sh -c 'hark events --all > all.jsonl; for s in $S1 $F1 $S2 $S3 $S4; do hark session show $s | jq -c "[.sessionId, .totals.turns, .totals.costUsd, .totals.usage.cacheReadTokens, .context.used]"; done'
+cmp stdout shown
+
+# One that waited for the next turn still takes over, told what happened beside
+# the compaction, and in a fork made since on a copy of it.
+exec sh say.sh $F1 'to the fork'
+exec sh -c 'tail -n 4 $FAKE_CLAUDE_DIR/log/1/argv | head -n 1'
+stdout '^00000000-0000-7000-8000-000000000007$'
+exec sh say.sh $S1 'to the original'
+exec sh -c 'tail -n 4 $FAKE_CLAUDE_DIR/log/2/argv | head -n 1'
+stdout '^00000000-0000-7000-8000-000000000007$'
+exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout '<conversation-replaced>.*\[message from user\] beside\\n'
+! stdout 'message from user\] one'
+exec sh say.sh $S4 'after the stop'
+exec tail -n 2 $FAKE_CLAUDE_DIR/log/3/argv
+stdout '^--resume\n00000000-0000-7000-8000-000000000032\n$'
+exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
+stdout '<conversation-catch-up>.*\[message from user\] running\\n'
+! stdout 'message from user\] four'
+
+# One that was in use goes on where it was, and only its growth is counted.
+exec sh say.sh $S2 'on the copy again'
+exec tail -n 2 $FAKE_CLAUDE_DIR/log/4/argv
+stdout '^--resume\n00000000-0000-7000-8000-000000000017\n$'
+exec cat $FAKE_CLAUDE_DIR/log/4/stdin.jsonl
+! stdout 'conversation-'
+exec sh -c 'for s in $S1 $F1 $S2 $S4; do hark events $s --type turn-ended | tail -n 1 | jq .data.costUsd; done | sort -u'
+stdout '^0\.0017012$'
+
+-- transcripts.sh --
+# What Claude Code has of the compacted copies, and the totals it saved.
+dir=$FAKE_CLAUDE_DIR/claude-config/projects/w
+mkdir -p $dir
+for id in 07 17 32; do echo '{}' > $dir/00000000-0000-7000-8000-0000000000$id.jsonl; done
+echo '{"costUsd":0.00094945,"apiMs":4717,"forked":true}' | tee $dir/00000000-0000-7000-8000-000000000007.totals > $dir/00000000-0000-7000-8000-000000000032.totals
+echo '{"costUsd":0.00265065,"apiMs":16425,"forked":true}' > $dir/00000000-0000-7000-8000-000000000017.totals
+-- say.sh --
+n=$(hark events $1 --type turn-ended | wc -l)
+hark message send --session $1 "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $1 --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- shown --
+["00000000-0000-7000-8000-000000000001",2,0.02193605,32626,"replaced"]
+["00000000-0000-7000-8000-000000000011",0,0,0,"replaced"]
+["00000000-0000-7000-8000-000000000012",2,0.02363725,32779,1604]
+["00000000-0000-7000-8000-000000000022",1,0.0209866,653,1145]
+["00000000-0000-7000-8000-000000000027",2,0.02193605,31973,"replaced"]
+-- rewritten --
+11 client:compaction-requested {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{}}
+12 client:compaction-started {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{"coversTo":10}}
+13 client:compaction-failed {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{"error":"Claude Code did not compact the session: Error: No messages to compact"}}
+14 client:compaction-requested {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{}}
+15 client:compaction-started {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{"coversTo":10}}
+23 context-replaced.v1 {"sessionId":"00000000-0000-7000-8000-000000000001","upTo":10,"content":{"runtimeSessionId":"00000000-0000-7000-8000-000000000007"},"usage":{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6},"costUsd":0.00094945}
+36 client:compaction-requested {"sessionId":"00000000-0000-7000-8000-000000000012","payload":{}}
+37 client:compaction-started {"sessionId":"00000000-0000-7000-8000-000000000012","payload":{"coversTo":35}}
+38 context-replaced.v1 {"sessionId":"00000000-0000-7000-8000-000000000012","upTo":35,"content":{"runtimeSessionId":"00000000-0000-7000-8000-000000000017"},"usage":{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6},"costUsd":0.00094945}
+52 client:session-compacted {"sessionId":"00000000-0000-7000-8000-000000000022","payload":{"turnId":"00000000-0000-7000-8000-000000000024","trigger":"auto","preTokens":155000}}
+68 client:compaction-requested {"sessionId":"00000000-0000-7000-8000-000000000027","payload":{}}
+69 client:compaction-started {"sessionId":"00000000-0000-7000-8000-000000000027","payload":{"coversTo":67}}
+74 context-replaced.v1 {"sessionId":"00000000-0000-7000-8000-000000000027","upTo":67,"content":{"runtimeSessionId":"00000000-0000-7000-8000-000000000032"},"usage":{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6},"costUsd":0.00094945}

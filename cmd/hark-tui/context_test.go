@@ -60,7 +60,7 @@ func TestTheStatusBarShowsHowMuchContextIsLeft(t *testing.T) {
 	if line := ansi.Strip(m.statusLine(80)); !strings.Contains(line, battery30+" 30%") {
 		t.Errorf("700k of 1M, without reopening: %q", line)
 	}
-	f.add("session-compacted.v1", `{}`)
+	f.add("context-replaced.v1", `{"content":{"runtimeSessionId":"r"}}`)
 	f.add("turn-started.v1", `{"messageIds":[]}`)
 	f.add("turn-ended.v1", `{"reason":"error","errors":["boom"],"contextTokens":0}`)
 	if line := ansi.Strip(m.statusLine(80)); !strings.Contains(line, "30%") {

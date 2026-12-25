@@ -30,7 +30,6 @@ import (
 	"hark/sessions/kill_session"
 	"hark/sessions/list_sessions"
 	"hark/sessions/replace_context"
-	"hark/sessions/request_compaction"
 	"hark/sessions/show_session"
 	"hark/sessions/subscribe_session"
 	"hark/sessions/title_session"
@@ -60,7 +59,6 @@ func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.Eve
 	mux.HandleFunc("POST /sessions/{id}/kill", a.handle(a.killSession))
 	mux.HandleFunc("POST /sessions/{id}/archive", a.handle(a.archiveSession))
 	mux.HandleFunc("POST /sessions/{id}/unarchive", a.handle(a.unarchiveSession))
-	mux.HandleFunc("POST /sessions/{id}/compact", a.handle(a.compactSession))
 	mux.HandleFunc("GET /sessions/{id}/history", a.handle(a.sessionHistory))
 	mux.HandleFunc("POST /sessions/{id}/context", a.handle(a.replaceContext))
 	mux.HandleFunc("POST /sessions/{id}/fork", a.handle(a.forkSession))
@@ -590,23 +588,6 @@ func (a *api) unarchiveSession(w http.ResponseWriter, r *http.Request, c caller)
 		SessionID events.SessionID `json:"sessionId"`
 		Status    sessions.Status  `json:"status"`
 	}{id, session.Status})
-	return nil
-}
-
-// Compacting only records the request here; the process manager reacts to it.
-func (a *api) compactSession(w http.ResponseWriter, r *http.Request, c caller) error {
-	id, err := pathSession(r)
-	if err != nil {
-		return err
-	}
-	position, err := request_compaction.Handle(r.Context(), a.store, c.actor, c.client, request_compaction.Parse(id, a.manager.CanCompact))
-	if err != nil {
-		return err
-	}
-	writeJSON(w, http.StatusOK, struct {
-		SessionID events.SessionID `json:"sessionId"`
-		Position  int64            `json:"position"`
-	}{id, position})
 	return nil
 }
 

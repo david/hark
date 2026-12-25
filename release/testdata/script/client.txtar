@@ -9,7 +9,7 @@ stdout '^- added ~/\.local/bin/hark-tui$'
 stdout 'export HARK_SERVER=http://'
 ! stdout systemctl
 exists home/.local/bin/hark home/.local/bin/hark-tui
-! exists home/.local/bin/hark-schedule home/.local/bin/hark-worktree home/.local/bin/hark-compactor home/.config home/.agents home/.local/share
+! exists home/.local/bin/hark-schedule home/.local/bin/hark-worktree home/.local/bin/hark-compactor home/.local/bin/hark-claude-compact home/.config home/.agents home/.local/share
 
 snapshot home before.txt
 exec v1.0.0/install.sh --client

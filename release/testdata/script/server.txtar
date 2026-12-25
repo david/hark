@@ -13,7 +13,7 @@ stdout 'unless you run: loginctl enable-linger "\$\(id -un\)"$'
 ! stdout 'restart hark'
 exec home/.local/bin/hark --version
 stdout v1.0.0
-exists home/.local/bin/hark-tui home/.local/bin/hark-compactor home/.local/bin/hark-titler home/.local/bin/hark-schedule home/.local/bin/hark-worktree
+exists home/.local/bin/hark-tui home/.local/bin/hark-compactor home/.local/bin/hark-claude-compact home/.local/bin/hark-titler home/.local/bin/hark-schedule home/.local/bin/hark-worktree
 cmp home/.config/systemd/user/hark.service v1.0.0/doc/examples/hark.service
 cmp home/.config/systemd/user/hark-compactor.service v1.0.0/doc/examples/hark-compactor.service
 cmp home/.config/systemd/user/hark-titler.service v1.0.0/doc/examples/hark-titler.service

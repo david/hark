@@ -75,7 +75,7 @@ planned.
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
-| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, compactions, runs | `loop` |
+| Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
 | Raw stream-json archive | `rawlog` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
@@ -137,7 +137,7 @@ nothing in the system prompt changes during a session.
 - The conversation is append-only: notices (a child's turn ended, it was
   killed, …) arrive as new messages and never rewrite earlier ones.
 - Changes that bust the cache (model, effort or thinking level, a runtime
-  restart with a different prompt, a compaction, a replaced context) are
+  restart with a different prompt, a replaced context, as by a compaction) are
   explicit and recorded in the event log.
 
 A test holds this (`runtimes/claudecode`).
@@ -195,10 +195,8 @@ storage. The details of defining events are in the `event-modeling` skill.
   `context-replaced`'s `usage` and `costUsd` when the caller didn't give them.
   A `context-loaded`'s `"skills":"none"` marks a load that isn't a skill
   catalog. `runtime-session-bound`'s `copyOf` is `none` unless the turn copied
-  another runtime session to run on. `session-compacted` has either a
-  `turnId`, when the runtime compacted itself in a turn, or a `fork`, when hark
-  had a copy compacted. `run-ended` has either an `exitCode` or an `error`, and
-  the other is `none`. The Go zero value stays invalid, so "every field
+  another runtime session to run on. `run-ended` has either an `exitCode` or an
+  `error`, and the other is `none`. The Go zero value stays invalid, so "every field
   required, zero rejected" still holds.
 - **Exception to "zero rejected": real zeros.** Values that may really be zero
   or empty (an exit code of 0, empty stdout, 0 tokens, a cost of 0, an empty
@@ -304,8 +302,8 @@ live`).
   `hark session fork`; the other one is its **original**, and the **fork point**
   the last position of the log that they share.
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
-  for a turn to run on, or to be compacted (a **compacted copy**). The stored
-  `fork` of `session-compacted` is one.
+  for a turn to run on, or for `hark-claude-compact` to compact and hand over
+  (a **compacted copy**).
 - A **run** is a command that the server runs once a session's turn has ended,
   asked for with `hark run` by a session, its **asker**, or by the user.
 - A **replacement** is a text, or a runtime session that has the conversation in

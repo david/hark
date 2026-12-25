@@ -10,7 +10,7 @@ exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for it.'
 await 00000000-0000-7000-8000-000000000001 tool-call-requested
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended
 exec hark session show 00000000-0000-7000-8000-000000000001
 stdout '"status":"running"'
 exec touch go
@@ -25,4 +25,4 @@ await 00000000-0000-7000-8000-000000000001 turn-ended 3
 exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
 stdout '<conversation-catch-up>.*\[message from user\] Wait for it\.\\n.*\[assistant\] done\\n</conversation-catch-up>"\},\{"type":"text","text":"What now\?"\}\]'
 exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
-stdout '"start":"compaction"'
+stdout '"start":"replacement"'

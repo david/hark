@@ -186,29 +186,22 @@ func TestTheCostBaseIsReadFromTheSessionsEarlierTurns(t *testing.T) {
 	}
 }
 
-func TestACompactedForksFirstTurnCountsFromItsCompactionAndNoMoreAPITimeThanItTook(t *testing.T) {
-	for name, later := range map[string][]core.Event{
-		"the only fork": nil,
-		"a newer fork was done while the turn started": {compactedFork("fork-2", 0.75)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			store := storetest.NewStore(t)
-			earlier := storetest.TurnEnded(session, storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000001")))
-			earlier.RuntimeCostUSD = storetest.Must(events.NewRuntimeCost(0.05))
-			storetest.Given(t, store, storetest.SessionCreated(sessionID), earlier, compactedFork("fork", 0.25))
-			storetest.Given(t, store, turnStarted())
-			storetest.Given(t, store, append(later, events.RuntimeSessionBound{SessionID: session, TurnID: theTurn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("fork")), Start: events.StartedCompaction, CopyOf: events.NoCopy()})...)
-			command := storetest.Must(Parse(session, theTurn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: ptr(0.5), TurnCostUSD: ptr(0.3), RuntimeAPIDurationMs: ptr[int64](6130)}, harktest.Start.Add(3500*1e6)))
+func TestTheFirstTurnOnAHandedOverSessionCountsNoMoreAPITimeThanItTook(t *testing.T) {
+	store := storetest.NewStore(t)
+	earlier := storetest.TurnEnded(session, storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000001")))
+	earlier.RuntimeCostUSD = storetest.Must(events.NewRuntimeCost(0.05))
+	storetest.Given(t, store, storetest.SessionCreated(sessionID), earlier, storetest.HandedOver(session, 2, "copy"))
+	storetest.Given(t, store, turnStarted())
+	storetest.Given(t, store, events.RuntimeSessionBound{SessionID: session, TurnID: theTurn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("copy")), Start: events.StartedReplacement, CopyOf: events.NoCopy()})
+	command := storetest.Must(Parse(session, theTurn, Outcome{Reason: events.TurnCompleted, StopReason: "none", Usage: events.NoUsage(), RuntimeCostUSD: ptr(0.5), TurnCostUSD: ptr(0.3), RuntimeAPIDurationMs: ptr[int64](6130)}, harktest.Start.Add(3500*1e6)))
 
-			if err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command); err != nil {
-				t.Fatal(err)
-			}
+	if err := Handle(t.Context(), store, core.SystemActor(), core.NoClient(), command); err != nil {
+		t.Fatal(err)
+	}
 
-			saved := storetest.Saved(t, store)
-			if got := string(saved[len(saved)-1].Data); !strings.Contains(got, `"costUsd":0.25,`) || !strings.Contains(got, `"apiDurationMs":2500,`) {
-				t.Errorf("got %s", got)
-			}
-		})
+	saved := storetest.Saved(t, store)
+	if got := string(saved[len(saved)-1].Data); !strings.Contains(got, `"costUsd":0.3,`) || !strings.Contains(got, `"apiDurationMs":2500,`) {
+		t.Errorf("got %s", got)
 	}
 }
 
@@ -229,10 +222,10 @@ func TestACopysFirstTurnCostsWhatItUsedAndLaterOnesTheTotalsGrowth(t *testing.T)
 		"a later figure that differs from the growth":     {{ptr(5.02), ptr(0.02), 0.02}, {ptr(5.05), ptr(0.7), 0.03}},
 		"a first turn's sum with a floating point's tail": {{ptr(5.3), ptr(0.1 + 0.2), 0.3}},
 	} {
-		for _, start := range []events.SessionStart{events.StartedCopy, events.StartedCompaction, events.StartedReplacement} {
+		for _, start := range []events.SessionStart{events.StartedCopy, events.StartedReplacement} {
 			t.Run(name+", "+start.String(), func(t *testing.T) {
 				store := storetest.NewStore(t)
-				storetest.Given(t, store, storetest.SessionCreated(sessionID), compactedFork("fork", 0.25))
+				storetest.Given(t, store, storetest.SessionCreated(sessionID))
 				for i, c := range turns {
 					turn := storetest.Must(events.ParseTurnID(fmt.Sprintf("00000000-0000-7000-9000-%012d", i)))
 					started := turnStarted()
@@ -264,13 +257,4 @@ func TestACopysFirstTurnCostsWhatItUsedAndLaterOnesTheTotalsGrowth(t *testing.T)
 			})
 		}
 	}
-}
-
-func compactedFork(id string, runtimeCost float64) events.SessionCompacted {
-	return events.SessionCompacted{SessionID: session, TurnID: events.NoCompactionTurn(), Trigger: events.CompactedManual, PreTokens: storetest.Must(events.NewCount(9)), Fork: events.CompactedInFork(events.Fork{
-		RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID(id)),
-		Usage:            events.NoUsage(),
-		CostUSD:          storetest.Must(events.NewCostUSD(0.2)),
-		RuntimeCostUSD:   storetest.Must(events.NewRuntimeCost(runtimeCost)),
-	})}
 }

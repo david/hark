@@ -1,55 +1,67 @@
 # When a compaction fails, the log says why and the session goes on in its
 # Claude session as if nothing had happened.
 claude-script reply compact_nothing crash compact_manual reply_resumed compact_manual reply_resumed compact_manual
+env ID=00000000-0000-7000-8000-000000000001
 server start
 exec hark session new
-exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
-await 00000000-0000-7000-8000-000000000001 turn-ended
-exec hark session compact 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 compaction-failed
-exec hark session compact 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 compaction-failed 2
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-failed
-stdout '"tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","error":"Claude Code did not compact the session: Error: No messages to compact"\},"metadata":\{"actor":"system","client":"none"\}'
-stdout '"error":"claude exited with status 3: '
+exec hark message send --session $ID hi
+await $ID turn-ended
+exec hark session compact $ID
+await $ID run-ended
+exec hark session compact $ID
+await $ID run-ended 2
+exec sh ends.sh
+cmp stdout ends
 
 # A server that stops midway makes it fail, and the next turn resumes the old
-# Claude session.
-exec hark session compact 00000000-0000-7000-8000-000000000001
+# Claude session. It isn't run again.
+exec hark session compact $ID
 exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 4; do sleep 0.01; done'
 server restart
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-failed
-stdout -count=3 '"type"'
-stdout '"error":"the server stopped during the compaction"'
-exec sh -c '! kill -0 $(cat $FAKE_CLAUDE_DIR/log/4/pid) 2>/dev/null'
-exec hark message send --session 00000000-0000-7000-8000-000000000001 'What did I ask before?'
-await 00000000-0000-7000-8000-000000000001 turn-ended 2
+await $ID run-ended 3
+exec sh ends.sh
+stdout '^\["none","the server stopped while the command ran",""\]$'
+exec sh gone.sh 4
+exec hark message send --session $ID 'What did I ask before?'
+await $ID turn-ended 2
 exec sh -c 'test "$(tail -1 $FAKE_CLAUDE_DIR/log/1/argv)" = "$(tail -1 $FAKE_CLAUDE_DIR/log/5/argv)"'
 exec cat $FAKE_CLAUDE_DIR/log/5/stdin.jsonl
 ! stdout 'conversation-'
 
 # After a crash, simulated by deleting what the clean stop recorded, the next
 # server records the failure.
-exec hark session compact 00000000-0000-7000-8000-000000000001
+exec hark session compact $ID
 exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 6; do sleep 0.01; done'
 server stop
 sqlq 'select type from events order by position desc limit 1'
-stdout '^compaction-failed.v1$'
+stdout '^run-ended.v1$'
 sql 'delete from event_tags where position = (select max(position) from events); delete from events where position = (select max(position) from events)'
 server start
-await 00000000-0000-7000-8000-000000000001 compaction-failed 4
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-failed
-stdout -count=2 '"error":"the server stopped during the compaction"'
-exec hark message send --session 00000000-0000-7000-8000-000000000001 again
-await 00000000-0000-7000-8000-000000000001 turn-ended 3
-exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
+await $ID run-ended 4
+exec sh ends.sh
+stdout -count=2 '"the server stopped while the command ran"'
+exec hark message send --session $ID again
+await $ID turn-ended 3
+exec hark events $ID --type runtime-session-bound,context-replaced
 stdout -count=1 '"type"'
 
-# Killing the session stops its compaction.
-exec hark session compact 00000000-0000-7000-8000-000000000001
+# A session killed during its compaction takes no copy.
+exec hark session compact $ID
 exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 8; do sleep 0.01; done'
-exec hark session kill 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 compaction-failed 5
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-failed
-stdout '"error":"the session was killed during the compaction"'
-exec sh -c 'n=$(ls $FAKE_CLAUDE_DIR/log | wc -l); ! kill -0 $(cat $FAKE_CLAUDE_DIR/log/$n/pid) 2>/dev/null'
+exec hark session kill $ID
+exec touch compact-go
+await $ID run-ended 5
+exec sh ends.sh
+stdout '^\[1,"none","error: session 00000000-0000-7000-8000-000000000001 is killed\\n"\]$'
+exec hark events $ID --type context-replaced
+! stdout .
+
+-- ends.sh --
+hark events $ID --type run-ended | jq -c "[.data.exitCode, .data.error, .data.stderr]"
+-- gone.sh --
+# gone.sh N waits until the Nth claude is gone, which stops once the program that started it does.
+for i in $(seq 200); do kill -0 $(cat $FAKE_CLAUDE_DIR/log/$1/pid) 2>/dev/null || exit 0; sleep 0.05; done
+exit 1
+-- ends --
+[1,"none","error: Claude Code did not compact the session: Error: No messages to compact\n"]
+[1,"none","error: claude exited with status 3: fake claude: exiting with status 3 as the script says\n"]

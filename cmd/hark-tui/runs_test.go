@@ -173,17 +173,14 @@ func TestACopyAcrossStackedCallsHasNoBlankLines(t *testing.T) {
 	}
 }
 
-func TestARunFoldsBeforeACompactionButNotBeforeAKill(t *testing.T) {
+func TestARunIsNotFoldedWhereAKillCutItOff(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	f := &feeder{m: m}
 	f.turn("go")
 	f.call("c1", "One", 0)
-	f.call("c2", "Two", 0)
-	f.add("session-compacted.v1", `{}`)
-	f.call("c3", "Three", 0)
-	f.call("c4", "Four")
+	f.call("c2", "Two")
 	f.add("session-killed.v1", `{}`)
-	if want := "you: go\n\n ≡ Ran 2 commands\n\n · context compacted\n\n ✓ Three\n ✗ Four\n\n · session killed by user\n"; m.shown() != want {
+	if want := "you: go\n\n ✓ One\n ✗ Two\n\n · session killed by user\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
 }

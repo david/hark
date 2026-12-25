@@ -51,6 +51,7 @@ func TestScript(t *testing.T) {
 			"server":        serverCmd,
 			"ready":         readyCmd,
 			"sql":           sqlCmd,
+			"old-db":        oldDBCmd,
 			"await":         awaitCmd,
 			"claude-script": claudeScriptCmd,
 			"sqlq":          sqlqCmd,
@@ -78,6 +79,10 @@ func setup(env *testscript.Env) error {
 	socket := filepath.Join(env.WorkDir, "hark.sock")
 	if len(socket) > 100 {
 		return fmt.Errorf("socket path %s is over 100 bytes; set TMPDIR to a shorter directory", socket)
+	}
+	// The server's home, where the commands run that hark run starts from elsewhere.
+	if err := os.MkdirAll(filepath.Join(env.WorkDir, "home"), 0o700); err != nil {
+		return err
 	}
 	env.Setenv("HARK_SERVER", socket)
 	env.Setenv("HARK_BIN", filepath.SplitList(env.Getenv("PATH"))[0])
@@ -213,6 +218,16 @@ func sqlCmd(ts *testscript.TestScript, neg bool, args []string) {
 	defer db.Close()
 	_, err = db.Exec(args[0])
 	ts.Check(err)
+}
+
+// oldDBCmd makes hark.db the one that testdata/NAME.sql holds, in which $WORK stands for the script's directory.
+func oldDBCmd(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 1 {
+		ts.Fatalf("usage: old-db NAME")
+	}
+	dump, err := os.ReadFile(filepath.Join(filepath.Dir(fixtures), args[0]+".sql"))
+	ts.Check(err)
+	sqlCmd(ts, false, []string{strings.ReplaceAll(string(dump), "$WORK", ts.Getenv("WORK"))})
 }
 
 func claudeScriptCmd(ts *testscript.TestScript, neg bool, args []string) {

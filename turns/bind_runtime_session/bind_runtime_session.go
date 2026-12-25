@@ -28,7 +28,7 @@ func Parse(sessionID events.SessionID, turnID events.TurnID, runtimeSessionID, s
 	if err := errors.Join(errs[:]...); err != nil {
 		return Command{}, err
 	}
-	if _, copied := bound.CopyOf.RuntimeSession(); copied != (bound.Start == events.StartedCopy) && bound.Start != events.StartedCompaction && bound.Start != events.StartedReplacement {
+	if _, copied := bound.CopyOf.RuntimeSession(); copied != (bound.Start == events.StartedCopy) && bound.Start != events.StartedReplacement {
 		return Command{}, ErrCopySource
 	}
 	return Command{bound}, nil

@@ -18,10 +18,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rogpeppe/go-internal/testscript"
+
+	"hark/claudecompact"
 	"hark/client"
+	"hark/config"
 	"hark/harktest"
 	"hark/harktest/fakeclaude"
 	"hark/harktest/servertest"
+	"hark/runtimes/claudecode"
 	"hark/server"
 )
 
@@ -29,10 +34,7 @@ const waitTimeout = 30 * time.Second
 
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	if filepath.Base(os.Args[0]) == "claude" {
-		fakeclaude.Main()
-	}
-	os.Exit(m.Run())
+	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": fakeclaude.Main, "hark-claude-compact": claudecompact.Main})
 }
 
 type buffer struct {
@@ -96,23 +98,20 @@ func newHarness(t *testing.T, claude ...string) *harness {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	h := &harness{t: t, dir: dir, clock: &clock{now: harktest.Start}}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	for _, sub := range []string{"home", "fake"} {
 		if err := os.Mkdir(h.path(sub), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(self, h.path("claude")); err != nil {
-		t.Fatal(err)
-	}
 	h.write("fake/script.jsonl", strings.Join(claude, ""))
 	cfg := servertest.Config(dir, harktest.IDs(), h.clock.Now)
-	cfg.Claude.Path = h.path("claude")
-	cfg.Claude.Env = []string{"FAKE_CLAUDE_DIR=" + h.path("fake")}
-	cfg.Claude.ConfigDir = h.path("fake/config")
+	// What compacts a session takes its settings from the file.
+	h.write("hark.toml", fmt.Sprintf("[claude]\npath = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", cfg.Claude.Path, h.path("fake/config"), h.path("fake")))
+	settings, err := config.Load(h.path("hark.toml"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Claude, cfg.ConfigFile = claudecode.FromSettings(settings), h.path("hark.toml")
 	h.socket = cfg.Socket
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})
@@ -274,7 +273,7 @@ func (h *harness) await(id, name string, n int) {
 func (h *harness) wantRequests(id string, n int) {
 	h.t.Helper()
 	h.looked()
-	requests := h.events(id, "compaction-requested")
+	requests := h.events(id, "run-requested")
 	if len(requests) != n {
 		h.t.Fatalf("%d compactions were requested, want %d; compactor stderr:\n%s", len(requests), n, h.compactor.stderr.String())
 	}
@@ -302,10 +301,16 @@ func TestCompactsAnIdleSessionOnceBeforeItsCacheExpires(t *testing.T) {
 	h.clock.advance(55*time.Minute - time.Second)
 	h.wantRequests(id, 0)
 	h.clock.advance(time.Second)
-	h.await(id, "session-compacted", 1)
+	h.await(id, "context-replaced", 1)
 	h.wantRequests(id, 1)
-	request := h.events(id, "compaction-requested")[0]
-	want := fmt.Sprintf(`{"sessionId":"%s","reason":"idle","contextTokens":100000,"position":%d}`+"\n", id, request.Position)
+	request := h.events(id, "run-requested")[0]
+	var data struct {
+		RunID string `json:"runId"`
+	}
+	if err := json.Unmarshal(request.Data, &data); err != nil {
+		t.Fatal(err)
+	}
+	want := fmt.Sprintf(`{"sessionId":"%s","reason":"idle","contextTokens":100000,"runId":"%s","position":%d}`+"\n", id, data.RunID, request.Position)
 	if got := h.compactor.stdout.String(); got != want {
 		t.Errorf("stdout = %q, want %q", got, want)
 	}
@@ -314,7 +319,7 @@ func TestCompactsAnIdleSessionOnceBeforeItsCacheExpires(t *testing.T) {
 	h.wantRequests(id, 1)
 	h.turn(id, 2)
 	bound := h.events(id, "runtime-session-bound")
-	if len(bound) != 2 || !strings.Contains(string(bound[1].Data), `"start":"compaction"`) {
+	if len(bound) != 2 || !strings.Contains(string(bound[1].Data), `"start":"replacement"`) {
 		t.Errorf("the next message didn't run on the compacted version: %v", bound)
 	}
 	h.clock.advance(55 * time.Minute)
@@ -360,7 +365,7 @@ func TestCompactsALargeSessionWhileTheUserKeepsChatting(t *testing.T) {
 	h.turn(id, 1)
 	h.wantRequests(id, 0)
 	h.turn(id, 2)
-	// The fork has taken its part of the script, so the next turn gets the one after it.
+	// The copy has taken its part of the script, so the next turn gets the one after it.
 	h.waitFor("running compaction", func() bool {
 		cursor, _ := os.ReadFile(h.path("fake/cursor"))
 		return string(cursor) == "3"
@@ -371,7 +376,7 @@ func TestCompactsALargeSessionWhileTheUserKeepsChatting(t *testing.T) {
 	h.send(id, "message 4")
 	h.await(id, "assistant-message-completed", 4)
 	h.write("compact-go", "")
-	h.await(id, "session-compacted", 1)
+	h.await(id, "context-replaced", 1)
 	h.write("go", "")
 	h.await(id, "turn-ended", 4)
 	h.wantRequests(id, 1)
@@ -398,7 +403,7 @@ func TestCompactsALargeSessionWhoseNextTurnHasStarted(t *testing.T) {
 	h.start()
 	h.wantRequests(id, 1)
 	h.write("go", "")
-	h.await(id, "session-compacted", 1)
+	h.await(id, "context-replaced", 1)
 	h.wantRequests(id, 1)
 }
 
@@ -415,7 +420,7 @@ func TestARestartCompactsOnTimeAndNeverTwice(t *testing.T) {
 	h.start()
 	h.wantRequests(id, 0)
 	h.clock.advance(time.Minute)
-	h.await(id, "session-compacted", 1)
+	h.await(id, "context-replaced", 1)
 	h.stop()
 	h.start()
 	h.wantRequests(id, 1)
@@ -461,7 +466,7 @@ func TestAFailedCompactionWaitsForAnotherTurn(t *testing.T) {
 	h.start()
 	id := h.session()
 	h.turn(id, 1)
-	h.await(id, "compaction-failed", 1)
+	h.await(id, "run-ended", 1)
 	h.wantRequests(id, 1)
 	h.clock.advance(55 * time.Minute)
 	h.wantRequests(id, 1)
@@ -470,6 +475,33 @@ func TestAFailedCompactionWaitsForAnotherTurn(t *testing.T) {
 	h.wantRequests(id, 1)
 	h.turn(id, 2)
 	h.wantRequests(id, 2)
+}
+
+func TestACompactionAnyoneAsksForCountsAndNoOtherCommandDoes(t *testing.T) {
+	h := newHarness(t, answer(t, 100_000), fixture(t, "compact_manual"))
+	h.start()
+	id := h.session()
+	h.turn(id, 1)
+	run := map[string]any{"after": "turn-ended", "command": []string{"true"}, "cwd": h.dir}
+	if _, err := h.c.Call(t.Context(), http.MethodPost, "/sessions/"+id+"/runs", run); err != nil {
+		t.Fatal(err)
+	}
+	h.await(id, "run-ended", 1)
+	h.looked()
+	if _, err := h.c.Compact(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	h.await(id, "run-started", 2)
+	h.looked()
+	h.clock.advance(55 * time.Minute)
+	h.looked()
+	h.write("compact-go", "")
+	h.await(id, "context-replaced", 1)
+	h.looked()
+	if got := h.compactor.stdout.String(); got != "" {
+		t.Errorf("it asked too: %s", got)
+	}
+	h.wantQuiet()
 }
 
 func TestARunningTurnIsNotIdleAndItsEndIsNoUseOfTheCache(t *testing.T) {
@@ -552,7 +584,7 @@ func (f *fakeServer) harness(t *testing.T) *harness {
 	mux.HandleFunc("GET /sessions/a", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"sessionId":"a","runtime":"claude-code","status":"idle","spawnedBy":%q}`, f.spawnedBy)
 	})
-	mux.HandleFunc("POST /sessions/a/compact", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /sessions/a/runs", func(w http.ResponseWriter, r *http.Request) {
 		f.requests.Add(1)
 		w.WriteHeader(f.status)
 		fmt.Fprint(w, `{"position":5,"error":"not now"}`)

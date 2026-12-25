@@ -102,9 +102,6 @@ func List(ctx context.Context, store *core.EventStore, q Query) ([]Session, erro
 		core.On(func(list []Session, e events.RuntimeSessionBound) []Session {
 			return at(list, e.SessionID, func(s *Session) { s.Context = s.Context.Bound(e) })
 		}),
-		core.On(func(list []Session, e events.SessionCompacted) []Session {
-			return at(list, e.SessionID, func(s *Session) { s.Context = s.Context.Compacted(e) })
-		}),
 		core.On(func(list []Session, e events.ContextReplaced) []Session {
 			return at(list, e.SessionID, func(s *Session) { s.Context = s.Context.Replaced(e) })
 		}),

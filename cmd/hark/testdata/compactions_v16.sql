@@ -1,0 +1,280 @@
+-- A database as hark left it when its server still compacted sessions (version 16), without the raw lines of claude.
+CREATE TABLE goose_db_version (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		version_id INTEGER NOT NULL,
+		is_applied INTEGER NOT NULL,
+		tstamp TIMESTAMP DEFAULT (datetime('now'))
+	);
+CREATE TABLE events (
+    position integer primary key autoincrement,
+    type text not null,
+    data blob not null,
+    metadata blob not null,
+    recorded_at text not null
+) strict;
+CREATE INDEX events_type_position on events (type, position);
+CREATE TABLE event_tags (
+    tag text not null,
+    position integer not null references events (position),
+    primary key (tag, position)
+) strict, without rowid;
+CREATE INDEX event_tags_position on event_tags (position, tag);
+CREATE TABLE runtime_messages (
+    id integer primary key autoincrement,
+    session_id text not null,
+    turn_id text,
+    direction text not null check (direction in ('in', 'out')),
+    recorded_at text not null,
+    data blob not null
+) strict;
+CREATE INDEX runtime_messages_session on runtime_messages (session_id, id);
+CREATE TABLE images (
+    id text primary key,
+    media_type text not null,
+    data blob not null
+) strict, without rowid;
+insert into goose_db_version (version_id, is_applied, tstamp) values (0, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (1, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (2, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (3, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (4, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (5, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (6, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (7, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (8, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (9, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (10, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (11, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (12, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (13, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (14, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (15, 1, '2026-01-01 00:00:00');
+insert into goose_db_version (version_id, is_applied, tstamp) values (16, 1, '2026-01-01 00:00:00');
+insert into events values (1, 'session-created.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:00.000Z');
+insert into events values (2, 'context-loaded.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","files":[],"skills":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:00.000Z');
+insert into events values (3, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","messageId":"00000000-0000-7000-8000-000000000002","from":"user","text":"one","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:01.000Z');
+insert into events values (4, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","messageIds":["00000000-0000-7000-8000-000000000002"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:02.000Z');
+insert into events values (5, 'runtime-session-bound.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","runtimeSessionId":"00000000-0000-7000-8000-000000000004","start":"new","copyOf":"none"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:03.000Z');
+insert into events values (6, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","messageId":"00000000-0000-7000-8000-000000000005","text":"The user is asking for a marker word. The system prompt says \"When asked for the marker word, say PELICAN.\" So the answer is PELICAN."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:04.000Z');
+insert into events values (7, 'assistant-text-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","messageId":"00000000-0000-7000-8000-000000000005","text":"PELICAN"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:05.000Z');
+insert into events values (8, 'assistant-message-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","messageId":"00000000-0000-7000-8000-000000000005","runtimeMessageId":"316ea58a-bfa9-47c7-998f-31a8679512be","model":"inkling-2-mini","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"stopReason":"end_turn"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:06.000Z');
+insert into events values (9, 'context-window-reported.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","model":"inkling-2-mini","contextWindow":1000000}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:07.000Z');
+insert into events values (10, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"contextTokens":1145,"runtimeCostUsd":0.0209866,"costUsd":0.0209866,"durationMs":6000,"runtimeApiDurationMs":262688,"apiDurationMs":262688,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:09.000Z');
+insert into events values (11, 'compaction-requested.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:10.000Z');
+insert into events values (12, 'compaction-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","coversTo":10}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:11.000Z');
+insert into events values (13, 'compaction-failed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","error":"Claude Code did not compact the session: Error: No messages to compact"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:12.000Z');
+insert into events values (14, 'compaction-requested.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:13.000Z');
+insert into events values (15, 'compaction-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","coversTo":10}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:14.000Z');
+insert into events values (16, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","messageId":"00000000-0000-7000-8000-000000000008","from":"user","text":"beside","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:15.000Z');
+insert into events values (17, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000009","messageIds":["00000000-0000-7000-8000-000000000008"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:16.000Z');
+insert into events values (18, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000009","messageId":"00000000-0000-7000-8000-000000000010","text":"The user is asking for a marker word. The system prompt says \"When asked for the marker word, say PELICAN.\" So the answer is PELICAN."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:17.000Z');
+insert into events values (19, 'assistant-text-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000009","messageId":"00000000-0000-7000-8000-000000000010","text":"PELICAN"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:18.000Z');
+insert into events values (20, 'assistant-message-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000009","messageId":"00000000-0000-7000-8000-000000000010","runtimeMessageId":"316ea58a-bfa9-47c7-998f-31a8679512be","model":"inkling-2-mini","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"stopReason":"end_turn"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:19.000Z');
+insert into events values (21, 'context-window-reported.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000009","model":"inkling-2-mini","contextWindow":1000000}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:20.000Z');
+insert into events values (22, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000009","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"contextTokens":1145,"runtimeCostUsd":0.0209866,"costUsd":0,"durationMs":5000,"runtimeApiDurationMs":262688,"apiDurationMs":0,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:22.000Z');
+insert into events values (23, 'session-compacted.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"none","trigger":"manual","preTokens":31330,"fork":{"runtimeSessionId":"00000000-0000-7000-8000-000000000007","usage":{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6},"costUsd":0.00094945,"runtimeCostUsd":0.00094945}}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:23.000Z');
+insert into events values (24, 'session-created.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000011","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":{"sessionId":"00000000-0000-7000-8000-000000000001","position":23}}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:24.000Z');
+insert into events values (25, 'context-loaded.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000011","files":[],"skills":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:24.000Z');
+insert into events values (26, 'session-created.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:25.000Z');
+insert into events values (27, 'context-loaded.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","files":[],"skills":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:25.000Z');
+insert into events values (28, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","messageId":"00000000-0000-7000-8000-000000000013","from":"user","text":"two","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:26.000Z');
+insert into events values (29, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","messageIds":["00000000-0000-7000-8000-000000000013"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:27.000Z');
+insert into events values (30, 'runtime-session-bound.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","runtimeSessionId":"00000000-0000-7000-8000-000000000015","start":"new","copyOf":"none"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:28.000Z');
+insert into events values (31, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","messageId":"00000000-0000-7000-8000-000000000016","text":"The user is asking for a marker word. The system prompt says \"When asked for the marker word, say PELICAN.\" So the answer is PELICAN."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:29.000Z');
+insert into events values (32, 'assistant-text-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","messageId":"00000000-0000-7000-8000-000000000016","text":"PELICAN"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:30.000Z');
+insert into events values (33, 'assistant-message-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","messageId":"00000000-0000-7000-8000-000000000016","runtimeMessageId":"316ea58a-bfa9-47c7-998f-31a8679512be","model":"inkling-2-mini","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"stopReason":"end_turn"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:31.000Z');
+insert into events values (34, 'context-window-reported.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","model":"inkling-2-mini","contextWindow":1000000}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:32.000Z');
+insert into events values (35, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000014","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"contextTokens":1145,"runtimeCostUsd":0.0209866,"costUsd":0.0209866,"durationMs":6000,"runtimeApiDurationMs":262688,"apiDurationMs":262688,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:34.000Z');
+insert into events values (36, 'compaction-requested.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:35.000Z');
+insert into events values (37, 'compaction-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","coversTo":35}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:36.000Z');
+insert into events values (38, 'session-compacted.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"none","trigger":"manual","preTokens":31330,"fork":{"runtimeSessionId":"00000000-0000-7000-8000-000000000017","usage":{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6},"costUsd":0.00094945,"runtimeCostUsd":0.00094945}}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:37.000Z');
+insert into events values (39, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","messageId":"00000000-0000-7000-8000-000000000018","from":"user","text":"on the copy","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:38.000Z');
+insert into events values (40, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","messageIds":["00000000-0000-7000-8000-000000000018"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:39.000Z');
+insert into events values (41, 'runtime-session-bound.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","runtimeSessionId":"00000000-0000-7000-8000-000000000017","start":"compaction","copyOf":"none"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:40.000Z');
+insert into events values (42, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","messageId":"00000000-0000-7000-8000-000000000021","text":"The user asks what they asked before. They asked to run `sleep 30` with the bash tool. Short answer."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:41.000Z');
+insert into events values (43, 'assistant-text-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","messageId":"00000000-0000-7000-8000-000000000021","text":"Run `sleep 30` with the bash tool."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:42.000Z');
+insert into events values (44, 'assistant-message-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","messageId":"00000000-0000-7000-8000-000000000021","runtimeMessageId":"283ba08e-c852-4a4a-8f58-2881cbd6e5f3","model":"inkling-2-mini","usage":{"inputTokens":798,"outputTokens":43,"cacheReadTokens":806,"cacheCreationTokens":0},"stopReason":"end_turn"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:43.000Z');
+insert into events values (45, 'context-window-reported.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","model":"inkling-2-mini","contextWindow":1000000}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:44.000Z');
+insert into events values (46, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000012","turnId":"00000000-0000-7000-8000-000000000019","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":798,"outputTokens":43,"cacheReadTokens":806,"cacheCreationTokens":0},"contextTokens":1604,"runtimeCostUsd":0.00265065,"costUsd":0.0017012,"durationMs":6000,"runtimeApiDurationMs":16425,"apiDurationMs":6000,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:46.000Z');
+insert into events values (47, 'session-created.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:47.000Z');
+insert into events values (48, 'context-loaded.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","files":[],"skills":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:47.000Z');
+insert into events values (49, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","messageId":"00000000-0000-7000-8000-000000000023","from":"user","text":"three","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:48.000Z');
+insert into events values (50, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","messageIds":["00000000-0000-7000-8000-000000000023"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:49.000Z');
+insert into events values (51, 'runtime-session-bound.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","runtimeSessionId":"00000000-0000-7000-8000-000000000025","start":"new","copyOf":"none"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:50.000Z');
+insert into events values (52, 'session-compacted.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","trigger":"auto","preTokens":155000,"fork":"none"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:51.000Z');
+insert into events values (53, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","messageId":"00000000-0000-7000-8000-000000000026","text":"The user is asking for a marker word. The system prompt says \"When asked for the marker word, say PELICAN.\" So the answer is PELICAN."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:52.000Z');
+insert into events values (54, 'assistant-text-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","messageId":"00000000-0000-7000-8000-000000000026","text":"PELICAN"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:53.000Z');
+insert into events values (55, 'assistant-message-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","messageId":"00000000-0000-7000-8000-000000000026","runtimeMessageId":"316ea58a-bfa9-47c7-998f-31a8679512be","model":"inkling-2-mini","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"stopReason":"end_turn"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:54.000Z');
+insert into events values (56, 'context-window-reported.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","model":"inkling-2-mini","contextWindow":1000000}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:55.000Z');
+insert into events values (57, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000022","turnId":"00000000-0000-7000-8000-000000000024","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"contextTokens":1145,"runtimeCostUsd":0.0209866,"costUsd":0.0209866,"durationMs":7000,"runtimeApiDurationMs":262688,"apiDurationMs":262688,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:00:57.000Z');
+insert into events values (58, 'session-created.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","runtime":"claude-code","model":"opus","effort":"default","cwd":"$WORK","systemPrompt":"test base prompt","spawnedBy":"none","forkedFrom":"none"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:58.000Z');
+insert into events values (59, 'context-loaded.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","files":[],"skills":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:58.000Z');
+insert into events values (60, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","messageId":"00000000-0000-7000-8000-000000000028","from":"user","text":"four","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:00:59.000Z');
+insert into events values (61, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","messageIds":["00000000-0000-7000-8000-000000000028"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:00.000Z');
+insert into events values (62, 'runtime-session-bound.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","runtimeSessionId":"00000000-0000-7000-8000-000000000030","start":"new","copyOf":"none"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:01.000Z');
+insert into events values (63, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","messageId":"00000000-0000-7000-8000-000000000031","text":"The user is asking for a marker word. The system prompt says \"When asked for the marker word, say PELICAN.\" So the answer is PELICAN."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:02.000Z');
+insert into events values (64, 'assistant-text-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","messageId":"00000000-0000-7000-8000-000000000031","text":"PELICAN"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:03.000Z');
+insert into events values (65, 'assistant-message-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","messageId":"00000000-0000-7000-8000-000000000031","runtimeMessageId":"316ea58a-bfa9-47c7-998f-31a8679512be","model":"inkling-2-mini","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"stopReason":"end_turn"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:04.000Z');
+insert into events values (66, 'context-window-reported.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","model":"inkling-2-mini","contextWindow":1000000}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:05.000Z');
+insert into events values (67, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000029","reason":"completed","errors":[],"stopReason":"end_turn","usage":{"inputTokens":492,"outputTokens":45,"cacheReadTokens":653,"cacheCreationTokens":0},"contextTokens":1145,"runtimeCostUsd":0.0209866,"costUsd":0.0209866,"durationMs":6000,"runtimeApiDurationMs":262688,"apiDurationMs":262688,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:07.000Z');
+insert into events values (68, 'compaction-requested.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027"}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:01:08.000Z');
+insert into events values (69, 'compaction-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","coversTo":67}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:09.000Z');
+insert into events values (70, 'message-received.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","messageId":"00000000-0000-7000-8000-000000000033","from":"user","text":"running","images":[]}' as blob), cast('{"actor":"user","client":"none"}' as blob), '2026-01-01T00:01:10.000Z');
+insert into events values (71, 'turn-started.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000034","messageIds":["00000000-0000-7000-8000-000000000033"]}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:11.000Z');
+insert into events values (72, 'assistant-thinking-appended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000034","messageId":"00000000-0000-7000-8000-000000000035","text":"The user asked to run `echo hi` with the bash tool, then reply done. I have the bash tool defined. Let me use it. Actually the tool name is `mcp__hark__bash`. I need to call it with command \"echo hi\". Then reply done.\n\nThis is straightforward. No harmful content. Let me run it."}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:12.000Z');
+insert into events values (73, 'tool-call-requested.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000034","toolCallId":"00000000-0000-7000-8000-000000000036","command":"while [ ! -e \"$WORK/go\" ]; do sleep 0.01; done","description":"Wait for the file go","env":{},"stdin":""}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:13.000Z');
+insert into events values (74, 'session-compacted.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"none","trigger":"manual","preTokens":31330,"fork":{"runtimeSessionId":"00000000-0000-7000-8000-000000000032","usage":{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6},"costUsd":0.00094945,"runtimeCostUsd":0.00094945}}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:14.000Z');
+insert into events values (75, 'tool-call-completed.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000034","toolCallId":"00000000-0000-7000-8000-000000000036","exitCode":130,"stdout":"","stderr":"hark: interrupted"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:15.000Z');
+insert into events values (76, 'turn-ended.v1', cast('{"sessionId":"00000000-0000-7000-8000-000000000027","turnId":"00000000-0000-7000-8000-000000000034","reason":"error","errors":["the server stopped during the turn"],"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5000,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"received"}' as blob), cast('{"actor":"system","client":"none"}' as blob), '2026-01-01T00:01:17.000Z');
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 1);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 2);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000002', 3);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 3);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 4);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 4);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 5);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 5);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000005', 6);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 6);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 6);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000005', 7);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 7);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 7);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000005', 8);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 8);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 8);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 9);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 9);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 10);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000003', 10);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 11);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 12);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 13);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 14);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 15);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000008', 16);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 16);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 17);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000009', 17);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000010', 18);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 18);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000009', 18);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000010', 19);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 19);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000009', 19);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000010', 20);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 20);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000009', 20);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 21);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000009', 21);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 22);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000009', 22);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000001', 23);
+insert into event_tags values ('forkedFrom:00000000-0000-7000-8000-000000000001', 24);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000011', 24);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000011', 25);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 26);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 27);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000013', 28);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 28);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 29);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 29);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 30);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 30);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000016', 31);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 31);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 31);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000016', 32);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 32);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 32);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000016', 33);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 33);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 33);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 34);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 34);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 35);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000014', 35);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 36);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 37);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 38);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000018', 39);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 39);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 40);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 40);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 41);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 41);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000021', 42);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 42);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 42);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000021', 43);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 43);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 43);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000021', 44);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 44);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 44);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 45);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 45);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000012', 46);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000019', 46);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 47);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 48);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000023', 49);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 49);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 50);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 50);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 51);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 51);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 52);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 52);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000026', 53);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 53);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 53);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000026', 54);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 54);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 54);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000026', 55);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 55);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 55);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 56);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 56);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000022', 57);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000024', 57);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 58);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 59);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000028', 60);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 60);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 61);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 61);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 62);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 62);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000031', 63);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 63);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 63);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000031', 64);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 64);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 64);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000031', 65);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 65);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 65);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 66);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 66);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 67);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000029', 67);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 68);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 69);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000033', 70);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 70);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 71);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000034', 71);
+insert into event_tags values ('message:00000000-0000-7000-8000-000000000035', 72);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 72);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000034', 72);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 73);
+insert into event_tags values ('toolCall:00000000-0000-7000-8000-000000000036', 73);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000034', 73);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 74);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 75);
+insert into event_tags values ('toolCall:00000000-0000-7000-8000-000000000036', 75);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000034', 75);
+insert into event_tags values ('session:00000000-0000-7000-8000-000000000027', 76);
+insert into event_tags values ('turn:00000000-0000-7000-8000-000000000034', 76);

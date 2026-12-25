@@ -9,24 +9,27 @@ await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark session compact 00000000-0000-7000-8000-000000000001
 exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
 
-! exec hark session compact 00000000-0000-7000-8000-000000000001
-stderr '^error: session 00000000-0000-7000-8000-000000000001 is already being compacted$'
+# Another compaction meanwhile fails, and the first goes on.
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 run-ended
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type run-ended | jq -c "[.data.exitCode, .data.stderr]"'
+stdout '^\[1,"error: session 00000000-0000-7000-8000-000000000001 is already being compacted\\n"\]$'
 
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi`.'
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec grep 'Run `echo hi`.' $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
-exec hark events 00000000-0000-7000-8000-000000000001 --type session-compacted,compaction-failed
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-replaced
 ! stdout .
 
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended 2
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
 await 00000000-0000-7000-8000-000000000001 turn-ended 3
 exec cat $FAKE_CLAUDE_DIR/log/3/argv
 stdout '^--resume$'
 ! stdout '^--fork-session$'
 exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
-stdout '"content":\[\{"type":"text","text":"<conversation-compacted>\\nYour conversation before this point was compacted.*</conversation-compacted>\\n\\n<conversation-catch-up>\\nThese are the turns that happened while your conversation was compacted[^"]*\\n\[message from user\] Run `echo hi`\.\\n\[bash\] \$ echo hi\\n\[exit 0\] stdout: hi\\n / stderr: \\n\[assistant\] done\\n</conversation-catch-up>"\},\{"type":"text","text":"What now\?"\}\]'
+stdout '"content":\[\{"type":"text","text":"<conversation-replaced>\\nYour conversation before this point was replaced: .*</conversation-replaced>\\n\\n<conversation-catch-up>\\nThese are the turns that happened since[^"]*\\n\[message from user\] Run `echo hi`\.\\n\[bash\] \$ echo hi\\n\[exit 0\] stdout: hi\\n / stderr: \\n\[assistant\] done\\n</conversation-catch-up>"\},\{"type":"text","text":"What now\?"\}\]'
 ! stdout 'message from user\] hi'
 
 # The catch-up is given once.
@@ -34,7 +37,7 @@ exec hark message send --session 00000000-0000-7000-8000-000000000001 'And now?'
 await 00000000-0000-7000-8000-000000000001 turn-ended 4
 exec grep -c '"type":"user"' $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
 stdout '^2$'
-exec grep -c 'conversation-compacted' $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
+exec grep -c 'conversation-replaced' $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
 stdout '^1$'
 exec hark events 00000000-0000-7000-8000-000000000001
 stdout -count=4 '"type":"message-received.v1"'

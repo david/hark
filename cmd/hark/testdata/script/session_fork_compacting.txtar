@@ -17,17 +17,17 @@ exec sh say.sh $S beside
 exec sh chat.sh $S
 cmp stdout beside.chat
 exec touch compact-go
-await $S session-compacted
+await $S run-ended
 exec sh -c 'sh say.sh $(cat late) "to the late fork"; sh chat.sh $(cat late)'
 cmp stdout late.chat
 exec sh say.sh $S 'to the original'
 exec sh chat.sh $S
 cmp stdout original.chat
 
-exec sh -c 'hark session compact $(cat early); for i in $(seq 600); do hark events $(cat early) --type session-compacted | grep -q . && exit 0; sleep 0.05; done; exit 1'
+exec sh -c 'hark session compact $(cat early); for i in $(seq 600); do hark events $(cat early) --type run-ended | grep -q . && exit 0; sleep 0.05; done; exit 1'
 exec sh -c 'sh say.sh $(cat early) again; sh chat.sh $(cat early)'
 cmp stdout again.chat
-exec sh -c 'hark events $(cat late) --type session-compacted,compaction-started; hark session show $S | jq .totals.turns'
+exec sh -c 'hark events $(cat late) --type context-replaced,run-requested; hark session show $S | jq .totals.turns'
 stdout '^3$'
 
 -- early.chat --
@@ -49,7 +49,7 @@ assistant: PELICAN
 user: NOTE | to the late fork
 assistant: PELICAN
 -- original.chat --
-(compaction)
+(replacement)
 user: one
 assistant: PELICAN
 user: /compact
@@ -59,7 +59,7 @@ user: COMPACTED {
 } | to the original
 assistant: PELICAN
 -- again.chat --
-(compaction)
+(replacement)
 user: one
 assistant: PELICAN
 user: NOTE | to the early fork
@@ -88,7 +88,7 @@ jq -r '
   def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
   def short:
     if startswith("<session-forked>") then "NOTE"
-    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-replaced>\nYour conversation before this point was replaced:") then "COMPACTED" + after("new messages follow.\n")
     elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
     elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
     else . end;

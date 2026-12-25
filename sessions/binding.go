@@ -19,8 +19,6 @@ type Binding struct {
 	opening *opening
 	// received is the end of the latest turn that the runtime surely received.
 	received int64
-	// compactionCovers is what the latest compaction to start covers.
-	compactionCovers events.LogPosition
 	// forked is set for a fork, whose first prompt always begins with a note.
 	forked bool
 	// next is a context replaced while a turn runs: that turn neither starts on it nor uses it up.
@@ -39,7 +37,7 @@ type Target struct {
 	Start    events.SessionStart
 }
 
-// opening remembers the target that was used up when it was bound: a newer one, done during the turn, goes on waiting.
+// opening remembers the target that was used up when it was bound: a newer one goes on waiting.
 type opening struct {
 	Target
 	usesUp *Target
@@ -55,13 +53,6 @@ func BindingOf(value *Binding) core.Fact {
 		core.On(func(b Binding, _ events.TurnStarted) Binding { b.turnOpen = true; return b }),
 		core.OnPosition(Binding.bound),
 		core.OnPosition(Binding.turnEnded),
-		core.On(func(b Binding, e events.CompactionStarted) Binding { b.compactionCovers = e.CoversTo; return b }),
-		core.OnPosition(func(b Binding, e events.SessionCompacted, position int64) Binding {
-			if fork, ok := e.Fork.Fork(); ok {
-				b.Waiting = &Target{ID: fork.RuntimeSessionID, At: position, CoversTo: b.compactionCovers, Start: events.StartedCompaction}
-			}
-			return b
-		}),
 		core.OnPosition(func(b Binding, e events.ContextReplaced, position int64) Binding {
 			replacement := &Target{At: position, CoversTo: e.UpTo, Start: events.StartedCheckpoint}
 			if id, ok := e.Content.RuntimeSession(); ok {
@@ -84,7 +75,7 @@ func (b Binding) Unreceived() bool {
 
 func (b Binding) bound(e events.RuntimeSessionBound, position int64) Binding {
 	b.opening = &opening{Target: Target{ID: e.RuntimeSessionID, At: position}}
-	if b.Waiting != nil && UsesUp(e, b.Waiting.ID) {
+	if e.Start != events.StartedCopy {
 		b.opening.usesUp = b.Waiting
 	}
 	if e.Start == events.StartedNew && !b.forked {

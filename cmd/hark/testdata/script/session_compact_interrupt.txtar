@@ -11,7 +11,7 @@ exec sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended
 exec rm started
 
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Never mind.'
@@ -26,7 +26,7 @@ exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?
 await 00000000-0000-7000-8000-000000000001 turn-ended 4
 exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
 stdout -count=2 '"type"'
-stdout '"start":"compaction"'
+stdout '"start":"replacement"'
 exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep What.now'
 stdout '<conversation-catch-up>.*Said meanwhile\..*</conversation-catch-up>.*"text":"What now\?"'
 exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -o Never.mind | wc -l'

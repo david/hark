@@ -8,18 +8,17 @@ exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type turn-ended | jq .position > ended'
 exec hark session compact 00000000-0000-7000-8000-000000000001
-stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","position":[0-9]+\}$'
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000001","runId":"[0-9a-f-]{36}","position":[0-9]+\}$'
 cp stdout requested.json
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-requested,compaction-started,session-compacted,compaction-failed
+await 00000000-0000-7000-8000-000000000001 run-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type run-requested,run-started,context-replaced,run-ended
 cp stdout compaction.jsonl
-stdout -count=3 '"type"'
-stdout '"type":"compaction-requested.v1","tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001"\},"metadata":\{"actor":"user","client":"none"\}'
-stdout '"type":"compaction-started.v1","tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","coversTo":[0-9]+\},"metadata":\{"actor":"system","client":"none"\}'
-stdout '"type":"session-compacted.v1","tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"none","trigger":"manual","preTokens":31330,"fork":\{"runtimeSessionId":"[0-9a-f-]{36}","usage":\{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6\},"costUsd":0.00094945,"runtimeCostUsd":0.00094945\}\},"metadata":\{"actor":"system","client":"none"\}'
+stdout -count=4 '"type"'
+stdout '"type":"run-requested.v1",.*"after":"turn-ended","holdNextTurn":false,"command":\["hark-claude-compact","00000000-0000-7000-8000-000000000001"\],.*"metadata":\{"actor":"user","client":"none"\}'
+stdout '"type":"context-replaced.v1","tags":\["session:00000000-0000-7000-8000-000000000001"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","upTo":[0-9]+,"content":\{"runtimeSessionId":"[0-9a-f-]{36}"\},"usage":\{"inputTokens":1895,"outputTokens":892,"cacheReadTokens":31320,"cacheCreationTokens":6\},"costUsd":0.00094945\},"metadata":\{"actor":"user","client":"hark-claude-compact"\}'
 
-exec sh -c 'jq -se --argjson ended $(cat ended) --slurpfile answer requested.json "(map(.position) == [\$ended + 1, \$ended + 2, \$ended + 3]) and .[1].data.coversTo == \$ended and \$answer[0].position == .[0].position" compaction.jsonl'
+exec sh -c 'jq -se --argjson ended $(cat ended) --slurpfile answer requested.json "(map(.position) == [\$ended + 1, \$ended + 2, \$ended + 3, \$ended + 4]) and .[2].data.upTo == \$ended and \$answer[0].position == .[0].position and \$answer[0].runId == .[3].data.runId and .[3].data.exitCode == 0" compaction.jsonl'
 
 # The fork is launched as the live claude was: only how it opens the session
 # differs, so its requests start with the same bytes.
@@ -30,22 +29,24 @@ exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
 stdout -count=1 '"type":"user"'
 stdout '^\{"type":"user","session_id":"","message":\{"role":"user","content":\[\{"type":"text","text":"/compact"\}\]\},"parent_tool_use_id":null,"client_composed":false\}$'
 
-# Compacting it again before another turn is refused, as nothing is new.
-! exec hark session compact 00000000-0000-7000-8000-000000000001
-stderr '^error: session 00000000-0000-7000-8000-000000000001 has nothing new to compact: the model has answered no turn since its last compaction$'
+# Compacting it again before another turn fails, as nothing is new.
+exec hark session compact 00000000-0000-7000-8000-000000000001
+await 00000000-0000-7000-8000-000000000001 run-ended 2
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type run-ended | tail -n 1 | jq -r "[.data.exitCode, .data.stderr] | @text"'
+stdout '^\[1,"error: session 00000000-0000-7000-8000-000000000001 has nothing new to compact: the model has answered no turn since it was created, or since its context was last compacted or replaced\\n"\]$'
 
 # The next turn resumes the fork, told once that it was compacted, with
 # no catch-up as nothing happened meanwhile. The session's totals are its two
 # turns and the compaction, each once.
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'What did I ask before?'
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
-exec hark events 00000000-0000-7000-8000-000000000001 --type session-compacted,runtime-session-bound
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-replaced,runtime-session-bound
 cp stdout bound.jsonl
 stdout -count=2 '"type":"runtime-session-bound.v1"'
-stdout '"start":"compaction"'
+stdout '"start":"replacement"'
 exec sh -c 'test "$(tail -2 $FAKE_CLAUDE_DIR/log/3/argv | head -1)" = --resume && test $(grep -c "\"runtimeSessionId\":\"$(tail -1 $FAKE_CLAUDE_DIR/log/3/argv)\"" bound.jsonl) = 2'
 exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
-stdout '"content":\[\{"type":"text","text":"<conversation-compacted>[^<]*</conversation-compacted>"\},\{"type":"text","text":"What did I ask before\?"\}\]'
+stdout '"content":\[\{"type":"text","text":"<conversation-replaced>[^<]*</conversation-replaced>"\},\{"type":"text","text":"What did I ask before\?"\}\]'
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
 stdout '"runtimeCostUsd":0.00265065,"costUsd":0.0017012,'
 exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type turn-ended | tail -1 | jq -e ".data | .runtimeApiDurationMs == 16425 and .apiDurationMs <= .durationMs"'
@@ -60,7 +61,7 @@ exec sh -c 'cmp $FAKE_CLAUDE_DIR/log/3/argv $FAKE_CLAUDE_DIR/log/4/argv'
 exec hark events 00000000-0000-7000-8000-000000000001 --type runtime-session-bound
 stdout -count=2 '"type"'
 
-exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -c conversation-compacted'
+exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -c conversation-replaced'
 stdout '^1$'
 
 # Every message is still there, once, and the compaction's own text isn't.

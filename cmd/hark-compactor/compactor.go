@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 	"time"
@@ -116,7 +115,7 @@ func (c *compactor) decide(ctx context.Context) time.Duration {
 	now := c.now()
 	wait := c.tick
 	for id, s := range c.sessions {
-		if s.compacting || s.context == 0 {
+		if len(s.compacting) > 0 || s.context == 0 {
 			continue
 		}
 		due, err := c.check(ctx, id, s, now)
@@ -181,22 +180,17 @@ func (c *compactor) check(ctx context.Context, id string, s *session, now time.T
 	if reason == "idle" && session.Status == "running" {
 		return c.tick, nil
 	}
-	answer, err := c.c.Call(ctx, http.MethodPost, "/sessions/"+url.PathEscape(id)+"/compact", nil)
+	requested, err := c.c.Compact(ctx, id)
 	if err != nil {
-		return 0, err
-	}
-	var requested struct {
-		Position int64 `json:"position"`
-	}
-	if err := json.Unmarshal(answer, &requested); err != nil {
 		return 0, err
 	}
 	line, err := json.Marshal(struct {
 		SessionID     string `json:"sessionId"`
 		Reason        string `json:"reason"`
 		ContextTokens int64  `json:"contextTokens"`
+		RunID         string `json:"runId"`
 		Position      int64  `json:"position"`
-	}{id, reason, s.context, requested.Position})
+	}{id, reason, s.context, requested.RunID, requested.Position})
 	if err != nil {
 		return 0, err
 	}

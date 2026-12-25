@@ -7,7 +7,7 @@ func TestRuntimeSessionBoundRoundTripsAndIsTaggedWithItsSessionAndTurn(t *testin
 		return `{"sessionId":"` + sessionID + `","turnId":"` + turnID + `","runtimeSessionId":"` + id + `","start":"` + start + `","copyOf":"` + copyOf + `"}`
 	}
 	bound := sample("6d0c0a5e-1f2b-4c3d-8e9f-0a1b2c3d4e5f", "new", "none")
-	assertRoundTrip[RuntimeSessionBound](t, bound, sample("x", "checkpoint", "none"), sample("x", "compaction", "none"), sample("x", "compaction", "y"), sample("x", "copy", "y"))
+	assertRoundTrip[RuntimeSessionBound](t, bound, sample("x", "checkpoint", "none"), sample("x", "replacement", "none"), sample("x", "replacement", "y"), sample("x", "copy", "y"))
 	assertTags[RuntimeSessionBound](t, bound, "session:"+sessionID, "turn:"+turnID)
 	assertLoadingRefused[RuntimeSessionBound](t, bound,
 		`"start":"new"`, `"start":"fresh"`,

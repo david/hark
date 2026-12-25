@@ -8,8 +8,9 @@ Usage: hark-compactor [--idle DUR] [--deadline DUR] [--min-tokens N] [--children
 A long-running event subscriber, meant to run as a systemd user service (see
 doc/examples/hark-compactor.service). hark turns off Claude Code's own
 auto-compaction, so while this isn't running nothing compacts a session but
-hark session compact. It follows every session's events and runs
-hark session compact ID, which never blocks the session, when:
+hark session compact. It follows every session's events and has the server run
+hark-claude-compact as hark session compact does, which never blocks the
+session, when:
 
   idle  the session has used its prompt cache last --idle ago, no turn is
         running. The cache lives for 1 hour, and the next message after that
@@ -77,9 +78,10 @@ another machine, the two clocks must agree.
 It uses HARK_SERVER and HARK_SERVER_TOKEN like hark, with the client label
 hark-compactor, and ignores HARK_SESSION_TOKEN. Without HARK_SERVER_TOKEN, the
 token is the systemd credential hark-server-token. Each compaction it asks for
-prints a line {"sessionId","reason","contextTokens","position"}, where reason
-is idle or size and position is that of the compaction-requested event; hark
-events ID --type session-compacted,compaction-failed tells how it ended. Logs,
+prints a line {"sessionId","reason","contextTokens","runId","position"}, where
+reason is idle or size, runId is that of the command hark run starts to compact
+it, hark-claude-compact, and position that of its run-requested event; its
+run-ended event tells how it ended (hark session compact --help). Logs,
 a refusal by the server included, go to stderr. It exits on SIGINT or SIGTERM,
 and with status 1 when the server can't be reached at start; later it
 reconnects by itself. Usage errors, and mistakes in hark.toml, exit 2.

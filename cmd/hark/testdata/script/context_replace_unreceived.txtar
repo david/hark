@@ -91,7 +91,7 @@ echo "$bound" | jq -r '"(" + .data.start + ")"'
 jq -r '
   def short:
     if startswith("<session-forked>") then "NOTE"
-    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>\nYour conversation before this point was replaced:") then "COMPACTED"
     elif startswith("<conversation-replaced>") then
       "REPLACED {\n" + .[index("\n\n") + 2:]
       | sub("\n</conversation-replaced>"; "\n}")

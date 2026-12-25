@@ -11,11 +11,11 @@ exec hark session compact $S
 exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
 exec sh say.sh $S beside
 exec touch compact-go
-await $S session-compacted
+await $S run-ended
 exec sh fork.sh $S early
 exec sh fork.sh $S late
 exec sh -c 'hark session show $(cat early) | jq -c .context.used'
-stdout '^"compacted"$'
+stdout '^"replaced"$'
 
 exec sh -c 'sh say.sh $(cat early) "to the early fork"; sh chat.sh $(cat early)'
 cmp stdout early.chat
@@ -24,7 +24,7 @@ exec sh chat.sh $S
 cmp stdout original.chat
 exec sh -c 'sh say.sh $(cat late) "to the late fork"; sh chat.sh $(cat late)'
 cmp stdout late.chat
-exec sh -c 'for s in $S $(cat early late); do hark events $s --type runtime-session-bound | tail -n 1 | jq -r .data.copyOf; done | sort -u > copied; hark events $S --type session-compacted | jq -r .data.fork.runtimeSessionId'
+exec sh -c 'for s in $S $(cat early late); do hark events $s --type runtime-session-bound | tail -n 1 | jq -r .data.copyOf; done | sort -u > copied; hark events $S --type context-replaced | jq -r .data.content.runtimeSessionId'
 cmp stdout copied
 
 # Once received, none of that is told again.
@@ -32,7 +32,7 @@ exec sh -c 'sh say.sh $(cat early) again; sh chat.sh $(cat early) | tail -n 2'
 cmp stdout again
 
 -- early.chat --
-(compaction)
+(replacement)
 user: one
 assistant: PELICAN
 user: /compact
@@ -42,7 +42,7 @@ user: NOTE | COMPACTED {
 } | to the early fork
 assistant: PELICAN
 -- original.chat --
-(compaction)
+(replacement)
 user: one
 assistant: PELICAN
 user: /compact
@@ -52,7 +52,7 @@ user: COMPACTED {
 } | to the original
 assistant: PELICAN
 -- late.chat --
-(compaction)
+(replacement)
 user: one
 assistant: PELICAN
 user: /compact
@@ -85,7 +85,7 @@ jq -r '
   def after($intro): split($intro)[1:] | join($intro) | split("\n</")[0] // "" | if . == "" then "" else " {\n" + . + "\n}" end;
   def short:
     if startswith("<session-forked>") then "NOTE"
-    elif startswith("<conversation-compacted>") then "COMPACTED" + after("new messages follow.\n")
+    elif startswith("<conversation-replaced>\nYour conversation before this point was replaced:") then "COMPACTED" + after("new messages follow.\n")
     elif startswith("<conversation-checkpoint>") then "HISTORY" + after("follow the checkpoint.\n")
     elif startswith("<undelivered-messages>") then "UNDELIVERED" + after("new messages follow.\n\n")
     else . end;

@@ -95,7 +95,7 @@ func (r *Runtime) env() []string {
 		"ENABLE_TOOL_SEARCH=false",
 		"CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1",
 		"CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0",
-		// Never DISABLE_COMPACT: it turns off the /compact hark runs too.
+		// Never DISABLE_COMPACT: it turns off /compact too, which a program may send to a Copy.
 		"DISABLE_AUTO_COMPACT=1",
 		"MAX_MCP_OUTPUT_TOKENS="+strconv.FormatInt(r.cfg.resultLimit(), 10),
 	)

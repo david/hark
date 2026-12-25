@@ -80,19 +80,8 @@ func TestTheRuntimeSessionThatHoldsTheConversationIsToldWithTheEndOfItsLastRecei
 }
 
 func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
-	position := func(n int64) events.LogPosition { return storetest.Must(events.NewLogPosition(n)) }
 	turn := storetest.Must(events.ParseTurnID("00000000-0000-7000-9000-000000000011"))
-	done := func(id string) core.Event {
-		return events.SessionCompacted{SessionID: session, TurnID: events.NoCompactionTurn(), Trigger: events.CompactedManual, PreTokens: storetest.Must(events.NewCount(1)), Fork: events.CompactedInFork(events.Fork{
-			RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID(id)),
-			Usage:            events.NoUsage(),
-			CostUSD:          storetest.Must(events.NewCostUSD(0)),
-			RuntimeCostUSD:   events.NoRuntimeCost(),
-		})}
-	}
-	started := func(coversTo int64) core.Event {
-		return events.CompactionStarted{SessionID: session, CoversTo: position(coversTo)}
-	}
+	handed := func(id string, upTo int64) core.Event { return storetest.HandedOver(session, upTo, id) }
 	bound := func(id string, start events.SessionStart) core.Event {
 		return events.RuntimeSessionBound{SessionID: session, TurnID: turn, RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID(id)), Start: start, CopyOf: events.NoCopy()}
 	}
@@ -109,7 +98,7 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 	begun := events.TurnStarted{SessionID: session, TurnID: turn, MessageIDs: storetest.Must(events.NewMessageIDList([]events.MessageID{storetest.Must(events.ParseMessageID("00000000-0000-7000-9000-000000000001"))}))}
 	replaced := func(upTo int64) core.Event { return storetest.ContextReplaced(session, upTo, "SUMMARY") }
 	const none, text = "", "the replacement"
-	one, onOne, afresh := []core.Event{started(5), done("one")}, bound("one", events.StartedCompaction), bound("new", events.StartedCheckpoint)
+	onOne, afresh := bound("one", events.StartedReplacement), bound("new", events.StartedCheckpoint)
 	received, unconfirmed := ended(events.PromptReceived), ended(events.PromptUnconfirmed)
 	for name, tc := range map[string]struct {
 		then     []core.Event
@@ -128,49 +117,42 @@ func TestWhatATurnRunsOnIsWhatTheRuntimeSurelyReceivedATurnOn(t *testing.T) {
 		"unconfirmed, then received without binding again, as before": {[]core.Event{onOne, unconfirmed, received}, "one", none, 0},
 		"received beside it": {[]core.Event{received}, "old", "one", 5},
 
-		"a newer one started":                            {[]core.Event{started(7)}, "old", "one", 5},
-		"a newer one done":                               {[]core.Event{started(7), done("two")}, "old", "two", 7},
-		"a newer one done before the older one is bound": {[]core.Event{started(7), done("two"), onOne, received}, "one", "two", 7},
-		"a newer one done during its turn, received":     {[]core.Event{started(7), onOne, done("two"), received}, "one", "two", 7},
-		"a newer one done during its turn, unconfirmed":  {[]core.Event{started(7), onOne, done("two"), unconfirmed}, "old", "two", 7},
-		"a newer one done after it, unconfirmed":         {[]core.Event{onOne, unconfirmed, started(7), done("two")}, "old", "two", 7},
-		"a newer one received after it was unconfirmed":  {[]core.Event{onOne, unconfirmed, started(7), done("two"), bound("two", events.StartedCompaction), received}, "two", none, 0},
-		"a newer one unconfirmed after it, too":          {[]core.Event{onOne, unconfirmed, started(7), done("two"), bound("two", events.StartedCompaction), unconfirmed}, "old", "two", 7},
+		"a newer one": {[]core.Event{handed("two", 7)}, "old", "two", 7},
+		"a newer one before the older one is bound":     {[]core.Event{begun, handed("two", 7), onOne, received}, "one", "two", 7},
+		"a newer one during its turn, received":         {[]core.Event{begun, onOne, handed("two", 7), received}, "one", "two", 7},
+		"a newer one during its turn, unconfirmed":      {[]core.Event{begun, onOne, handed("two", 7), unconfirmed}, "old", "two", 7},
+		"a newer one after it, unconfirmed":             {[]core.Event{begun, onOne, unconfirmed, handed("two", 7)}, "old", "two", 7},
+		"a newer one received after it was unconfirmed": {[]core.Event{begun, onOne, unconfirmed, handed("two", 7), begun, bound("two", events.StartedReplacement), received}, "two", none, 0},
+		"a newer one unconfirmed after it, too":         {[]core.Event{begun, onOne, unconfirmed, handed("two", 7), begun, bound("two", events.StartedReplacement), unconfirmed}, "old", "two", 7},
 
-		"a copy of it bound":                             {[]core.Event{copied("copy", events.StartedCompaction, "one")}, "old", "one", 5},
-		"a copy of it received":                          {[]core.Event{copied("copy", events.StartedCompaction, "one"), received}, "copy", none, 0},
-		"a copy of it unconfirmed":                       {[]core.Event{copied("copy", events.StartedCompaction, "one"), unconfirmed}, "old", "one", 5},
-		"a copy of it received, a newer one done":        {[]core.Event{started(7), copied("copy", events.StartedCompaction, "one"), done("two"), received}, "copy", "two", 7},
-		"a copy of the old one received, it done before": {[]core.Event{copied("copy", events.StartedCopy, "old"), received}, "copy", "one", 5},
-		"a copy of the old one unconfirmed":              {[]core.Event{copied("copy", events.StartedCopy, "old"), unconfirmed}, "old", "one", 5},
+		"a copy of it bound":                         {[]core.Event{copied("copy", events.StartedReplacement, "one")}, "old", "one", 5},
+		"a copy of it received":                      {[]core.Event{copied("copy", events.StartedReplacement, "one"), received}, "copy", none, 0},
+		"a copy of it unconfirmed":                   {[]core.Event{copied("copy", events.StartedReplacement, "one"), unconfirmed}, "old", "one", 5},
+		"a copy of it received, a newer one done":    {[]core.Event{begun, copied("copy", events.StartedReplacement, "one"), handed("two", 7), received}, "copy", "two", 7},
+		"a copy of the old one received, it waiting": {[]core.Event{copied("copy", events.StartedCopy, "old"), received}, "copy", "one", 5},
+		"a copy of the old one unconfirmed":          {[]core.Event{copied("copy", events.StartedCopy, "old"), unconfirmed}, "old", "one", 5},
 
-		"replaced, over a compaction":                   {[]core.Event{replaced(9)}, "old", text, 9},
+		"replaced, over one that waits":                 {[]core.Event{replaced(9)}, "old", text, 9},
 		"replaced again":                                {[]core.Event{replaced(9), replaced(9)}, "old", text, 9},
 		"replaced, the text received":                   {[]core.Event{replaced(9), begun, afresh, received}, "new", none, 0},
 		"replaced, the text unconfirmed":                {[]core.Event{replaced(9), begun, afresh, unconfirmed}, "old", text, 9},
 		"replaced, never reached":                       {[]core.Event{replaced(9), begun, unconfirmed}, "old", text, 9},
 		"replaced during a turn":                        {[]core.Event{begun, replaced(9)}, "old", "one", 5},
 		"replaced during a turn that starts from text":  {[]core.Event{begun, replaced(9), afresh, received}, "new", text, 9},
-		"replaced during a turn on the compacted copy":  {[]core.Event{begun, onOne, replaced(9), received}, "one", text, 9},
+		"replaced during a turn on it":                  {[]core.Event{begun, onOne, replaced(9), received}, "one", text, 9},
 		"replaced during a turn that was never reached": {[]core.Event{begun, replaced(9), unconfirmed}, "old", text, 9},
 		"replaced during the first turn on a text":      {[]core.Event{replaced(9), begun, afresh, replaced(11), received}, "new", text, 11},
-		"handed over, over a compaction":                {[]core.Event{storetest.HandedOver(session, 9, "two")}, "old", "two", 9},
-		"handed over, received":                         {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, bound("two", events.StartedReplacement), received}, "two", none, 0},
-		"handed over, a copy of it received":            {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, copied("copy", events.StartedReplacement, "two"), received}, "copy", none, 0},
-		"handed over, unconfirmed":                      {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, bound("two", events.StartedReplacement), unconfirmed}, "old", "two", 9},
-		"handed over, lost, the history received":       {[]core.Event{storetest.HandedOver(session, 9, "two"), begun, afresh, received}, "new", none, 0},
-		"handed over during a turn":                     {[]core.Event{begun, storetest.HandedOver(session, 9, "two"), received}, "old", "two", 9},
-		"compacted after a turn on the text":            {[]core.Event{replaced(9), begun, afresh, received, started(12), done("two")}, "new", "two", 12},
+		"handed over after a turn on the text":          {[]core.Event{replaced(9), begun, afresh, received, handed("two", 12)}, "new", "two", 12},
 
-		"lost, the history received":             {[]core.Event{afresh, received}, "new", none, 0},
-		"lost, the history unconfirmed":          {[]core.Event{afresh, unconfirmed}, "old", "one", 5},
-		"lost, a newer one done during the turn": {[]core.Event{started(7), afresh, done("two"), received}, "new", "two", 7},
-		"lost, and nothing to tell":              {[]core.Event{bound("new", events.StartedNew), unconfirmed}, "new", none, 0},
+		"lost, the history received":        {[]core.Event{afresh, received}, "new", none, 0},
+		"lost, the history unconfirmed":     {[]core.Event{afresh, unconfirmed}, "old", "one", 5},
+		"lost, a newer one during the turn": {[]core.Event{begun, afresh, handed("two", 7), received}, "new", "two", 7},
+		"lost, and nothing to tell":         {[]core.Event{bound("new", events.StartedNew), unconfirmed}, "new", none, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := storetest.NewStore(t)
 			storetest.Given(t, store, storetest.SessionCreated(sessionID), bound("old", events.StartedNew), received)
-			storetest.Given(t, store, one...)
+			storetest.Given(t, store, handed("one", 5))
 			if len(tc.then) > 0 {
 				storetest.Given(t, store, tc.then...)
 			}

@@ -10,17 +10,19 @@ exec hark session compact $ID
 exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep 0.01; done'
 exec sh -c 'echo SUMMARY | hark context replace --session $ID --up-to $(hark session history $ID | jq .upTo)'
 exec touch compact-go
-await $ID compaction-failed
-exec hark events $ID --type compaction-failed
-stdout '"error":"the session''s context was replaced during the compaction"'
-! exec hark session compact $ID
-stderr '^error: session 00000000-0000-7000-8000-000000000001 has nothing new to compact: its context was replaced, and the model has answered no turn since$'
+await $ID run-ended
+exec hark events $ID --type run-ended
+stdout '"stderr":"error: the session''s context was replaced during the compaction\\n"'
+exec hark session compact $ID
+await $ID run-ended 2
+exec hark events $ID --type run-ended
+stdout '"stderr":"error: session 00000000-0000-7000-8000-000000000001 has nothing new to compact: '
 exec sh say.sh $ID two
 exec sh chat.sh $ID
 cmp stdout replaced.chat
 
 exec hark session compact $ID
-await $ID session-compacted
+await $ID run-ended 3
 exec sh say.sh $ID three
 exec sh chat.sh $ID
 cmp stdout compacted.chat
@@ -38,7 +40,7 @@ SUMMARY
 } | two
 assistant: PELICAN
 -- compacted.chat --
-(compaction)
+(replacement)
 user: REPLACED {
 SUMMARY
 } | two
@@ -74,7 +76,7 @@ echo "$bound" | jq -r '"(" + .data.start + ")"'
 jq -r '
   def short:
     if startswith("<session-forked>") then "NOTE"
-    elif startswith("<conversation-compacted>") then "COMPACTED"
+    elif startswith("<conversation-replaced>\nYour conversation before this point was replaced:") then "COMPACTED"
     elif startswith("<conversation-replaced>") then
       "REPLACED {\n" + .[index("\n\n") + 2:]
       | sub("\n</conversation-replaced>"; "\n}")

@@ -10,23 +10,6 @@ type Runtime interface {
 	Open(ctx context.Context, spec SessionSpec, tools Tools) (Session, error)
 }
 
-// Compactor is a Runtime that can compact a session: it forks the runtime session in spec.Resume, compacts the fork and
-// leaves the original as it was, so turns can run on it meanwhile. The fork can be resumed once Compact returns.
-type Compactor interface {
-	Compact(ctx context.Context, spec SessionSpec) (Compaction, error)
-}
-
-// Compaction is a compacted fork, with what compacting it used and cost, and the runtime's running total of the fork's
-// cost when it was done, nil when not given, which may start from the original's.
-type Compaction struct {
-	RuntimeSessionID string   `json:"runtimeSessionId"`
-	Trigger          string   `json:"trigger"`
-	PreTokens        int64    `json:"preTokens"`
-	Usage            Usage    `json:"usage"`
-	CostUSD          float64  `json:"costUsd"`
-	RuntimeCostUSD   *float64 `json:"runtimeCostUsd,omitempty"`
-}
-
 // Tools is hark's single tool. Its error is hark's own failure, never the command's.
 type Tools interface {
 	Bash(ctx context.Context, call BashCall) (BashResult, error)
@@ -125,7 +108,6 @@ const (
 	TurnResult       = "turn-result"
 	SessionBound     = "runtime-session-bound"
 	RateLimit        = "rate-limit"
-	Compacted        = "compacted"
 	ContextWindow    = "context-window"
 )
 
@@ -151,8 +133,6 @@ type Event struct {
 	Start                string            `json:"start,omitempty"`
 	CopyOf               string            `json:"copyOf,omitempty"`
 	RateLimits           []RateLimitWindow `json:"rateLimits,omitempty"`
-	Trigger              string            `json:"trigger,omitempty"`
-	PreTokens            int64             `json:"preTokens,omitempty"`
 	ContextWindow        int64             `json:"contextWindow,omitempty"`
 	Errors               []string          `json:"errors,omitempty"`
 	Usage                Usage             `json:"usage"`

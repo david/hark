@@ -40,18 +40,17 @@ type SessionStart struct {
 var (
 	StartedNew         = SessionStart{"new"}
 	StartedCheckpoint  = SessionStart{"checkpoint"}
-	StartedCompaction  = SessionStart{"compaction"}
 	StartedReplacement = SessionStart{"replacement"}
 	StartedCopy        = SessionStart{"copy"}
 )
 
 func ParseSessionStart(raw string) (SessionStart, error) {
-	for _, start := range []SessionStart{StartedNew, StartedCheckpoint, StartedCompaction, StartedReplacement, StartedCopy} {
+	for _, start := range []SessionStart{StartedNew, StartedCheckpoint, StartedReplacement, StartedCopy} {
 		if start.value == raw {
 			return start, nil
 		}
 	}
-	return SessionStart{}, fmt.Errorf("invalid session start %q: want new, checkpoint, compaction, replacement or copy", raw)
+	return SessionStart{}, fmt.Errorf("invalid session start %q: want new, checkpoint, replacement or copy", raw)
 }
 
 func (s SessionStart) String() string {

@@ -13,7 +13,6 @@ import (
 	"hark/sessions"
 	"hark/turns/bind_runtime_session"
 	"hark/turns/end_turn"
-	"hark/turns/record_compaction"
 	"hark/turns/report_context_window"
 	"hark/turns/start_turn"
 )
@@ -172,10 +171,6 @@ func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Star
 			if err := m.bind(w, turnID, event); err != nil && !refused(err) {
 				text.errs = append(text.errs, "recording the runtime session failed: "+err.Error())
 			}
-		case runtimes.Compacted:
-			if err := m.compacted(w, turnID, event); err != nil && !refused(err) {
-				text.errs = append(text.errs, "recording a compaction failed: "+err.Error())
-			}
 		case runtimes.ContextWindow:
 			// Only a client's gauge reads it, so failing to record it doesn't fail the turn.
 			if err := m.reportContextWindow(w, turnID, event); err != nil && !refused(err) {
@@ -228,16 +223,6 @@ func (m *Manager) bind(w *worker, turnID events.TurnID, event runtimes.Event) er
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
 	defer cancel()
 	return bind_runtime_session.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
-}
-
-func (m *Manager) compacted(w *worker, turnID events.TurnID, event runtimes.Event) error {
-	command, err := record_compaction.Parse(w.sessionID, turnID, event.Trigger, event.PreTokens)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
-	defer cancel()
-	return record_compaction.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
 }
 
 func (m *Manager) reportContextWindow(w *worker, turnID events.TurnID, event runtimes.Event) error {

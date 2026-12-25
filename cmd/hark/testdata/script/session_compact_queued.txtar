@@ -1,6 +1,7 @@
 # A compaction asked for during a turn waits for its end, and a message queued
 # meanwhile starts the next turn at once, in the old claude. The compaction
-# covers the first turn, and the queued one is told to the fork.
+# covers the first turn, and the queued one is told to the fork. Of two asked
+# for, both waiting, the first runs and the second fails.
 claude-script wait_go echo compact_manual reply_resumed
 exec touch started
 server start
@@ -9,22 +10,26 @@ exec hark message send --session 00000000-0000-7000-8000-000000000001 'Wait for 
 await 00000000-0000-7000-8000-000000000001 tool-call-requested
 exec hark session compact 00000000-0000-7000-8000-000000000001
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Run `echo hi`.'
-! exec hark session compact 00000000-0000-7000-8000-000000000001
-stderr '^error: session 00000000-0000-7000-8000-000000000001 is already being compacted$'
-exec hark events 00000000-0000-7000-8000-000000000001 --type compaction-started,compaction-failed
+exec hark session compact 00000000-0000-7000-8000-000000000001
+exec hark events 00000000-0000-7000-8000-000000000001 --type run-started,run-ended
 ! stdout .
 ! exists $FAKE_CLAUDE_DIR/log/2
 exec rm started
 
 exec touch go
 await 00000000-0000-7000-8000-000000000001 turn-ended
-await 00000000-0000-7000-8000-000000000001 compaction-started
+await 00000000-0000-7000-8000-000000000001 run-started 2
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec grep 'Run `echo hi`.' $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
 exec touch started
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
-exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type compaction-started,turn-ended | jq -se "(map(select(.type == \"turn-ended.v1\"))[0].position) == (map(select(.type == \"compaction-started.v1\"))[0].data.coversTo)"'
+await 00000000-0000-7000-8000-000000000001 run-ended 2
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type context-replaced,turn-ended | jq -se "(map(select(.type == \"turn-ended.v1\"))[0].position) == (map(select(.type == \"context-replaced.v1\"))[0].data.upTo)"'
+
+exec sh -c 'hark events 00000000-0000-7000-8000-000000000001 --type run-requested | jq -r .data.runId > asked; hark events 00000000-0000-7000-8000-000000000001 --type run-ended | jq -r "[.data.runId, .data.exitCode, .data.stderr] | @text" > ended'
+exec sh -c 'head -n 1 ended | grep "$(tail -n 1 asked)"'
+stdout '1,"error: session 00000000-0000-7000-8000-000000000001 is already being compacted'
+exec sh -c 'tail -n 1 ended | grep "$(head -n 1 asked)" | grep ",0,"'
 
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'What now?'
 await 00000000-0000-7000-8000-000000000001 turn-ended 3

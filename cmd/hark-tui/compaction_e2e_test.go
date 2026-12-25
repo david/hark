@@ -13,6 +13,9 @@ import (
 
 func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 	s := startServer(t, false)
+	s.shutdown()
+	s.cfg.ConfigFile = filepath.Join(s.dir, "hark.toml")
+	s.start()
 	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
 	t.Setenv("WORK", s.dir)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
@@ -42,13 +45,15 @@ func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 	a.waitFor(t, "sessions 1")
 	a.typeLine("first question")
 	s.await(id, "turn-ended", 1)
-	s.post(c, "/sessions/"+id+"/compact")
+	if _, err := c.Compact(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
 	s.waitForCursor(t, "2")
 
 	a.typeLine("second question")
 	s.await(id, "tool-call-requested", 1)
 	touch("compact-go")
-	s.await(id, "session-compacted", 1)
+	s.await(id, "context-replaced", 1)
 	touch("go")
 	s.await(id, "turn-ended", 2)
 	a.waitFor(t, "context compacted")
@@ -116,7 +121,7 @@ func TestTheWindowShowsAReplacedContextAndNoneOfTheTextsTheModelGets(t *testing.
 	}
 }
 
-// waitForCursor waits until the fork took its /compact, so that the script's next lines go to the next message.
+// waitForCursor waits until the copy took its /compact, so that the script's next lines go to the next message.
 func (s *testServer) waitForCursor(t *testing.T, want string) {
 	t.Helper()
 	deadline := time.Now().Add(waitTimeout)

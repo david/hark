@@ -160,26 +160,8 @@ func (t *translator) translate(l line) []runtimes.Event {
 		return t.assistant(l.raw)
 	case "rate_limit_event":
 		return t.rateLimit(l.raw)
-	case "system":
-		if l.Subtype == "compact_boundary" {
-			return t.compacted(l.raw)
-		}
 	}
 	return nil
-}
-
-// compacted is Claude's own compaction; post_tokens is optional and stays in the raw table.
-func (t *translator) compacted(raw []byte) []runtimes.Event {
-	var c struct {
-		Metadata struct {
-			Trigger   string  `json:"trigger"`
-			PreTokens float64 `json:"pre_tokens"`
-		} `json:"compact_metadata"`
-	}
-	if json.Unmarshal(raw, &c) != nil {
-		return nil
-	}
-	return []runtimes.Event{{Type: runtimes.Compacted, Trigger: c.Metadata.Trigger, PreTokens: int64(c.Metadata.PreTokens)}}
 }
 
 // rateLimit reports every window Claude Code listed. A report with no list, such as some rejections, says nothing about

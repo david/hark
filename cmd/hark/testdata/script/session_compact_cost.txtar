@@ -8,9 +8,9 @@ exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
 await 00000000-0000-7000-8000-000000000001 turn-ended
 server restart
 exec hark session compact 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 session-compacted
-exec hark events 00000000-0000-7000-8000-000000000001 --type session-compacted
-stdout '"costUsd":0.00094945,"runtimeCostUsd":0.0219360'
+await 00000000-0000-7000-8000-000000000001 run-ended
+exec hark events 00000000-0000-7000-8000-000000000001 --type context-replaced
+stdout '"costUsd":0.00094945\}'
 exec hark session show 00000000-0000-7000-8000-000000000001
 stdout '"totals":\{"turns":1,"usage":\{"inputTokens":2387,"outputTokens":937,"cacheReadTokens":31973,"cacheCreationTokens":6\},"cacheHitRate":[0-9.]+,"costUsd":0.02193605\},"home":"[^"]+"\}$'
 

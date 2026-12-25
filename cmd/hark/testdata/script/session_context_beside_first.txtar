@@ -12,6 +12,6 @@ await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec hark session show 00000000-0000-7000-8000-000000000001
 stdout '"context":\{"used":1604,"window":1000000,"left":100,"added":459\}'
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended
 exec hark session show 00000000-0000-7000-8000-000000000001
-stdout '"context":\{"used":"compacted","window":1000000,"left":"none","added":"none"\}'
+stdout '"context":\{"used":"replaced","window":1000000,"left":"none","added":"none"\}'

@@ -1,15 +1,13 @@
 # A database from before a turn could run on a copy of a runtime session migrates
-# in place: each stored runtime-session-bound event, that of a compacted copy too,
-# gains "copyOf":"none", and nothing else changes. The old database is made by
+# in place: each stored runtime-session-bound event gains "copyOf":"none", and nothing else changes. The old database is made by
 # taking copyOf out of a current one and forgetting its migration.
-claude-script reply compact_manual reply reply
-exec touch compact-go
+claude-script reply reply reply
 server start
 exec hark session new
 exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
 await 00000000-0000-7000-8000-000000000001 turn-ended
-exec hark session compact 00000000-0000-7000-8000-000000000001
-await 00000000-0000-7000-8000-000000000001 session-compacted
+server restart
+exec sh -c 'rm $FAKE_CLAUDE_DIR/claude-config/projects/w/*.jsonl'
 exec hark message send --session 00000000-0000-7000-8000-000000000001 again
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 server stop
@@ -17,7 +15,7 @@ sql 'update events set data = cast(json_remove(cast(data as text), ''$.copyOf'')
 sqlq 'select data from events where type = ''runtime-session-bound.v1'' order by position'
 ! stdout copyOf
 stdout '"start":"new"\}$'
-stdout '"start":"compaction"\}$'
+stdout '"start":"checkpoint"\}$'
 sqlq 'select position, type, metadata, recorded_at, json_remove(cast(data as text), ''$.copyOf'') from events order by position'
 cp stdout events.before
 sqlq 'select position, tag from event_tags order by position, tag'
@@ -28,7 +26,7 @@ server stop
 sqlq 'select data from events where type = ''runtime-session-bound.v1'' order by position'
 stdout -count=2 '"copyOf":"none"\}$'
 stdout '"start":"new","copyOf":"none"\}$'
-stdout '"start":"compaction","copyOf":"none"\}$'
+stdout '"start":"checkpoint","copyOf":"none"\}$'
 sqlq 'select distinct typeof(data) from events'
 stdout '^blob$'
 ! stdout text
@@ -37,7 +35,7 @@ cmp stdout events.before
 sqlq 'select position, tag from event_tags order by position, tag'
 cmp stdout tags.before
 
-# The session still works, on the compacted copy.
+# The session still works, on the same Claude session.
 server start
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'and again'
 await 00000000-0000-7000-8000-000000000001 turn-ended 3

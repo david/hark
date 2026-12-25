@@ -115,7 +115,7 @@ hark session title ID TEXT
     → {"sessionId","title"}. Rename a session.
 
 hark session compact ID
-    → {"position"}. Shrink what the model receives of a session's history to a summary, from its next turn on; the log keeps everything.
+    → {"runId","position"}. Shrink what the model receives of a session's history to a summary, from its next turn on; the log keeps everything.
 
 hark session history [--all] [--fit] ID
     → {"upTo","shortened","text"}. A session's conversation as one text, and the log position it reaches: what to summarise for context replace.

@@ -129,34 +129,53 @@ by accident.
 - Claude Code's transcript is a cache, for the prompt cache and exact resume.
   The raw stream-json table is an archive: nothing reads it to make events,
   and a crash never rebuilds history from it.
-- hark compacts a session by copying its Claude Code session and running
-  `/compact` on the copy, launched exactly like the live one so that the
-  copy reads its warm cache. Compaction never replaces the hark session or
-  makes another: its ID, title and log stay, and only what the model receives
-  changes. Why a copy: the session is never blocked, a failed compaction costs
-  it nothing, and hark needs no summarizer of its own. The next turn to start
-  after the compacted copy is done runs on it, never one already running, so a
-  turn's context doesn't change midway.
+- How a session is compacted is a strategy, so the server and its Claude runtime
+  hold none of it. A program does it, `hark-claude-compact`, which `hark run`
+  starts; the server only knows that a command ran and that the context was
+  replaced. So another summarizer needs no change to hark, and what can't
+  compact has no refusal of its own in the server. The price: a session that
+  can't be compacted is told of when the program runs, not when it is asked for.
+- `hark-claude-compact` copies the session's Claude Code session and runs
+  `/compact` on the copy. Why a copy: the session is never blocked, a failed
+  compaction costs it nothing, and hark needs no summarizer of its own. The copy
+  is handed over last, so whatever fails before, also a kill of the program or a
+  stop of the server, leaves the session with its full context. The hark session
+  stays: its ID, title and log, and only what the model receives changes.
+- The copy must be launched exactly as the session's turns are, or it misses
+  their prompt cache and pays for the whole conversation again, which can be
+  dollars. So the program launches it with the server's own code
+  (`claudecode.Copy`), and with the server's settings, whose file `HARK_CONFIG`
+  names. A test compares the arguments, the environment and the `initialize`
+  request of both byte for byte. The settings are read from the file, never sent
+  by the server: `[claude] env` may hold secrets, and a run's output is in the
+  log. For the same reason the program doesn't repeat what is wrong with the file.
+- Only one compaction of a session runs at a time: the program reads the
+  session's runs, and goes on only if none asked for before it is still open. The
+  log orders them, so two that start at once agree, with no lock.
 - What happened after the copy was made is told to it as text from hark's log,
-  with the next message, after a note that it was compacted and how to search
-  the log: a model that has only a summary may not know there is more to look
-  up.
-- A compaction asked for during a turn waits for its end, so
-  `compaction-requested` and `compaction-started`, which says how far the copy
-  covers the log, are two events. Copying in the middle would gain nothing, as
-  the swap waits for the next turn anyway, and the whole running turn, which
-  may be most of an agent's history, would be told again as text at full
-  price. A request outlives a server restart, as nothing has been copied yet;
-  a compaction that had started fails.
-- A compacted copy covers the log only up to the last turn the model answered in, or
-  that completed. A turn interrupted while Claude Code starts never reached
-  it, and hark can't tell that from one interrupted a moment later, so both
-  are told to the copy: something may be told twice rather than lost.
-- History told as text, to a compacted copy or to a new Claude Code session in place of
-  a lost one, is kept to 400 KB, about 100,000 tokens, or it could fill the
-  context it was meant to free. The oldest commands and output go first, then
-  replies before a turn's last one, as they can be looked up in the log; what
-  was asked and what came of it stay.
+  with the next message, after a note that the conversation was replaced and how
+  to search the log: a model that has only a summary may not know there is more
+  to look up.
+- A compaction asked for during a turn waits for its end, as every run does.
+  Copying in the middle would gain nothing, as the swap waits for the next turn
+  anyway, and the whole running turn, which may be most of an agent's history,
+  would be told again as text at full price.
+- A compacted copy covers the log only up to the end of the last turn that Claude
+  surely received, `runtimeSession.upTo` in `hark session show`. A turn
+  interrupted while Claude Code starts never reached it, and hark can't tell that
+  from one interrupted a moment later, so both are told to the copy: something
+  may be told twice rather than lost. While a replacement waits for its first
+  turn there is no such session to copy: the one before lacks the replacement.
+- History told as text, to a session that was handed over or to a new Claude Code
+  session in place of a lost one, is kept to 400 KB, about 100,000 tokens, or it
+  could fill the context it was meant to free. The oldest commands and output go
+  first, then replies before a turn's last one, as they can be looked up in the
+  log; what was asked and what came of it stay.
+- When Claude Code compacts a context by itself, hark doesn't notice. It is
+  turned off (`DISABLE_AUTO_COMPACT`), and nothing hark decides would change.
+  The log keeps the few times it was recorded, and what hark once recorded of its
+  own compactions, as client events, `client:session-compacted` and
+  `client:compaction-…`, which nothing reads.
 - Replacing a session's context (`context-replaced`) is the building block for
   summarizers outside hark, which may use any model or none: hark stores the
   text and the position it reaches, and knows nothing of how it was made. The
@@ -186,23 +205,23 @@ by accident.
   asked for and reported, never done in the replacing.
 - A compaction that runs or waits while the context is replaced fails, though it
   was paid for: it was made from the old context, and would take the place of
-  the text that someone chose after it began. For the same reason a session
-  can't be compacted until a turn has run on the replacement.
+  what someone chose after it began. `hark-claude-compact` looks for that just
+  before it hands the copy over, so a replacement in the milliseconds between
+  would still be lost; a condition in the server for so little isn't worth it.
 - A copy's running cost starts from what its original's `claude` saved when
-  it last exited, or from zero, so hark never takes a copy's total as its own
-  cost: `session-compacted` holds what the compaction itself cost, and the
-  copy's total then, which the next turn counts from. Claude Code gives no
-  such figure for API time, so the first turn on a copy counts at most as
-  long as it took. A turn that itself copied a runtime session has no total
-  to count from at all: it costs what Claude Code says it used, or 0 without
-  that figure, never the total, which may hold everything the original cost.
-  The copy's first total above 0 is what its next turn counts from.
+  it last exited, or from zero, and nothing says which. So the first turn on a
+  copy, or on a runtime session that was handed over, has no total to count from:
+  it costs what Claude Code says it used, or 0 without that figure, never the
+  total, which may hold everything the original cost. The first total above 0 is
+  what its next turn counts from. Claude Code gives no such figure for API time,
+  so that turn counts at most as long as it took. What making a compacted copy
+  cost is in its `context-replaced`.
 - A runtime session is recorded as bound only once a prompt was written to
   it. A turn interrupted while Claude Code starts would otherwise drop the
   checkpoint or the catch-up that goes before the first prompt, with nothing
   to show that the model never got it. It only becomes the one the session is
   on once a turn there is known to have been received (below). Until then the
-  one before stands, and a compacted copy goes on waiting, so the next turn
+  one before stands, and a replacement goes on waiting, so the next turn
   gets the checkpoint or the catch-up again. A turn that goes back to the one
   before runs on a copy of it, never on itself: only a binding tells the log
   where a turn ran, and the copy's cost is counted right. The first turn of a fork is the
@@ -273,8 +292,9 @@ by accident.
   the conversation it inherits is the original's too: both speak of another
   session's ID and creator. So a note tells it its own, and that the original's
   subagents, branches and commands aren't. It goes with every runtime session
-  that takes over, compacted or started from hark's text, since that may have
-  lost the last one. Like the compaction note, it isn't in the log.
+  that takes over, handed over or started from hark's text, since that may have
+  lost the last one. Like the note about a replaced conversation, it isn't in the
+  log.
 
 ### Subagents and policies
 
@@ -508,7 +528,7 @@ by accident.
   when the cache may have expired, not even for a very large session, as its
   next turn warms the cache and triggers it again; and not on the size of a
   turn that ran before or beside the last compaction. This limits only when it
-  asks: a request made while a turn is running waits on the server for that
+  asks: a compaction asked for while a turn is running waits for that
   turn's end, however late, and nothing checks the cache again.
 - By default it compacts an idle session only if nothing spawned it: most
   subagents are never resumed, so compacting them would waste a request each.

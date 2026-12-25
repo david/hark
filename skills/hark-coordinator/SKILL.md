@@ -119,11 +119,17 @@ task, check the tokens it holds, `used`:
   tester the developer's session ID.
 - Above about 150k tokens with a large stage ahead, of dozens of calls: run
   `hark session compact ID` first. It works in the background, and a task sent
-  before it ends runs on the whole history, so wait for its end, with the
-  position it printed:
+  before it ends runs on the whole history, so wait for its end:
 
-      read -r end < <(timeout 600 hark events ID --since POSITION --follow \
-        --type session-compacted,compaction-failed); echo "$end"
+      run=$(hark session compact ID)
+      while read -r end; do
+        [[ $end == *$(jq -r .runId <<<"$run")* ]] && break
+      done < <(timeout 1200 hark events ID --type run-ended \
+        --since "$(jq .position <<<"$run")" --follow)
+      jq .data <<<"$end"
+
+  `"exitCode":0` means it worked. Otherwise `stderr` or `error` says why not, and
+  the subagent still has its whole history.
 
 # Worktrees and branches
 

@@ -99,7 +99,7 @@ needed=(RELEASE bin/hark bin/hark-tui)
 if [ "$mode" = server ]; then
   programs=()
   for path in "$src"/bin/*; do programs+=("${path##*/}"); done
-  needed+=(bin/hark-compactor doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml)
+  needed+=(bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml)
 fi
 for path in "${needed[@]}"; do
   [ -s "$src/$path" ] || die "$src/$path is missing: run install.sh from a whole unpacked release"

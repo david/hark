@@ -38,7 +38,7 @@ func TestABindingOutsideAnOpenTurnOrAfterAKillIsRefused(t *testing.T) {
 	}
 }
 
-func TestOnlyACopyOrACompactedOneNamesWhatItWasCopiedFrom(t *testing.T) {
+func TestOnlyACopyOrAReplacementNamesWhatItWasCopiedFrom(t *testing.T) {
 	for _, tc := range []struct {
 		start, copyOf string
 		allowed       bool
@@ -47,8 +47,8 @@ func TestOnlyACopyOrACompactedOneNamesWhatItWasCopiedFrom(t *testing.T) {
 		{"new", "x", false},
 		{"checkpoint", "none", true},
 		{"checkpoint", "x", false},
-		{"compaction", "none", true},
-		{"compaction", "x", true},
+		{"replacement", "none", true},
+		{"replacement", "x", true},
 		{"copy", "x", true},
 		{"copy", "none", false},
 	} {

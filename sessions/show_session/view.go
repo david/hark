@@ -31,8 +31,8 @@ type Session struct {
 }
 
 // Totals sum the session's model calls and turns. Usage comes from the completed calls, not turn-ended, whose usage is
-// zero after a crash; cost is the sum of each turn's share of the runtime's running total. A compaction hark made on a
-// fork is no turn, so its usage and cost are added from its own event, and so are a replaced context's when known.
+// zero after a crash; cost is the sum of each turn's share of the runtime's running total. Making a
+// replacement of the context, such as a compacted copy, is no turn, so its usage and cost are added when known.
 type Totals struct {
 	Turns        int          `json:"turns"`
 	Usage        events.Usage `json:"usage"`
@@ -125,15 +125,6 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 		core.On(func(s *Session, e events.RuntimeSessionBound) *Session {
 			if s != nil {
 				s.Context = s.Context.Bound(e)
-			}
-			return s
-		}),
-		core.On(func(s *Session, e events.SessionCompacted) *Session {
-			if s != nil {
-				s.Context = s.Context.Compacted(e)
-			}
-			if fork, ok := e.Fork.Fork(); ok && s != nil {
-				s.Totals = s.Totals.plus(fork.Usage, fork.CostUSD)
 			}
 			return s
 		}),

@@ -164,8 +164,8 @@ func TestTheFirstPromptBeginsWithTheNoteThenTheEarlierTurns(t *testing.T) {
 	}{
 		"resumed as it was":                 {runtimes.Resume{}, false, "", []string{undelivered, "hi"}},
 		"a copy with a note":                {runtimes.Resume{Start: "copy", Copy: true}, false, "copy", []string{"note", undelivered, "hi"}},
-		"a copy with a briefing":            {runtimes.Resume{Start: "compaction", Copy: true, Briefing: "briefing"}, false, "compaction", []string{"note", "briefing", "hi"}},
-		"resumed with a briefing":           {runtimes.Resume{Start: "compaction", Briefing: "briefing"}, false, "compaction", []string{"note", "briefing", "hi"}},
+		"a copy with a briefing":            {runtimes.Resume{Start: "replacement", Copy: true, Briefing: "briefing"}, false, "replacement", []string{"note", "briefing", "hi"}},
+		"resumed with a briefing":           {runtimes.Resume{Start: "replacement", Briefing: "briefing"}, false, "replacement", []string{"note", "briefing", "hi"}},
 		"a refused copy, from a checkpoint": {runtimes.Resume{Start: "copy", Copy: true, Checkpoint: "checkpoint"}, true, "checkpoint", []string{"note", "checkpoint", "hi"}},
 		"a refused copy, with no history":   {runtimes.Resume{Start: "copy", Copy: true}, true, "new", []string{"note", undelivered, "hi"}},
 	} {

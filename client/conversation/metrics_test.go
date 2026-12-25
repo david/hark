@@ -95,7 +95,7 @@ func TestTheContextLeftIsTheLastTurnsShareOfTheWindow(t *testing.T) {
 	check(90, "100k of 1M")
 	apply("turn-ended.v1", `{"reason":"completed","errors":[],"contextTokens":754000}`)
 	check(25, "754k of 1M, rounded")
-	apply("session-compacted.v1", `{}`)
+	apply("context-replaced.v1", `{}`)
 	check(25, "compacted, before the next turn ends")
 	apply("turn-ended.v1", `{"reason":"error","errors":["boom"],"contextTokens":0}`)
 	check(25, "a failed turn with no request")

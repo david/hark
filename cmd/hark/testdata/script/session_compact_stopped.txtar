@@ -12,7 +12,7 @@ exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 2; do sleep
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'Said meanwhile.'
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec touch compact-go
-await 00000000-0000-7000-8000-000000000001 session-compacted
+await 00000000-0000-7000-8000-000000000001 run-ended
 exec hark message send --session 00000000-0000-7000-8000-000000000001 two
 await 00000000-0000-7000-8000-000000000001 runtime-session-bound 2
 exec timeout 30 sh -c 'until test "$(cat $FAKE_CLAUDE_DIR/cursor)" = 4; do sleep 0.01; done'
@@ -33,7 +33,7 @@ exec sh -c 'sh prompt.sh 5 | grep "^\[message\|^four\|^<c"'
 cmp stdout rebuilt
 
 -- again --
-<conversation-compacted>
+<conversation-replaced>
 <conversation-catch-up>
 [message from user] Said meanwhile.
 [message from user] two

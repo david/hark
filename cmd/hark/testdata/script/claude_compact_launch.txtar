@@ -83,7 +83,7 @@ mkdir -p fake && mv .fake-claude/script.jsonl fake/
 cd fake/log
 head -n -2 1/argv > 1/flags
 head -n -5 2/argv > 2/flags
-for file in flags env env-names initialize.json system-prompt tools.json; do
+for file in flags env env-names env-sum initialize.json system-prompt tools.json; do
   test -s 1/$file && cmp 1/$file 2/$file || exit 1
 done
 test "$(tail -n 1 1/argv)" = "$(tail -n 4 2/argv | head -n 1)"

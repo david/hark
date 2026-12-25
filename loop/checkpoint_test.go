@@ -157,11 +157,11 @@ func TestAnOverlongHistoryLeavesOutTheOldestCommandsAndKeepsEveryMessageAndLastR
 			if err != nil {
 				t.Fatal(err)
 			}
-			briefing, err := compactionBriefing(t.Context(), store, session, current, 1)
+			briefing, err := replacedBriefing(t.Context(), store, session, current, 1)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(checkpoint, shortenedNote+logSearch) || !strings.HasPrefix(briefing, compactionNote) || !strings.Contains(briefing, shortenedNote) {
+			if !strings.Contains(checkpoint, shortenedNote+logSearch) || !strings.HasPrefix(briefing, handedOverNote) || !strings.Contains(briefing, shortenedNote) {
 				t.Error("it doesn't say that it was shortened and how to search the log")
 			}
 			for kind, got := range map[string]string{"checkpoint": checkpoint, "catch-up": briefing} {
@@ -197,7 +197,7 @@ func TestAHistoryOfTooManyLongMessagesLeavesOutTheOldestTurns(t *testing.T) {
 	}
 }
 
-func TestABriefingIsTheNoteThenTheTurnsThatStartedAfterWhatTheForkCovers(t *testing.T) {
+func TestABriefingIsTheNoteThenTheTurnsThatStartedAfterWhatTheReplacementCovers(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	turn := func(n int) events.TurnID {
@@ -216,10 +216,10 @@ func TestABriefingIsTheNoteThenTheTurnsThatStartedAfterWhatTheForkCovers(t *test
 		covers int
 		want   string
 	}{
-		"one turn meanwhile": {3, compactionNote + "\n\n<conversation-catch-up>\n" + compactionCatchUp + "\n[message from user] missed\n</conversation-catch-up>"},
-		"none meanwhile":     {6, compactionNote},
+		"one turn meanwhile": {3, handedOverNote + "\n\n<conversation-catch-up>\n" + handedOverCatchUp + "\n[message from user] missed\n</conversation-catch-up>"},
+		"none meanwhile":     {6, handedOverNote},
 	} {
-		got, err := compactionBriefing(t.Context(), store, session, turn(2), saved[tc.covers].Position)
+		got, err := replacedBriefing(t.Context(), store, session, turn(2), saved[tc.covers].Position)
 		if err != nil || got != tc.want {
 			t.Errorf("%s: got %q, %v; want %q", name, got, err, tc.want)
 		}

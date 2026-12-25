@@ -14,7 +14,6 @@ import (
 	"hark/turns/append_assistant_text"
 	"hark/turns/bind_runtime_session"
 	"hark/turns/complete_assistant_message"
-	"hark/turns/record_compaction"
 	"hark/turns/report_context_window"
 )
 
@@ -183,7 +182,6 @@ func refused(err error) bool {
 	return errors.Is(err, append_assistant_text.ErrTurnNotOpen) ||
 		errors.Is(err, complete_assistant_message.ErrTurnNotOpen) ||
 		errors.Is(err, bind_runtime_session.ErrTurnNotOpen) ||
-		errors.Is(err, record_compaction.ErrTurnNotOpen) ||
 		errors.Is(err, report_context_window.ErrTurnNotOpen) ||
 		errors.As(err, &sessions.ErrKilled{})
 }

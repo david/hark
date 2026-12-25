@@ -108,7 +108,7 @@ The text may be at most 300 KB (307200 bytes). A longer one is refused, never cu
 
 --cost and --usage say what making the replacement cost, for the totals of hark session show; without them, context-replaced has "unknown".
 
-It is refused for a blank text; a killed session; a position past the end of the log; one in the middle of a turn, or past a turn that the model may not have received (it failed or was stopped before the model answered) and not past a later one that it did, where the error names the nearest usable one; and one before the end of an earlier replacement. An archived session is accepted, and uses the replacement once it is unarchived. Of a replacement and a hark session compact, the later one counts: replacing the context makes a compaction that is running or waiting fail, and the session can't be compacted until the model has answered a turn on the new context.`,
+It is refused for a blank text; a killed session; a position past the end of the log; one in the middle of a turn, or past a turn that the model may not have received (it failed or was stopped before the model answered) and not past a later one that it did, where the error names the nearest usable one; and one before the end of an earlier replacement. An archived session is accepted, and uses the replacement once it is unarchived. hark session compact hands over a compacted copy in this way. Of a replacement and a compaction, the later one counts: replacing the context makes a compaction fail that is running or waiting, and the session can't be compacted until the model has answered a turn on the new context.`,
 	run: contextReplace,
 }
 

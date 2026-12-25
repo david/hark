@@ -13,7 +13,6 @@ import (
 	"hark/executor"
 	"hark/messages/send_context_changes"
 	"hark/runtimes"
-	"hark/sessions/end_compaction"
 	"hark/turns/end_turn"
 )
 
@@ -62,8 +61,6 @@ type Manager struct {
 	tokens  tokens
 	groups  map[events.SessionID][]int
 	windows map[events.MessageID]sentFrom
-	// compactions holds what stops each running compaction.
-	compactions map[events.SessionID]context.CancelFunc
 	// runs holds what stops each run that this server started or is ending.
 	runs map[events.RunID]context.CancelCauseFunc
 }
@@ -187,18 +184,17 @@ func Start(ctx context.Context, cfg Config) *Manager {
 		cfg.HoldLimit = defaultHoldLimit
 	}
 	m := &Manager{
-		cfg:         cfg,
-		ctx:         ctx,
-		cancel:      cancel,
-		wake:        make(chan struct{}, 1),
-		workers:     map[events.SessionID]*worker{},
-		sessions:    map[events.SessionID]*openSession{},
-		exiting:     map[string]chan struct{}{},
-		tokens:      tokens{bySum: map[[32]byte]events.SessionID{}},
-		groups:      map[events.SessionID][]int{},
-		windows:     map[events.MessageID]sentFrom{},
-		compactions: map[events.SessionID]context.CancelFunc{},
-		runs:        map[events.RunID]context.CancelCauseFunc{},
+		cfg:      cfg,
+		ctx:      ctx,
+		cancel:   cancel,
+		wake:     make(chan struct{}, 1),
+		workers:  map[events.SessionID]*worker{},
+		sessions: map[events.SessionID]*openSession{},
+		exiting:  map[string]chan struct{}{},
+		tokens:   tokens{bySum: map[[32]byte]events.SessionID{}},
+		groups:   map[events.SessionID][]int{},
+		windows:  map[events.MessageID]sentFrom{},
+		runs:     map[events.RunID]context.CancelCauseFunc{},
 	}
 	m.wg.Go(m.supervise)
 	return m
@@ -228,7 +224,6 @@ type projection struct {
 	openTurn    *events.TurnID
 	killedBy    *caller
 	archived    bool
-	compaction  *compaction
 	runs        []*run
 	subscribers map[events.SessionID]events.SubscribedEvents
 }
@@ -247,10 +242,6 @@ var watched = core.Query{{Types: []string{
 	events.MessageReceived{}.Type(),
 	events.TurnStarted{}.Type(),
 	events.TurnEnded{}.Type(),
-	events.CompactionRequested{}.Type(),
-	events.CompactionStarted{}.Type(),
-	events.SessionCompacted{}.Type(),
-	events.CompactionFailed{}.Type(),
 	events.RunRequested{}.Type(),
 	events.RunStarted{}.Type(),
 	events.RunEnded{}.Type(),
@@ -335,32 +326,6 @@ func (s *state) apply(batch []core.StoredEvent) error {
 			p := at(e.SessionID)
 			p.pending -= len(e.MessageIDs.IDs())
 			p.openTurn = &e.TurnID
-		case events.CompactionRequested{}.Type():
-			e, err := core.Decode[events.CompactionRequested](stored.Data)
-			if err != nil {
-				return err
-			}
-			at(e.SessionID).compaction = &compaction{}
-		case events.CompactionStarted{}.Type():
-			e, err := core.Decode[events.CompactionStarted](stored.Data)
-			if err != nil {
-				return err
-			}
-			at(e.SessionID).compaction = &compaction{started: true}
-		case events.SessionCompacted{}.Type():
-			e, err := core.Decode[events.SessionCompacted](stored.Data)
-			if err != nil {
-				return err
-			}
-			if _, ok := e.Fork.Fork(); ok {
-				at(e.SessionID).compaction = nil
-			}
-		case events.CompactionFailed{}.Type():
-			e, err := core.Decode[events.CompactionFailed](stored.Data)
-			if err != nil {
-				return err
-			}
-			at(e.SessionID).compaction = nil
 		case events.RunRequested{}.Type():
 			e, err := core.Decode[events.RunRequested](stored.Data)
 			if err != nil {
@@ -435,30 +400,22 @@ func (s *state) apply(batch []core.StoredEvent) error {
 	return nil
 }
 
-// recover ends what the last server left open. Each session's ends are recorded on their own, so a failing database
-// holds up only their session: no turn starts in it until the projection has read them.
+// recover ends the turns that the last server left open. Each is recorded on its own, so a failing database holds up only
+// its session: no turn starts in it until the projection has read the end.
 func (m *Manager) recover(sessions map[events.SessionID]*projection) {
 	for id, p := range sessions {
-		compacting, turn := p.compaction != nil && p.compaction.started, p.openTurn
-		if compacting {
-			p.compaction = nil
-		}
-		if !compacting && turn == nil {
+		if p.openTurn == nil {
 			continue
 		}
+		turn := *p.openTurn
 		m.wg.Go(func() {
-			if compacting {
-				m.endCompaction(id, end_compaction.Outcome{Error: compactionServerStopped})
-			}
-			if turn != nil {
-				m.endTurn(id, *turn, end_turn.Outcome{
-					Reason:     events.TurnFailed,
-					Errors:     []string{serverStopped},
-					StopReason: events.NoStopReason().String(),
-					Usage:      events.NoUsage(),
-					Received:   m.answered(id, *turn),
-				}, caller{core.SystemActor(), core.NoClient()})
-			}
+			m.endTurn(id, turn, end_turn.Outcome{
+				Reason:     events.TurnFailed,
+				Errors:     []string{serverStopped},
+				StopReason: events.NoStopReason().String(),
+				Usage:      events.NoUsage(),
+				Received:   m.answered(id, turn),
+			}, caller{core.SystemActor(), core.NoClient()})
 		})
 	}
 }
@@ -485,9 +442,6 @@ func (m *Manager) reconcile(sessions map[events.SessionID]*projection) {
 	// Before a killed session's processes are killed, so that a run ends with that as its reason.
 	m.reconcileRuns(sessions)
 	for id, p := range sessions {
-		if p.compaction.waits() && (p.openTurn == nil || p.killedBy != nil || p.archived) {
-			p.compaction.started = m.startCompaction(id)
-		}
 		if p.killedBy != nil {
 			m.killed(id, *p.killedBy)
 		} else if p.archived {
@@ -540,9 +494,6 @@ func (m *Manager) killed(id events.SessionID, by caller) {
 	delete(m.groups, id)
 	if len(groups) > 0 {
 		m.wg.Go(func() { killCalls(groups) })
-	}
-	if stop := m.compactions[id]; stop != nil {
-		stop()
 	}
 	w := m.workers[id]
 	if w == nil {
