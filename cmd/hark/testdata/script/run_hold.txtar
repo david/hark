@@ -33,16 +33,17 @@ await $S run-ended 3
 
 # A command that holds the next turn for too long is stopped, with all that it
 # started, and recorded as failed, and the turn starts. One that doesn't hold it
-# has no limit.
+# has no limit: it started first and still runs when the other has been stopped.
 server stop
 server hold-limit 500ms
 server start
-exec hark run --session $S --after turn-ended -- sh -c 'sleep 1.5; echo unhurried'
+exec hark run --session $S --after turn-ended -- sh -c 'while [ ! -e go3 ]; do sleep 0.01; done; echo unhurried'
 exec hark run --session $S --after turn-ended --hold-next-turn -- sh -c 'echo $$ > pid; sleep 600'
 exec hark message send --session $S five
 await $S turn-ended 4
 exec sh -c 'hark events $S --type run-ended,turn-started | tail -n 2 | jq -c "[.type, .data.exitCode, .data.error]"'
 cmp stdout stopped
+exec touch go3
 exec sh -c '! kill -0 $(cat pid) 2>/dev/null'
 await $S run-ended 5
 exec sh -c 'hark events $S --type run-ended | tail -n 1 | jq -c "[.data.exitCode, .data.stdout]"'
