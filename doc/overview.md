@@ -77,7 +77,6 @@ planned.
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
-| Raw stream-json archive | `rawlog` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
 | `hark.toml`: the server's tables | `config` |
@@ -239,7 +238,8 @@ storage. The details of defining events are in the `event-modeling` skill.
   it (`VACUUM INTO <db>.bak-<version>-<time>`). If the backup fails, the
   server exits and the database is untouched. Once the migrations
   succeed, the server removes older backups of that database, keeping the 3
-  newest.
+  newest. The one exception is the migration that only gives back space
+  (`VACUUM`), which takes no backup when nothing else is pending.
 - Commands are vertical slices: **Parse → pure Decide(actor, command, facts) →
   Append** with the condition `{query, after: lastPosition}`. The append fails
   if a matching event was written after the facts were read.

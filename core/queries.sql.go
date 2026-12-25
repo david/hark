@@ -7,7 +7,6 @@ package core
 
 import (
 	"context"
-	"database/sql"
 )
 
 const getImage = `-- name: GetImage :one
@@ -65,30 +64,6 @@ type InsertImageParams struct {
 
 func (q *Queries) InsertImage(ctx context.Context, arg InsertImageParams) error {
 	_, err := q.db.ExecContext(ctx, insertImage, arg.ID, arg.MediaType, arg.Data)
-	return err
-}
-
-const insertRuntimeMessage = `-- name: InsertRuntimeMessage :exec
-insert into runtime_messages (session_id, turn_id, direction, recorded_at, data)
-values (?1, ?2, ?3, ?4, ?5)
-`
-
-type InsertRuntimeMessageParams struct {
-	SessionID  string
-	TurnID     sql.NullString
-	Direction  string
-	RecordedAt string
-	Data       []byte
-}
-
-func (q *Queries) InsertRuntimeMessage(ctx context.Context, arg InsertRuntimeMessageParams) error {
-	_, err := q.db.ExecContext(ctx, insertRuntimeMessage,
-		arg.SessionID,
-		arg.TurnID,
-		arg.Direction,
-		arg.RecordedAt,
-		arg.Data,
-	)
 	return err
 }
 

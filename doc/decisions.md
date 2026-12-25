@@ -127,8 +127,11 @@ by accident.
   ever needs Claude Code's own: leave `systemPrompt` out and send hark's
   prompt as `appendSystemPrompt`.
 - Claude Code's transcript is a cache, for the prompt cache and exact resume.
-  The raw stream-json table is an archive: nothing reads it to make events,
-  and a crash never rebuilds history from it.
+- hark keeps no record of the raw stream between itself and Claude Code, in the
+  database or in files. It used to store every line: nothing read them, and they
+  were most of the database, which made every backup and upgrade slow. The
+  price: events that a translation bug got wrong can't be repaired from them. An
+  opt-in wire log waits until someone misses it.
 - How a session is compacted is a strategy, so the server and its Claude runtime
   hold none of it. A program does it, `hark-claude-compact`, which `hark run`
   starts; the server only knows that a command ran and that the context was

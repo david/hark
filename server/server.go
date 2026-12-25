@@ -23,7 +23,6 @@ import (
 	"hark/loop"
 	"hark/migrations"
 	"hark/prompt"
-	"hark/rawlog"
 	"hark/runtimes"
 	"hark/runtimes/claudecode"
 	"hark/runtimes/scripted"
@@ -117,9 +116,7 @@ func Run(ctx context.Context, cfg Config) error {
 	store := core.NewEventStore(db, cfg.Now)
 	transients := core.NewTransients(cfg.Now)
 	windows := core.NewWindows(cfg.Now)
-	raw := rawlog.Start(db, time.Now, cfg.Log)
-	defer raw.Close()
-	available := cfg.runtimes(raw)
+	available := cfg.runtimes()
 	loopRuntimes := map[events.RuntimeName]runtimes.Runtime{}
 	for name, runtime := range available {
 		loopRuntimes[name] = runtime.Runtime
@@ -256,9 +253,8 @@ var (
 	scriptedModel, _ = events.ParseModelName("scripted")
 )
 
-func (cfg Config) runtimes(raw *rawlog.Writer) map[events.RuntimeName]Runtime {
+func (cfg Config) runtimes() map[events.RuntimeName]Runtime {
 	claude := cfg.Claude
-	claude.Raw = raw
 	if claude.NewID == nil {
 		claude.NewID = cfg.NewID
 	}

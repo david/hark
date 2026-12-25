@@ -291,6 +291,7 @@ $hark session archive "$id"
 | Problem | Fix |
 |---|---|
 | `no hark server at …`, or a unit isn't `active` | `journalctl --user -u hark -n 30` (or `-u hark-compactor`, `-u hark-titler`); often a mistake in `hark.toml`. |
+| `database or disk is full` in the journal, after an update | Upgrading the database needs free space, at most three times its size. Events are not lost. Ask the user to free some, then, asking first, `systemctl --user reset-failed hark && systemctl --user start hark`. |
 | `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing: install the newest release again. |
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
 | `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |

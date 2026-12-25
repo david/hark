@@ -195,7 +195,6 @@ func (p *proc) write(message any) error {
 	if err != nil {
 		return err
 	}
-	p.s.sent(data)
 	p.wmu.Lock()
 	defer p.wmu.Unlock()
 	_, err = p.stdin.Write(append(data, '\n'))

@@ -236,3 +236,32 @@ func TestABackupCutShortByACrashIsNeitherKeptNorCounted(t *testing.T) {
 		t.Fatalf("backups = %v, want %s", got, want)
 	}
 }
+
+func TestOnlyGivingBackSpaceNeedsNoBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "hark.db")
+	upTo := func(last int, now time.Time) {
+		t.Helper()
+		db, err := sql.Open("sqlite", "file:"+path+pragmas)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		fsys := fstest.MapFS{}
+		for v := 1; v <= last; v++ {
+			fsys[fmt.Sprintf("%05d_m.sql", v)] = &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n")}
+		}
+		if err := up(t.Context(), log, db, path, fsys, func() time.Time { return now }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	upTo(vacuum-1, at)
+	upTo(vacuum, at)
+	if got := backups(t, dir); len(got) != 0 {
+		t.Fatalf("backups = %v", got)
+	}
+	upTo(vacuum+1, at)
+	if got := backups(t, dir); len(got) != 1 {
+		t.Fatalf("backups = %v, want one before the next migration", got)
+	}
+}

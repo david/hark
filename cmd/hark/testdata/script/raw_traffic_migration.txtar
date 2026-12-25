@@ -1,0 +1,74 @@
+# hark stores no raw stream between itself and claude. A database that holds
+# one, from before, loses it and shrinks, after a backup, and nothing else
+# changes. The old database is made by putting the table back, with 8 MB of
+# lines, and forgetting the migrations.
+claude-script echo reply
+env ID=00000000-0000-7000-8000-000000000001
+server start
+exec hark session new
+exec hark message send --session $ID 'Run `echo hi` with the bash tool, then reply done.'
+await $ID turn-ended
+png 40 30 noise shot.png
+exec hark message send --session $ID --image shot.png 'again [image]'
+await $ID turn-ended 2
+server stop
+
+sqlq 'select name from sqlite_master where type = ''table'' order by name'
+cmp stdout tables
+! exec grep -q control_request hark.db
+! exec grep -q stream_event hark.db
+exec sh -c 'ls | grep -c bak || true'
+stdout '^0$'
+
+sql 'create table runtime_messages (id integer primary key autoincrement, session_id text not null, turn_id text, direction text not null check (direction in (''in'', ''out'')), recorded_at text not null, data blob not null) strict; create index runtime_messages_session on runtime_messages (session_id, id); with recursive n(i) as (select 1 union all select i + 1 from n where i < 2000) insert into runtime_messages (session_id, direction, recorded_at, data) select ''s'', ''in'', ''then'', cast(''raw-line'' || hex(zeroblob(2048)) as blob) from n; delete from goose_db_version where version_id >= 19'
+sqlq 'select position, type, cast(data as text), cast(metadata as text), recorded_at from events order by position'
+cp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cp stdout tags.before
+sqlq 'select id, media_type, hex(data) from images order by id'
+stdout image/png
+cp stdout images.before
+exec sh -c 'test $(wc -c <hark.db) -gt 8000000'
+
+server start
+server stop
+sqlq 'select name from sqlite_master where type = ''table'' order by name'
+cmp stdout tables
+exec sh -c 'test $(wc -c <hark.db) -lt 1000000'
+! exec grep -q raw-line hark.db
+sqlq 'select position, type, cast(data as text), cast(metadata as text), recorded_at from events order by position'
+cmp stdout events.before
+sqlq 'select position, tag from event_tags order by position, tag'
+cmp stdout tags.before
+sqlq 'select id, media_type, hex(data) from images order by id'
+cmp stdout images.before
+exec sh -c 'ls hark.db.bak-*'
+stdout '^hark\.db\.bak-18-[0-9]{8}T[0-9]{6}Z$'
+exec sh -c 'cp hark.db.bak-18-* old.db'
+sqlq old.db 'select count(*) from runtime_messages'
+stdout '^2000$'
+
+# Space that wasn't given back, as when the disk was full or the server was
+# stopped, is given back at the next start. That needs no other backup.
+sql 'create table filler (v blob); insert into filler values (zeroblob(8000000)); drop table filler; delete from goose_db_version where version_id >= 20'
+exec sh -c 'test $(wc -c <hark.db) -gt 8000000'
+server start
+server stop
+exec sh -c 'test $(wc -c <hark.db) -lt 1000000'
+exec sh -c 'ls hark.db.bak-* | wc -l'
+stdout '^1$'
+
+# The session goes on.
+claude-script echo reply reply
+server start
+exec hark message send --session $ID three
+await $ID turn-ended 3
+exec hark message read --session $ID --last
+stdout '"role":"assistant"'
+
+-- tables --
+event_tags
+events
+goose_db_version
+images
+sqlite_sequence

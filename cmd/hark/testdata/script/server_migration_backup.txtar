@@ -17,7 +17,6 @@ stdout '^0$'
 
 # Make every migration after the first pending again.
 sql state/events.sqlite 'DELETE FROM goose_db_version WHERE version_id > 1'
-sql state/events.sqlite 'DROP TABLE runtime_messages'
 sql state/events.sqlite 'CREATE TABLE marker (v TEXT)'
 sql state/events.sqlite 'INSERT INTO marker VALUES (''old'')'
 
@@ -27,7 +26,7 @@ ready $WORK/hark.sock
 kill -INT migrate
 wait migrate
 sqlq state/events.sqlite 'SELECT max(version_id) FROM goose_db_version'
-stdout '^18$'
+stdout '^20$'
 exec sh -c 'ls state/events.sqlite.bak-1-*'
 stdout '^state/events\.sqlite\.bak-1-[0-9]{8}T[0-9]{6}Z$'
 exec sh -c 'cp state/events.sqlite.bak-1-* old.db'

@@ -1,7 +1,6 @@
 package claudecode
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -36,8 +35,6 @@ type session struct {
 	// opening is how the running claude was started, until a turn's prompt reached it: only then is it reported as bound,
 	// so a turn stopped earlier loses neither the binding nor the text that goes before the prompt.
 	opening *start
-	// rawTurn is the turn raw lines belong to: set when a turn starts, cleared by its result.
-	rawTurn string
 	running bool
 	idle    *time.Timer
 	// starting covers a turn's startup, before its prompt reached claude; an interrupt then waits in pending.
@@ -97,7 +94,6 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 		send(runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{message}})
 	}
 	s.mu.Lock()
-	s.rawTurn = in.TurnID
 	s.running = true
 	if s.idle != nil {
 		s.idle.Stop()
@@ -106,9 +102,6 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if s.rawTurn == in.TurnID {
-			s.rawTurn = ""
-		}
 		s.running = false
 		s.starting, s.pending = false, false
 		if s.proc != nil && !s.closed {
@@ -248,25 +241,20 @@ func (s *session) timedOut(t *turn) bool {
 	return t.timeout
 }
 
-// received stores a line claude wrote and routes it to the open turn; a result closes the turn for every line after it.
+// received routes a line claude wrote to the open turn; a result closes the turn for every line after it.
 func (s *session) received(p *proc, l line) {
 	if l.Type == "keep_alive" {
 		return
 	}
 	s.mu.Lock()
-	rawTurn := s.rawTurn
 	t := s.turn
 	if s.proc != p {
 		t = nil
 	}
 	if l.Type == "result" && t != nil {
-		s.rawTurn = ""
 		s.turn = nil
 	}
 	s.mu.Unlock()
-	if !isDelta(l) {
-		s.record(rawTurn, "in", l.raw)
-	}
 	switch l.Type {
 	case "control_request", "control_response", "control_cancel_request":
 		return
@@ -285,25 +273,6 @@ func (s *session) barrier(p *proc) *turn {
 		return nil
 	}
 	return s.turn
-}
-
-func (s *session) sent(data []byte) {
-	s.mu.Lock()
-	rawTurn := s.rawTurn
-	s.mu.Unlock()
-	s.record(rawTurn, "out", data)
-}
-
-func (s *session) record(turnID, direction string, data []byte) {
-	if raw := s.rt.cfg.Raw; raw != nil {
-		raw.Record(s.spec.SessionID, turnID, direction, bytes.Clone(data))
-	}
-}
-
-// isDelta is a streamed token delta, whose text the events already hold; its tool input and signature are in the
-// complete assistant frame.
-func isDelta(l line) bool {
-	return l.Type == "stream_event" && bytes.Contains(l.raw, []byte(`"type":"content_block_delta"`))
 }
 
 func controlError(id, message string) map[string]any {

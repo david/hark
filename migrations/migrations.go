@@ -47,7 +47,8 @@ func up(ctx context.Context, log *slog.Logger, db *sql.DB, path string, fsys fs.
 	if err != nil {
 		return err
 	}
-	if known := newest(provider.ListSources()); version > known {
+	known := newest(provider.ListSources())
+	if version > known {
 		return fmt.Errorf("the database %s is at version %d, but this hark only knows versions up to %d: a newer hark has used it. Install that hark or a newer one", path, version, known)
 	}
 	backedUp := ""
@@ -55,7 +56,7 @@ func up(ctx context.Context, log *slog.Logger, db *sql.DB, path string, fsys fs.
 	if err != nil {
 		return err
 	}
-	if pending && version > 0 {
+	if pending && version > 0 && !(version == vacuum-1 && known == vacuum) {
 		if backedUp, err = backup(ctx, log, db, path, version, now()); err != nil {
 			return err
 		}
@@ -77,6 +78,10 @@ func newest(sources []*goose.Source) int64 {
 	}
 	return version
 }
+
+// vacuum is the migration that only gives back space. Alone it needs no backup: it changes no data, and one that a
+// full disk stops would otherwise add a backup at every restart, until they push the good ones out.
+const vacuum = 20
 
 const keepBackups = 3
 

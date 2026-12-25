@@ -174,33 +174,6 @@ func TestEachImageFollowsItsMessageAfterItsTag(t *testing.T) {
 	}
 }
 
-type rawLines []string
-
-func (r *rawLines) Record(sessionID, turnID, direction string, data []byte) {
-	*r = append(*r, sessionID+" "+turnID+" "+direction+" "+string(data))
-}
-
-func TestLinesBetweenTurnsAreStoredWithNoTurnAndDeltasNotAtAll(t *testing.T) {
-	var raw rawLines
-	s := &session{rt: New(Config{Raw: &raw}), spec: runtimes.SessionSpec{SessionID: "s"}}
-	p := &proc{s: s}
-	s.proc = p
-	in := func(kind, data string) { s.received(p, line{envelope: envelope{Type: kind}, raw: []byte(data)}) }
-	in("system", "before")
-	s.rawTurn, s.turn = "t", &turn{inbox: newInbox()}
-	in("stream_event", `{"event":{"type":"content_block_delta"}}`)
-	in("stream_event", `{"event":{"type":"message_stop"}}`)
-	in("keep_alive", "alive")
-	in("result", "result")
-	in("system", "after")
-	s.sent([]byte("out"))
-
-	want := rawLines{"s  in before", `s t in {"event":{"type":"message_stop"}}`, "s t in result", "s  in after", "s  out out"}
-	if !reflect.DeepEqual(raw, want) {
-		t.Errorf("got %q, want %q", raw, want)
-	}
-}
-
 func fakeExecutable(t *testing.T, script string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "claude")

@@ -30,14 +30,8 @@ type Config struct {
 	InterruptGrace time.Duration
 	IdleTimeout    time.Duration
 
-	Raw RawLog
-
 	// Tee gets a copy of every line claude writes, for recording fixtures; it is not a hark.toml setting.
 	Tee io.Writer
-}
-
-type RawLog interface {
-	Record(sessionID, turnID, direction string, data []byte)
 }
 
 type Runtime struct {
