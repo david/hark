@@ -429,6 +429,7 @@ func TestAReplacedContextIsNotCompactedForItsOldSize(t *testing.T) {
 	h.turn(id, 1)
 	h.wantRequests(id, 0)
 	h.replaceContext(id)
+	h.looked()
 	h.clock.advance(55 * time.Minute)
 	h.wantRequests(id, 0)
 
