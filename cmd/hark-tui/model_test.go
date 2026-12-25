@@ -269,12 +269,12 @@ func TestEscInterruptsARunningTurnOnly(t *testing.T) {
 	f := &fakeAPI{interrupted: true}
 	m := testModel(t, f)
 	esc := tea.KeyPressMsg{Code: tea.KeyEscape}
-	if m.Update(esc); f.interrupts != 0 || !strings.Contains(m.snapshot, "· nothing to interrupt: the session is idle") {
+	if m.Update(esc); f.interrupts != 0 || !strings.Contains(m.snapshot, "status: nothing to interrupt: the session is idle") {
 		t.Errorf("Esc on an idle session:\n%s", m.snapshot)
 	}
 	m.events(client.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)})
 	_, cmd := m.Update(esc)
-	if !strings.Contains(m.snapshot, "· interrupting…") {
+	if !strings.Contains(m.snapshot, "status: interrupting…") {
 		t.Errorf("while interrupting:\n%s", m.snapshot)
 	}
 	m.Update(result(cmd))
@@ -283,11 +283,11 @@ func TestEscInterruptsARunningTurnOnly(t *testing.T) {
 	}
 	f.interrupted = false
 	m.Update(interruptedMsg{})
-	if !strings.Contains(m.snapshot, "· nothing to interrupt") {
+	if !strings.Contains(m.snapshot, "status: nothing to interrupt") {
 		t.Errorf("when the turn had already ended:\n%s", m.snapshot)
 	}
 	m.Update(interruptedMsg{err: errors.New("boom")})
-	if !strings.Contains(m.snapshot, "· interrupt failed: boom") {
+	if !strings.Contains(m.snapshot, "status: interrupt failed: boom") {
 		t.Errorf("when the interrupt failed:\n%s", m.snapshot)
 	}
 }
@@ -303,7 +303,7 @@ func TestAnInterruptWithoutAnAnswerFails(t *testing.T) {
 	m.events(client.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)})
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m.Update(result(cmd))
-	if !strings.Contains(m.snapshot, "· interrupt failed: no answer from the server") {
+	if !strings.Contains(m.snapshot, "status: interrupt failed: no answer from the server") {
 		t.Errorf("got:\n%s", m.snapshot)
 	}
 }
@@ -454,13 +454,11 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "00000000-0000-7000-8000-000000000001", Model: "opus"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
 	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
-	m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	for _, test := range []struct {
 		width int
 		want  []string
 	}{
-		{100, []string{"opus", "offline", "nothing to interrupt"}},
-		{60, []string{"offline", "nothing to"}},
+		{100, []string{"opus", "offline"}},
 		{25, []string{"offline"}},
 		{12, []string{"offline"}},
 	} {
@@ -481,9 +479,6 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 		t.Errorf("keys in the plain view's status: %q", status)
 	}
 	m.Update(streamMsg{state: client.Live})
-	if line := ansi.Strip(m.statusLine(60)); !strings.HasPrefix(line, "nothing to interrupt") {
-		t.Errorf("at 60 columns the notice is gone: %q", line)
-	}
 	m.press("pgup")
 	m.messages(1, 30)
 	m.press("pgup")
@@ -525,7 +520,7 @@ func TestAFailedMessageStaysWhereItWasSentAndCtrlRRetriesIt(t *testing.T) {
 	}
 	f.err, f.id = nil, "m10"
 	m.Update(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
-	if len(f.sent) != 1 || !strings.Contains(m.snapshot, "· can't retry until the connection is back") {
+	if len(f.sent) != 1 || !strings.Contains(m.snapshot, "status: can't retry until the connection is back") {
 		t.Fatalf("Ctrl-R before the stream is live sent %q:\n%s", f.sent, m.snapshot)
 	}
 	m.Update(streamMsg{state: client.Live})

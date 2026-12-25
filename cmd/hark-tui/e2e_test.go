@@ -544,7 +544,7 @@ func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {
 	a.tm.Send(tea.MouseClickMsg{X: 0, Y: 1, Button: tea.MouseLeft})
 	a.tm.Send(tea.MouseMotionMsg{X: 6, Y: 1, Button: tea.MouseLeft})
 	a.tm.Send(tea.MouseReleaseMsg{X: 6, Y: 1, Button: tea.MouseLeft})
-	a.waitFor(t, "status: sessions 1 · copied")
+	a.waitFor(t, "status: copied")
 	session, err := s.client().Session(t.Context(), a.id())
 	if err != nil || session.Cwd != s.cfg.Home || session.Home != s.cfg.Home {
 		t.Errorf("cwd %q, home %q, %v; want the server's home %s for both", session.Cwd, session.Home, err, s.cfg.Home)

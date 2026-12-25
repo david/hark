@@ -217,7 +217,7 @@ func TestTheInputWorksWhileTheSessionIsCreated(t *testing.T) {
 	m.typed(" first")
 	_, paste := m.Update(ctrlV)
 	_, create := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if !strings.Contains(m.snapshot, "you: [image 1] first (sending…)") || !strings.Contains(m.snapshot, "status: new session · creating the session…") || m.input.Value() != "" || len(m.draft) != 0 {
+	if !strings.Contains(m.snapshot, "you: [image 1] first (sending…)") || !strings.Contains(m.snapshot, "status: creating the session…") || m.input.Value() != "" || len(m.draft) != 0 {
 		t.Fatalf("input %q, got:\n%s", m.input.Value(), m.snapshot)
 	}
 	m.typed("next")
@@ -301,7 +301,7 @@ func TestTheStatusBarOfANewSessionShowsOnlyWhatIsForEverything(t *testing.T) {
 	drawn := fiveHourIcon + " 12% · " + weekIcon + " 34% · " + sessionsIcon + " 2 (1)"
 	bar("with counts and limits", all+" · new session", drawn+" · new session")
 	create := m.enter("hello")
-	bar("creating", all+" · new session · creating the session…", drawn+" · new session · creating the session…")
+	bar("creating", "creating the session…", "creating the session…")
 	m.Update(result(create))
 	bar("refused", all+" · new session", drawn+" · new session")
 

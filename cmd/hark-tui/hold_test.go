@@ -356,7 +356,7 @@ func TestClearingASelectionGoesBackToTheEndIfTheViewWasThere(t *testing.T) {
 		drag(t, m, x, y, x+4, y)
 		f.text("a1", late)
 		f.add("message-received.v1", `{"messageId":"another","from":"user","text":"below it"}`)
-		if m.view.AtBottom() || m.atEnd || !strings.Contains(m.snapshot, "new messages (End)") {
+		if m.view.AtBottom() || m.atEnd {
 			t.Fatalf("%s: set up: the view follows the end while text is selected", name)
 		}
 		clear(m)

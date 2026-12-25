@@ -45,11 +45,6 @@ func TestTheStatusBarCountsTheSessionsWorkersAndTheTopLevelSessions(t *testing.T
 	if line := ansi.Strip(m.statusLine(80)); !strings.HasPrefix(line, sessionsIcon+" 5 (3)   ") || !strings.HasSuffix(line, "   "+workersIcon+" 3 (1) · opus · "+battery100+" 100%") {
 		t.Errorf("the drawn bar: %q", line)
 	}
-	m.holdNotice("copied")
-	if status := m.statusText(); status != "sessions 5 (3) · copied   workers 3 (1) · opus · context 100%" {
-		t.Errorf("with a notice: %q", status)
-	}
-	m.holdNotice("")
 	m.lifecycle(ended("g1"))
 	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (2)   workers 3 · ") {
 		t.Errorf("after the grandchild's turn ended: %q", status)
@@ -101,22 +96,18 @@ func TestANarrowStatusBarDropsTheSessionCountBeforeTheWorkerCount(t *testing.T) 
 	m.lifecycle(created("s1", ""), created("c1", "s1"), started("c1"), created("t1", ""), started("t1"))
 	m.conn = ""
 	workers, sessions := workersIcon+" 1 (1)", sessionsIcon+" 2 (2)"
-	const notice = "copied"
 	tail := "opus · " + battery100 + " 100%"
 	right := workers + " · " + tail
-	left := sessions + " · " + notice
-	gap := strings.Repeat(" ", groupGap)
-	all := left + gap + right
+	all := sessions + strings.Repeat(" ", groupGap) + right
 	for _, c := range []struct {
 		width int
 		want  string
 	}{
 		{ansi.StringWidth(all), all},
-		{ansi.StringWidth(all) - 1, notice + strings.Repeat(" ", ansi.StringWidth(sessions+" · ")-1) + gap + right},
-		{ansi.StringWidth(notice+gap+right) - 1, notice + strings.Repeat(" ", ansi.StringWidth(workers+" · ")-1) + gap + tail},
-		{ansi.StringWidth(notice + gap + tail), notice + gap + tail},
+		{ansi.StringWidth(all) - 1, strings.Repeat(" ", ansi.StringWidth(all)-1-ansi.StringWidth(right)) + right},
+		{ansi.StringWidth(right) - 1, strings.Repeat(" ", ansi.StringWidth(workers+" · ")-1) + tail},
+		{ansi.StringWidth(tail), tail},
 	} {
-		m.holdNotice(notice)
 		if line := ansi.Strip(m.statusLine(c.width)); line != c.want {
 			t.Errorf("at %d columns:\ngot  %q\nwant %q", c.width, line, c.want)
 		}

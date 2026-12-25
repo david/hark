@@ -16,7 +16,25 @@ const noticeFor = 4 * time.Second
 
 type noticeExpired int
 
-// A segment's paint, if any, colours it once it fits.
+// The bottom row is a stack of areas: only the topmost with something to show is drawn, and it has the whole row. The
+// status bar is the lowest, and these cover it.
+type area struct {
+	text  string
+	paint paint
+}
+
+func (m *model) covering() area {
+	for _, a := range []area{
+		{m.notice, colored.status},
+	} {
+		if a.text != "" {
+			return a
+		}
+	}
+	return area{}
+}
+
+// A segment is an item of the status bar. Its paint, if any, colours it once it fits.
 type segment struct {
 	text  string
 	rank  int
@@ -25,14 +43,13 @@ type segment struct {
 }
 
 // Segments are placed in rank order, so a narrow bar drops the limits first, then the session count, the worker count,
-// the model and the context gauge, and only then cuts a notice, which answers what the user just did.
+// the model and the context gauge, and only then cuts the others.
 const (
-	noticeRank   = 3
-	contextRank  = 4
-	modelRank    = 5
-	workersRank  = 6
-	sessionsRank = 7
-	limitsRank   = 8
+	contextRank  = 3
+	modelRank    = 4
+	workersRank  = 5
+	sessionsRank = 6
+	limitsRank   = 7
 	minCut       = 8
 	groupGap     = 3
 )
@@ -80,9 +97,6 @@ func (m *model) segments(drawn bool) []segment {
 	if !m.atEnd && m.seen != m.conv.Revision() {
 		segments = append(segments, segment{text: "↓ new messages (End)"})
 	}
-	if m.notice != "" {
-		segments = append(segments, segment{text: m.notice, rank: noticeRank})
-	}
 	if m.isNew() {
 		return segments
 	}
@@ -127,8 +141,12 @@ func (m *model) context(drawn bool) segment {
 	return s
 }
 
-// statusText is the status as the plain view prints it: the left group, a gap, then the right group.
+// statusText is the bottom row as the plain view prints it. The status bar is the left group, a gap, then the right
+// group.
 func (m *model) statusText() string {
+	if a := m.covering(); a.text != "" {
+		return a.text
+	}
 	segments := m.segments(false)
 	texts := make([]string, len(segments))
 	for i, s := range segments {
@@ -158,11 +176,15 @@ func sides(segments []segment, shown []string) (left, right []string) {
 	return left, right
 }
 
-// statusLine fills width: the left group at its start and the right group at its end, at least groupGap blank columns
-// apart. Segments are placed by rank. The left group's are cut or dropped where they don't fit, up to a notice; from
-// the context gauge on, the first rank that doesn't fit is dropped whole, with every rank after it. So one limit never
-// shows without the other, which would look like an account that has only that one.
+// statusLine is the bottom row as drawn, at most width wide. The status bar has the left group at its start and the
+// right group at its end, at least groupGap blank columns apart. Segments are placed by rank. Those before the context
+// gauge are cut or dropped where they don't fit; from the gauge on, the first rank that doesn't fit is dropped whole,
+// with every rank after it. So one limit never shows without the other, which would look like an account that has only
+// that one.
 func (m *model) statusLine(width int) string {
+	if a := m.covering(); a.text != "" {
+		return a.paint(ansi.Truncate(a.text, width, "…"))
+	}
 	segments := m.segments(true)
 	shown := make([]string, len(segments))
 	used := func() int {
@@ -173,7 +195,7 @@ func (m *model) statusLine(width int) string {
 		}
 		return n
 	}
-	for rank := 0; rank <= noticeRank; rank++ {
+	for rank := range contextRank {
 		for i, s := range segments {
 			if s.rank != rank {
 				continue

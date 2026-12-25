@@ -1102,7 +1102,7 @@ func (m *model) box() []string {
 	return rows
 }
 
-// The status bar is plain text on the terminal's own background, a space in from each side.
+// The bottom row is plain text on the terminal's own background, a space in from each side.
 func (m *model) statusRow() string {
 	line := m.statusLine(max(0, m.width-2))
 	return " " + line + strings.Repeat(" ", max(0, m.width-2-ansi.StringWidth(line))) + " "

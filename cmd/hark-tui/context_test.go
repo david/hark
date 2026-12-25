@@ -99,39 +99,35 @@ func TestTheModelAndTheContextSitAtTheRightAndANarrowBarDropsThemFirst(t *testin
 	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1", Model: "claude-opus-4-7"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	m.Update(streamMsg{state: client.Live})
-	const notice = "copied 1234 characters to the clipboard"
 	right := "claude-opus-4-7 · " + battery100 + " 100%"
 	gauge := battery100 + " 100%"
 	for _, c := range []struct {
 		width       int
-		notice      bool
+		conn        string
 		left, right string
 	}{
-		{80, false, "", right},
-		{20, false, "", gauge},
-		{5, false, "", ""},
-		{90, true, notice, right},
-		{60, true, notice, gauge},
-		{45, true, notice, ""},
-		{30, true, "copied 1234 characters to the…", ""},
+		{80, "", "", right},
+		{20, "", "", gauge},
+		{5, "", "", ""},
+		{40, "disconnected", "disconnected", right},
+		{25, "disconnected", "disconnected", gauge},
+		{15, "disconnected", "disconnected", ""},
+		{10, "disconnected", "disconnec…", ""},
 	} {
-		m.notice = ""
-		if c.notice {
-			m.holdNotice(notice)
-		}
+		m.conn = c.conn
 		line := ansi.Strip(m.statusLine(c.width))
 		want := c.left
 		if c.right != "" {
 			want += strings.Repeat(" ", c.width-ansi.StringWidth(c.left)-ansi.StringWidth(c.right)) + c.right
 		}
 		if line != want {
-			t.Errorf("at %d columns, notice %v:\ngot  %q\nwant %q", c.width, c.notice, line, want)
+			t.Errorf("at %d columns, %q:\ngot  %q\nwant %q", c.width, c.conn, line, want)
 		}
 		if c.right != "" && !strings.Contains(line, strings.Repeat(" ", groupGap)+strings.Split(c.right, " ")[0]) {
 			t.Errorf("at %d columns the groups are under %d columns apart: %q", c.width, groupGap, line)
 		}
 	}
-	m.notice = ""
+	m.conn = ""
 	if row := ansi.Strip(m.statusRow()); row != strings.Repeat(" ", 100-1-ansi.StringWidth(right))+right+" " {
 		t.Errorf("the row doesn't keep a column free at each side: %q", row)
 	}

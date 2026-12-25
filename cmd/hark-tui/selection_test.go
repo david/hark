@@ -57,7 +57,7 @@ func TestDraggingSelectsTextHighlightsItAndCopiesIt(t *testing.T) {
 	if want := []string{"alpha beta\n\ngamma"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
-	if !strings.Contains(m.snapshot, "· copied") {
+	if !strings.Contains(m.snapshot, "\nstatus: copied") {
 		t.Errorf("no notice:\n%s", m.snapshot)
 	}
 	view := m.view.View()
@@ -80,7 +80,7 @@ func TestACopyTheLocalToolRefusesSaysSo(t *testing.T) {
 	m.copier = func(string) error { return errors.New("boom") }
 	m.events(received(1, "m1", "alpha beta"))
 	drag(t, m, 0, 1, 8, 1)
-	if !strings.Contains(m.snapshot, "· copied with OSC 52 only: boom") {
+	if !strings.Contains(m.snapshot, "\nstatus: copied with OSC 52 only: boom") {
 		t.Errorf("got:\n%s", m.snapshot)
 	}
 }
