@@ -45,7 +45,10 @@ Keys:
   Ctrl-R                        send the latest message that wasn't sent again,
                                 once the stream is live and caught up
   Esc                           interrupt the running turn
-  PgUp, PgDn, the mouse wheel   scroll; scrolled up, the view stays put
+  PgUp, PgDn, the mouse wheel   scroll; scrolled up, the view stays put; your
+                                message that the replies on screen answer
+                                stays at the top, cut to two lines, unless
+                                the window is short
   End (empty input), Ctrl-End   go back to the end, and follow it again
   drag with the mouse           select text and copy it to the clipboard
                                 (OSC 52, and wl-copy or xclip when there is

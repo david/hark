@@ -432,8 +432,9 @@ type placement struct {
 func (m *model) fetch() tea.Cmd {
 	var cmds []tea.Cmd
 	top, bottom := m.view.YOffset()-thumbGap-thumbRows, m.view.YOffset()+m.view.Height()+thumbGap+thumbRows
+	s := m.stuck()
 	for _, p := range m.placed {
-		if p.line < top || p.line > bottom || m.thumbs[p.id] != nil {
+		if (p.line < top || p.line > bottom) && !s.holds(p.line) || m.thumbs[p.id] != nil {
 			continue
 		}
 		m.thumbs[p.id] = &thumb{}
@@ -464,16 +465,16 @@ func (m *model) fetched(msg thumbMsg) {
 	t.img, t.done = msg.img, true
 }
 
-// images are the thumbnails on screen: the conversation's, cut off at the viewport's edges, and the draft's in the
+// images are the thumbnails on screen: the conversation's, cut off at the viewport's edges and at what sticks, and the draft's in the
 // input's box.
 func (m *model) images() []tea.Image {
 	var images []tea.Image
 	height := m.view.Height()
-	clip := image.Rect(0, 0, m.width, height)
+	s := m.stuck()
 	for _, p := range m.placed {
-		y := p.line - m.view.YOffset()
+		y, clip := m.pictureAt(s, p)
 		t := m.thumbs[p.id]
-		if y+p.rows <= 0 || y >= height || t == nil || t.img == nil {
+		if y+p.rows <= clip.Min.Y || y >= clip.Max.Y || t == nil || t.img == nil {
 			continue
 		}
 		images = append(images, tea.Image{Image: t.img, Key: p.id, X: p.x, Y: y, Width: p.cols, Height: p.rows, Clip: &clip})

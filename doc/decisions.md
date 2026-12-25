@@ -416,6 +416,12 @@ by accident.
   hide a line of a pasted log. Your message copies as it shows, like a reply:
   mapping what is drawn back to its source took more code than it was worth. No chroma: +5.3 MB, and its themes
   bring that problem back.
+- Your message that sticks at the top is drawn over the view's first rows, never
+  given rows of its own: the content keeps its place, so the reply doesn't jump
+  as the message shrinks, or when one takes another's place. Whatever maps a
+  screen row to a line of the content must therefore ask what sticks. A drag
+  stays on the side it began on, the message or what is below it, or it would
+  copy the text hidden between them.
 - Image thumbnails are Bubble Tea's own `View.Images`, which uses kitty's
   Unicode placeholders, so they scroll with the text and survive redraws, and
   falls back to other protocols or half-blocks elsewhere; the TUI places
