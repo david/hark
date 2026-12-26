@@ -466,23 +466,24 @@ func (m *Manager) newWorker(id events.SessionID) (*worker, error) {
 	return &worker{sessionID: id, ctx: ctx, cancel: cancel, turn: turn, said: make(chan said, 1), done: make(chan struct{})}, nil
 }
 
+// killed stops the session's turn, and then ends the processes its turns left running. A running command is the runner's
+// to stop, so that it is recorded as interrupted: the worker wakes the next pass once it's gone.
 func (m *Manager) killed(id events.SessionID, by caller) {
 	m.mu.Lock()
 	m.tokens.revoke(id)
 	m.forgetWindows(id)
+	if w := m.workers[id]; w != nil {
+		m.mu.Unlock()
+		m.stop(w, by)
+		return
+	}
 	groups := m.groups[id]
 	delete(m.groups, id)
 	if len(groups) > 0 {
 		m.wg.Go(func() { executor.KillGroups(groups) })
 	}
-	w := m.workers[id]
-	if w == nil {
-		m.stopRunner(id)
-	}
+	m.stopRunner(id)
 	m.mu.Unlock()
-	if w != nil {
-		m.stop(w, by)
-	}
 }
 
 // archived revokes the session's token, kills the processes its turns left running and stops its runner; the next turn
