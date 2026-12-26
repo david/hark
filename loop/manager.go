@@ -2,7 +2,6 @@ package loop
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"log/slog"
 	"slices"
 	"sync"
@@ -27,8 +26,8 @@ type Config struct {
 	Store *core.EventStore
 	// Transients gets the events that are never stored.
 	Transients *core.Transients
-	// Runtimes has the settings of each runtime that sessions can run on, for the runner that opens it.
-	Runtimes map[events.RuntimeName]jsontext.Value
+	// Runtimes are those that sessions can run on.
+	Runtimes []events.RuntimeName
 	// StopTimeout is how long a runner that was told to stop may take before it is killed: longer than it needs to kill
 	// a runtime and a command that don't end by themselves.
 	StopTimeout time.Duration
@@ -50,7 +49,7 @@ type Config struct {
 	DataDir  string
 	// DBFile tells the database's file from a copy of it.
 	DBFile string
-	// ConfigFile is the server's hark.toml, whose path a run gets.
+	// ConfigFile is the server's hark.toml, whose path runners and runs get, empty when it had none.
 	ConfigFile string
 	MaxOutput  int64
 	Middleware []protocol.Middleware

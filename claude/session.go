@@ -284,13 +284,17 @@ func (s *session) ensureProc(ctx context.Context) (*proc, error) {
 		// The checkpoint dates from Open, so a session never starts a second claude; the loop opens a new session.
 		return nil, errors.New("claude exited before the turn reached it")
 	}
+	rt, err := s.rt.launcher()
+	if err != nil {
+		return nil, err
+	}
 	resume := s.spec.Resume
 	fresh := start{sessionID: uuid.NewV7().String(), bind: "new", note: resume.Note}
 	if resume.Checkpoint != "" {
 		fresh.bind, fresh.told = "checkpoint", resume.Checkpoint
 	}
-	if claudeID == "" || !s.rt.hasTranscript(claudeID) {
-		return s.startProc(ctx, fresh)
+	if claudeID == "" || !rt.hasTranscript(claudeID) {
+		return s.startProc(ctx, rt, fresh)
 	}
 	resumed := start{sessionID: claudeID, resume: true}
 	if resume.Copy {
@@ -299,16 +303,16 @@ func (s *session) ensureProc(ctx context.Context) (*proc, error) {
 	if resume.Start != "" {
 		resumed.bind, resumed.note, resumed.told = resume.Start, resume.Note, resume.Briefing
 	}
-	p, err := s.startProc(ctx, resumed)
+	p, err = s.startProc(ctx, rt, resumed)
 	if errors.Is(err, errRefused) {
 		s.rt.cfg.Log.Warn("claude refused to resume; starting a new Claude session from hark's history", "session", s.spec.SessionID, "err", err)
-		return s.startProc(ctx, fresh)
+		return s.startProc(ctx, rt, fresh)
 	}
 	return p, err
 }
 
-func (s *session) startProc(ctx context.Context, start start) (*proc, error) {
-	p, err := s.spawn(start)
+func (s *session) startProc(ctx context.Context, rt *Runtime, start start) (*proc, error) {
+	p, err := s.spawn(rt, start)
 	if err != nil {
 		return nil, err
 	}

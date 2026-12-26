@@ -7,7 +7,10 @@ import (
 	"strings"
 )
 
-var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID", "HARK_CONFIG"}
+// MaxOutputVariable has the server's limit of a command's output, in bytes, for a program that hark run starts.
+const MaxOutputVariable = "HARK_MAX_OUTPUT"
+
+var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID", "HARK_CONFIG", MaxOutputVariable}
 
 // CommandEnv is what every command that hark runs gets: the server's environment, without what belongs to one session or
 // to the server alone.

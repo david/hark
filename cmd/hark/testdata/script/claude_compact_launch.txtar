@@ -54,7 +54,7 @@ exec sh -c 'echo "[claude.env" >> settings/hark.toml; echo "BROKEN = hunter2" >>
 exec sh say.sh three
 exec sh compact.sh
 exec sh -c 'jq -r .data.stderr ended.json'
-stdout '^error: the server''s settings in .*/settings/hark.toml have a mistake; hark server run says which$'
+stdout '^error: .*/settings/hark.toml: toml: line 10 can''t be read'
 kill -INT serve
 wait serve
 ! grep hunter2 log

@@ -2,16 +2,15 @@ package server
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -19,21 +18,21 @@ import (
 	"time"
 	"uuid"
 
-	"hark/claude"
-	"hark/config"
 	"hark/core"
 	"hark/events"
 	"hark/loop"
 	"hark/migrations"
 	"hark/prompt"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 )
 
+// Runtime is one that sessions can run on.
 type Runtime struct {
+	// Program has the runtime, and is in the directory of HarkPath. It is hark itself when it is empty.
+	Program       string
 	DefaultModel  events.ModelName
 	DefaultEffort events.Effort
-	// Settings are what its runners get.
-	Settings jsontext.Value
 }
 
 // Version says which build of hark the server is.
@@ -43,18 +42,19 @@ type Version struct {
 }
 
 type Config struct {
-	Version       Version
-	Socket, DB    string
-	Listen        string
-	Listener      net.Listener
-	ServerToken   string
-	DefaultModel  events.ModelName
-	DefaultEffort events.Effort
-	Claude        claude.Config
-	// IdleTimeout is how long a session's runner, and its claude, wait for the next turn, 5 minutes when it is 0.
+	Version     Version
+	Socket, DB  string
+	Listen      string
+	Listener    net.Listener
+	ServerToken string
+	// DefaultRuntime is that of a session that names none.
+	DefaultRuntime events.RuntimeName
+	Runtimes       map[events.RuntimeName]Runtime
+	// IdleTimeout is how long a session's runner, and its runtime, wait for the next turn, 5 minutes when it is 0.
 	IdleTimeout time.Duration
 	BasePrompt  events.SystemPrompt
-	// ConfigFile is the hark.toml the settings come from, for the programs that hark run starts.
+	// ConfigFile is the hark.toml the settings come from, for the sessions' runtimes and the programs that hark run
+	// starts. It is empty when there was none.
 	ConfigFile       string
 	SystemPromptFile string
 	NewID            func() uuid.UUID
@@ -130,17 +130,14 @@ func Run(ctx context.Context, cfg Config) error {
 	store := core.NewEventStore(db, cfg.Now)
 	transients := core.NewTransients(cfg.Now)
 	windows := core.NewWindows(cfg.Now)
-	available, err := cfg.runtimes()
-	if err != nil {
-		return err
-	}
-	settings := map[events.RuntimeName]jsontext.Value{}
-	for name, runtime := range available {
-		settings[name] = runtime.Settings
+	for name := range cfg.Runtimes {
+		if _, err := cfg.runnerProgram(name.String()); err != nil {
+			cfg.Log.Warn("sessions on this runtime will fail until its program is installed", "runtime", name, "error", err)
+		}
 	}
 	maxOutput := cfg.MaxOutput
 	if maxOutput == 0 {
-		maxOutput = config.DefaultMaxOutput
+		maxOutput = bash.DefaultMaxOutput
 	}
 	dbFile, err := fileID(cfg.DB)
 	if err != nil {
@@ -149,7 +146,7 @@ func Run(ctx context.Context, cfg Config) error {
 	manager, err := loop.Start(context.WithoutCancel(ctx), loop.Config{
 		Store:       store,
 		Transients:  transients,
-		Runtimes:    settings,
+		Runtimes:    slices.Collect(maps.Keys(cfg.Runtimes)),
 		Launch:      cfg.launch,
 		IdleTimeout: cfg.IdleTimeout,
 		NewID:       cfg.NewID,
@@ -172,10 +169,11 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 
-	if _, _, err := prompt.Render(cfg.SystemPromptFile, cfg.BasePrompt.String(), prompt.Loaded{}, prompt.Data{TopLevel: true, Runtime: "claude-code", Model: cfg.DefaultModel.String(), Effort: cfg.DefaultEffort.String(), Cwd: cfg.Home}); err != nil {
+	runtime := cfg.Runtimes[cfg.DefaultRuntime]
+	if _, _, err := prompt.Render(cfg.SystemPromptFile, cfg.BasePrompt.String(), prompt.Loaded{}, prompt.Data{TopLevel: true, Runtime: cfg.DefaultRuntime.String(), Model: runtime.DefaultModel.String(), Effort: runtime.DefaultEffort.String(), Cwd: cfg.Home}); err != nil {
 		cfg.Log.Warn("the system prompt template doesn't render; new sessions are refused until it does", "error", err)
 	}
-	handler := untilStopped(ctx, cfg, routes(cfg, available, store, transients, windows, manager))
+	handler := untilStopped(ctx, cfg, routes(cfg, store, transients, windows, manager))
 	servers := []*http.Server{{Handler: socketRoutes(ctx, handler, cfg, manager)}}
 	listeners := []net.Listener{listener}
 	logged := []any{"socket", cfg.Socket}
@@ -302,33 +300,4 @@ func listen(socket string) (*net.UnixListener, error) {
 		return nil, err
 	}
 	return listener, nil
-}
-
-var (
-	claudeCode, _    = events.ParseRuntimeName("claude-code")
-	scriptedName, _  = events.ParseRuntimeName("scripted")
-	scriptedModel, _ = events.ParseModelName("scripted")
-)
-
-func (cfg Config) runtimes() (map[events.RuntimeName]Runtime, error) {
-	claude := cfg.Claude
-	if claude.MaxOutput == 0 {
-		claude.MaxOutput = cfg.MaxOutput
-	}
-	if claude.Path == "" {
-		claude.Path = "claude"
-	}
-	if path, err := exec.LookPath(claude.Path); err == nil {
-		claude.Path = path
-	} else {
-		cfg.Log.Warn("claude was not found; sessions on the claude-code runtime will fail until it is installed", "path", claude.Path)
-	}
-	settings, err := protocol.Encode(claude)
-	if err != nil {
-		return nil, err
-	}
-	return map[events.RuntimeName]Runtime{
-		claudeCode:   {DefaultModel: cfg.DefaultModel, DefaultEffort: cfg.DefaultEffort, Settings: settings},
-		scriptedName: {DefaultModel: scriptedModel, DefaultEffort: events.DefaultEffort(), Settings: jsontext.Value("{}")},
-	}, nil
 }

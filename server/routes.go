@@ -39,15 +39,14 @@ import (
 
 type api struct {
 	cfg        Config
-	runtimes   map[events.RuntimeName]Runtime
 	store      *core.EventStore
 	transients *core.Transients
 	windows    *core.Windows
 	manager    *loop.Manager
 }
 
-func routes(cfg Config, runtimes map[events.RuntimeName]Runtime, store *core.EventStore, transients *core.Transients, windows *core.Windows, manager *loop.Manager) http.Handler {
-	a := &api{cfg: cfg, runtimes: runtimes, store: store, transients: transients, windows: windows, manager: manager}
+func routes(cfg Config, store *core.EventStore, transients *core.Transients, windows *core.Windows, manager *loop.Manager) http.Handler {
+	a := &api{cfg: cfg, store: store, transients: transients, windows: windows, manager: manager}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sessions", a.handle(a.createSession))
 	mux.HandleFunc("GET /sessions", a.handle(a.listSessions))
@@ -152,13 +151,13 @@ type resolved struct {
 func (a *api) resolveCreation(body creation) (resolved, error) {
 	var out resolved
 	var err error
-	out.runtime = claudeCode
+	out.runtime = a.cfg.DefaultRuntime
 	if body.Runtime != "" {
 		if out.runtime, err = events.ParseRuntimeName(body.Runtime); err != nil {
 			return out, badRequest(err)
 		}
 	}
-	entry, ok := a.runtimes[out.runtime]
+	entry, ok := a.cfg.Runtimes[out.runtime]
 	if !ok {
 		return out, badRequest(fmt.Errorf("unknown runtime %q (available: %s)", out.runtime, a.runtimeNames()))
 	}
@@ -766,7 +765,7 @@ func (a *api) unsubscribeSession(w http.ResponseWriter, r *http.Request, c calle
 
 func (a *api) runtimeNames() string {
 	var names []string
-	for name := range maps.Keys(a.runtimes) {
+	for name := range maps.Keys(a.cfg.Runtimes) {
 		names = append(names, name.String())
 	}
 	slices.Sort(names)

@@ -39,11 +39,11 @@ exec=$(sed -n 's/^PPid:\t//p' /proc/$(cat command.pid)/status)
 command=$(sed -n 's/^PPid:\t//p' /proc/$exec/status)
 cat .fake-claude/log/1/pid command.pid > pids
 printf '%s\n' $claude $exec $command >> pids
-cat /proc/$claude/comm /proc/$command/comm | grep -c '^hark-runner$'
+cat /proc/$claude/comm /proc/$command/comm | grep -cE '^hark-(claude|runner)$'
 -- kill.sh --
 # The runners, not what they started.
 for p in $(tail -n 3 pids); do
-  grep -q '^hark-runner$' /proc/$p/comm && kill -KILL $p
+  grep -qE '^hark-(claude|runner)$' /proc/$p/comm && kill -KILL $p
 done
 exit 0
 -- gone.sh --

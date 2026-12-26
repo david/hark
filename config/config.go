@@ -3,10 +3,8 @@ package config
 import (
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,19 +18,18 @@ import (
 const SystemPromptName = "system-prompt.md"
 
 const (
-	// Large results fill contexts and cost money. Errors show at the end, so a cut keeps both ends.
-	DefaultMaxOutput = 30 << 10
 	DefaultTextFlush = 150 * time.Millisecond
 )
 
 type Config struct {
+	// Found is whether there is a hark.toml. Without one, all else is the defaults.
+	Found         bool
 	Server        Server
 	Middleware    []protocol.Middleware
 	MaxOutput     int64
 	ContextFiles  []string
 	ContextSkills []string
 	TextFlush     time.Duration
-	Claude        Claude
 }
 
 // Server is the [server] section. An empty field isn't set in the file.
@@ -43,29 +40,24 @@ type Server struct {
 	Socket    string
 	DB        string
 	ExtraPath []settings.Dir
-}
-
-// Claude is the [claude] section. An empty Path means the default, "claude" on PATH.
-type Claude struct {
-	Path        string
-	Env         []string
+	// IdleTimeout is how long a session's process waits for its next turn.
 	IdleTimeout time.Duration
-	ConfigDir   string
 }
 
 func Default() Config {
-	return Config{MaxOutput: DefaultMaxOutput, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Claude: Claude{IdleTimeout: 5 * time.Minute}}
+	return Config{MaxOutput: bash.DefaultMaxOutput, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Server: Server{IdleTimeout: 5 * time.Minute}}
 }
 
 // file has each table as it is written.
 type file struct {
 	Server struct {
-		Listen    string         `toml:"listen"`
-		Model     string         `toml:"model"`
-		Effort    string         `toml:"effort"`
-		Socket    string         `toml:"socket"`
-		DB        string         `toml:"db"`
-		ExtraPath []settings.Dir `toml:"extra-path"`
+		Listen      string         `toml:"listen"`
+		Model       string         `toml:"model"`
+		Effort      string         `toml:"effort"`
+		Socket      string         `toml:"socket"`
+		DB          string         `toml:"db"`
+		ExtraPath   []settings.Dir `toml:"extra-path"`
+		IdleTimeout string         `toml:"idle-timeout"`
 	}
 	Bash struct {
 		Middleware []any  `toml:"middleware"`
@@ -78,13 +70,6 @@ type file struct {
 	Stream struct {
 		TextFlush string `toml:"text-flush"`
 	}
-	Claude struct {
-		Path string `toml:"path"`
-		// Env is any, as toml takes what is no table for an empty map[string]string.
-		Env         any    `toml:"env"`
-		IdleTimeout string `toml:"idle-timeout"`
-		ConfigDir   string `toml:"config-dir"`
-	}
 }
 
 func Load(path string, explicit bool) (Config, error) {
@@ -93,13 +78,13 @@ func Load(path string, explicit bool) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	cfg.Found = set.Found
 	var raw file
 	for _, err := range []error{
 		set.Table("server", &raw.Server),
 		set.Table("bash", &raw.Bash, "middleware"),
 		set.Table("context", &raw.Context),
 		set.Table("stream", &raw.Stream),
-		set.Table("claude", &raw.Claude, "env"),
 	} {
 		if err != nil {
 			return Config{}, err
@@ -131,14 +116,12 @@ func Load(path string, explicit bool) (Config, error) {
 			return Config{}, fmt.Errorf("%s: stream.text-flush: %w", path, err)
 		}
 	}
-	if err := loadClaude(&cfg.Claude, raw, set); err != nil {
-		return Config{}, fmt.Errorf("%s: %w", path, err)
-	}
 	return cfg, nil
 }
 
 func loadServer(raw file, set *settings.Tables) (Server, error) {
-	s := Server(raw.Server)
+	r := raw.Server
+	s := Server{Listen: r.Listen, Model: r.Model, Effort: r.Effort, Socket: r.Socket, DB: r.DB, ExtraPath: r.ExtraPath, IdleTimeout: Default().Server.IdleTimeout}
 	if s.Listen != "" {
 		if _, _, err := net.SplitHostPort(s.Listen); err != nil {
 			return Server{}, fmt.Errorf("server.listen: %q is not host:port", s.Listen)
@@ -160,45 +143,14 @@ func loadServer(raw file, set *settings.Tables) (Server, error) {
 	if set.Has("server", "db") && !filepath.IsAbs(s.DB) {
 		return Server{}, fmt.Errorf("server.db: %q is not an absolute path", s.DB)
 	}
-	return s, nil
-}
-
-// loadClaude never names a value: the table may hold secrets, and one may be in the wrong place.
-func loadClaude(c *Claude, raw file, set *settings.Tables) error {
-	if set.Has("claude", "path") {
-		if strings.TrimSpace(raw.Claude.Path) == "" {
-			return errors.New("claude.path is blank")
-		}
-		c.Path = raw.Claude.Path
-	}
-	env, ok := raw.Claude.Env.(map[string]any)
-	if set.Has("claude", "env") && !ok {
-		return errors.New("claude.env is not a table")
-	}
-	for _, name := range slices.Sorted(maps.Keys(env)) {
-		if name == "" || strings.Contains(name, "=") {
-			return errors.New(`claude.env: a variable's name is empty or has a "=" in it`)
-		}
-		value, ok := env[name].(string)
-		if !ok {
-			return fmt.Errorf("claude.env.%s is not a string", name)
-		}
-		c.Env = append(c.Env, name+"="+value)
-	}
-	if set.Has("claude", "config-dir") {
-		if !filepath.IsAbs(raw.Claude.ConfigDir) {
-			return errors.New("claude.config-dir is not an absolute path")
-		}
-		c.ConfigDir = raw.Claude.ConfigDir
-	}
-	if set.Has("claude", "idle-timeout") {
-		d, err := parseDuration(raw.Claude.IdleTimeout)
+	if set.Has("server", "idle-timeout") {
+		d, err := parseDuration(r.IdleTimeout)
 		if err != nil || d == 0 {
-			return errors.New("claude.idle-timeout: want a positive Go duration such as 5m")
+			return Server{}, fmt.Errorf("server.idle-timeout: %q is not a positive Go duration such as 5m", r.IdleTimeout)
 		}
-		c.IdleTimeout = d
+		s.IdleTimeout = d
 	}
-	return nil
+	return s, nil
 }
 
 func parseEntry(value any) (protocol.Middleware, error) {

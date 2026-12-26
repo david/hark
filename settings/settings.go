@@ -21,15 +21,15 @@ const (
 	TokenCredential      = "hark-server-token"
 )
 
-// The top-level tables of hark.toml. PolicyTables are checked by the program they are named after.
+// The top-level tables of hark.toml. Each program checks its own, and ProgramTables are those that the server doesn't.
 var (
-	ServerTables = []string{"server", "bash", "context", "stream", "claude"}
-	PolicyTables = []string{"compactor", "titler"}
+	ServerTables  = []string{"server", "bash", "context", "stream"}
+	ProgramTables = []string{"claude", "compactor", "titler"}
 )
 
 // CheckTables refuses a table no program reads: a misspelt one would silently leave its program on the defaults.
 func CheckTables(meta toml.MetaData) error {
-	known := slices.Concat(ServerTables, PolicyTables)
+	known := slices.Concat(ServerTables, ProgramTables)
 	var unknown []string
 	for _, key := range meta.Keys() {
 		if !slices.Contains(known, key[0]) && !slices.Contains(unknown, key[0]) {
@@ -112,6 +112,9 @@ func (p Program[T]) parseFlags(args []string, opts *T) (config string, err error
 
 // Tables are those of a hark.toml. Each program reads only its own, so a mistake inside another's doesn't stop it.
 type Tables struct {
+	// Found is whether there is such a file.
+	Found bool
+
 	path   string
 	meta   toml.MetaData
 	tables map[string]toml.Primitive
@@ -136,6 +139,7 @@ func Read(path string, explicit bool) (*Tables, error) {
 	if err != nil {
 		return nil, f.failed(err)
 	}
+	f.Found = true
 	return f, nil
 }
 
@@ -162,6 +166,9 @@ func (f *Tables) Table(name string, into any, checked ...string) error {
 	}
 	return nil
 }
+
+// Empty says whether the file has no table, or there is none.
+func (f *Tables) Empty() bool { return len(f.tables) == 0 }
 
 // Has says whether the file sets the key of the table.
 func (f *Tables) Has(table, key string) bool { return f.meta.IsDefined(table, key) }

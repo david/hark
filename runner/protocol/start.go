@@ -6,10 +6,13 @@ import "encoding/json/jsontext"
 type Start struct {
 	Contact
 
-	// Settings are the runtime's own.
-	Runtime  string         `json:"runtime"`
-	Settings jsontext.Value `json:"settings"`
-	Session  Session        `json:"session"`
+	// Runtime is the name of the one to run, as a program may have several.
+	Runtime string `json:"runtime"`
+	// ConfigFile is the path of the hark.toml that the server read when it started, empty when there was none. So one that
+	// is missing now is an error, not a reason to run on defaults. hark-claude has a table of its own in it. Another
+	// program can't just add one: hark's programs refuse a table that they don't know.
+	ConfigFile string  `json:"configFile"`
+	Session    Session `json:"session"`
 
 	// Token and Parent are what the session's commands get as HARK_SESSION_TOKEN and HARK_PARENT_ID, the last empty
 	// when no session spawned it.

@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -138,5 +140,58 @@ func TestTheSettingsPackageUsesNothingFromHark(t *testing.T) {
 	}
 	if !slices.Contains(deps, "hark/settings") {
 		t.Errorf("go list didn't list hark/settings: %v", deps)
+	}
+}
+
+// Claude Code is one runtime of several, in programs of its own, which are to be able to leave this repository.
+func TestTheServerKnowsNothingOfClaude(t *testing.T) {
+	deps := goList(t, "-deps", ".")
+	for _, dep := range deps {
+		if dep == "hark/claude" || strings.HasPrefix(dep, "hark/claude/") {
+			t.Errorf("hark depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/server") {
+		t.Errorf("go list didn't list hark/server: %v", deps)
+	}
+	read := 0
+	for _, dir := range []string{"server", "loop", "config"} {
+		files, err := filepath.Glob("../../" + dir + "/*.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			read++
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, line := range strings.Split(string(data), "\n") {
+				if strings.Contains(strings.ToLower(line), "claude") {
+					t.Errorf("%s:%d mentions Claude: %s", file, i+1, strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+	if read < 10 {
+		t.Errorf("only %d files were read", read)
+	}
+}
+
+func TestTheClaudeProgramsUseOnlyTheRunnerKitTheClientAndSettings(t *testing.T) {
+	deps := goList(t, "-deps", "-test", "-f", "{{.ImportPath}}", "hark/claude/...", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact")
+	for _, dep := range deps {
+		allowed := slices.ContainsFunc([]string{"hark/claude", "hark/runner", "hark/client", "hark/settings", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact"}, func(name string) bool {
+			return dep == name || strings.HasPrefix(dep, name+"/") || strings.HasPrefix(dep, name+".") || strings.HasPrefix(dep, name+"_test")
+		})
+		if isHark(dep) && !allowed {
+			t.Errorf("the claude programs depend on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/claude/compact") || !slices.Contains(deps, "hark/cmd/hark-claude") {
+		t.Errorf("go list didn't list the claude programs: %v", deps)
 	}
 }

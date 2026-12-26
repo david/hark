@@ -11,19 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"hark/claude/claudetest"
-	"hark/harktest"
 	"hark/runner"
 	"hark/runner/protocol"
 )
-
-func TestMain(m *testing.M) {
-	harktest.NoRaceExitSleep()
-	if os.Getenv("CLAUDECODE_TEST_FAKE") != "" {
-		claudetest.Main()
-	}
-	os.Exit(m.Run())
-}
 
 // fakeRuntime runs the fake claude, whose sessions each cost what their recorded results say.
 type fakeRuntime struct {

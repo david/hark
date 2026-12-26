@@ -54,10 +54,10 @@ type line struct {
 	barrier chan struct{}
 }
 
-func (s *session) spawn(start start) (*proc, error) {
-	cmd := exec.Command(s.rt.cfg.Path, s.rt.args(s.spec, start)...)
+func (s *session) spawn(rt *Runtime, start start) (*proc, error) {
+	cmd := exec.Command(rt.cfg.Path, rt.args(s.spec, start)...)
 	cmd.Dir = s.spec.Cwd
-	cmd.Env = s.rt.env()
+	cmd.Env = rt.env()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -70,7 +70,7 @@ func (s *session) spawn(start start) (*proc, error) {
 	p := &proc{s: s, cmd: cmd, stdin: stdin, waiting: map[string]chan controlReply{}, done: make(chan struct{})}
 	cmd.Stderr = &p.stderr
 	if err := cmd.Start(); err != nil {
-		return nil, s.startError(err)
+		return nil, s.startError(rt, err)
 	}
 	s.host.Started(cmd.Process.Pid)
 	go p.read(stdout)
@@ -78,21 +78,25 @@ func (s *session) spawn(start start) (*proc, error) {
 }
 
 // A missing cwd fails Start with the same error as a missing executable, so each is looked at.
-func (s *session) startError(err error) error {
+func (s *session) startError(rt *Runtime, err error) error {
 	switch info, statErr := os.Stat(s.spec.Cwd); {
 	case errors.Is(statErr, fs.ErrNotExist):
 		return fmt.Errorf("session cwd %s does not exist", s.spec.Cwd)
 	case statErr == nil && !info.IsDir():
 		return fmt.Errorf("session cwd %s is not a directory", s.spec.Cwd)
 	}
-	path := s.rt.cfg.Path
+	path := rt.cfg.Path
 	if _, lookErr := exec.LookPath(path); errors.Is(lookErr, exec.ErrNotFound) || errors.Is(lookErr, fs.ErrNotExist) {
-		if path == "claude" || path == "" {
+		if path == "claude" {
 			return errors.New("claude not found on PATH (set [claude] path in hark.toml)")
 		}
-		return fmt.Errorf("claude not found at %s (set [claude] path in hark.toml)", path)
+		return errors.New("claude not found where [claude] path in hark.toml says")
 	}
-	return fmt.Errorf("starting claude: %w", err)
+	// Not the path, which is a setting's value.
+	if at := (*fs.PathError)(nil); errors.As(err, &at) {
+		err = at.Err
+	}
+	return fmt.Errorf("starting claude, which [claude] path in hark.toml names if it is set: %w", err)
 }
 
 func (p *proc) read(stdout io.Reader) {

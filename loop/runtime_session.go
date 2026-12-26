@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"slices"
 	"time"
 
 	"hark/core"
@@ -79,7 +80,7 @@ func replacedBriefing(ctx context.Context, store *core.EventStore, session event
 
 // takeCurrent returns the session's runner if the turn can go on in it. Otherwise it stops it, and waits until no runner
 // is on the runtime session that the turn starts from. For a copy that includes the original's, idle since the fork and
-// of no more use to it: Claude Code may save the last reply only as it exits.
+// of no more use to it: a runtime may save the last reply only as it exits.
 func (m *Manager) takeCurrent(ctx context.Context, id events.SessionID, resume protocol.Resume) (*liveRunner, error) {
 	m.mu.Lock()
 	if r := m.current[id]; r != nil && resume.Start == "" {
@@ -174,7 +175,7 @@ func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (session
 	}
 	spec.sharedTo = max(spec.sharedTo, created.ForkedFrom.Position())
 	spec.runtime = created.Runtime
-	if _, ok := m.cfg.Runtimes[spec.runtime]; !ok {
+	if !slices.Contains(m.cfg.Runtimes, spec.runtime) {
 		return sessionSpec{}, errors.New("this server has no runtime " + created.Runtime.String())
 	}
 	options := map[string]string{}

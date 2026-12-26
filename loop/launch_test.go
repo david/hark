@@ -2,7 +2,6 @@ package loop
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"errors"
 	"log/slog"
 	"os"
@@ -21,7 +20,7 @@ func startOn(t *testing.T, cfg Config, runtime runner.Runtime) *Manager {
 	t.Helper()
 	var m *Manager
 	started := make(chan struct{})
-	cfg.Runtimes = map[events.RuntimeName]jsontext.Value{storetest.Must(events.ParseRuntimeName("scripted")): jsontext.Value("{}")}
+	cfg.Runtimes = []events.RuntimeName{storetest.Must(events.ParseRuntimeName("scripted"))}
 	if cfg.Launch == nil {
 		cfg.Launch = func(start protocol.Start, note func(processes.ProcessID) error) (Process, error) {
 			<-started

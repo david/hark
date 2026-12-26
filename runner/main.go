@@ -25,7 +25,6 @@ import (
 // or is gone for too long. program is its name, for errors, and open gives the runtime that a Start asks for. What open
 // fails with is the first turn's error, and in the session's log for good, so it must hold no secret.
 func Main(program string, open func(protocol.Start, *slog.Logger) (Runtime, error), stdin io.Reader, stderr io.Writer) error {
-	name()
 	// The one that reads its log may go away with the server, and that must not end the runner.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	data, err := io.ReadAll(stdin)
@@ -40,9 +39,6 @@ func Main(program string, open func(protocol.Start, *slog.Logger) (Runtime, erro
 	return Run(context.Background(), start, runtime, os.Environ(), log, newServer(start))
 }
 
-// name is what the process is listed as: the server runs hark as /proc/self/exe, and it would be "exe".
-func name() { os.WriteFile("/proc/self/comm", []byte("hark-runner"), 0) }
-
 // refusalPatience is how long a runner that refuses its start goes on without a server.
 const refusalPatience = time.Minute
 
@@ -52,7 +48,7 @@ func read(data []byte, program string, open func(protocol.Start, *slog.Logger) (
 	if err := protocol.Decode(data, &start.Contact); err != nil || start.ID == "" || start.Secret == "" || start.Socket == "" {
 		return start, nil, errors.New("only the hark server starts this: it had no start that can be read on its stdin")
 	}
-	err := protocol.Check(program+" "+protocol.Command, start.Protocol)
+	err := protocol.Check(program, start.Protocol)
 	if err == nil {
 		err = decodeStart(data, &start)
 	}
@@ -69,13 +65,13 @@ func read(data []byte, program string, open func(protocol.Start, *slog.Logger) (
 
 func decodeStart(data []byte, start *protocol.Start) error {
 	if err := protocol.Decode(data, start); err != nil {
-		return fmt.Errorf("the start from the hark server can't be read%s", Where(err))
+		return fmt.Errorf("the start from the hark server can't be read%s", where(err))
 	}
 	return nil
 }
 
-// Where says no more of a decoding error than its place: the value there may be a secret, and this ends up in the log.
-func Where(err error) string {
+// where says no more of a decoding error than its place: the value there may be a secret, and this ends up in the log.
+func where(err error) string {
 	if at := (*json.SemanticError)(nil); errors.As(err, &at) && at.JSONPointer != "" {
 		return " at " + string(at.JSONPointer)
 	}

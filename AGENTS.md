@@ -82,7 +82,9 @@ Skills (load one with `hark skill add NAME`):
   `~/.claude`: it resumes their sessions' interrupted turns through real
   Claude and writes into their transcripts. Test a migration on a fresh
   database, or with `CLAUDE_CONFIG_DIR` set to an empty directory.
-- Build with `-o` into `.hark/`, never into the worktree's root.
+- Build all the programs with `go build -o .hark/ ./cmd/...`, never into the
+  worktree's root: a server runs its sessions with the `hark-claude` next to its
+  `hark`, not with the installed one.
 - Run `git status` before each commit: `git commit -a` skips new files.
 
 ## Releases

@@ -14,8 +14,9 @@
 // # What may change
 //
 // After an update, a server talks to runners of the version before, and a running turn's next command already gets the
-// new hark mw exec. So what a server and a runner say may only grow: fields and types are added, and what is there keeps its name and
-// its meaning. These never change:
+// new hark mw exec. The program that a server starts may be of another version than itself, too. So what a server and a
+// runner say may only grow: fields and types are added, and what is there keeps its name and its meaning. These never
+// change:
 //
 //   - OrdersPath with its TurnParameter, RecordsPath, and the secret as a Bearer token;
 //   - the status 401 for a runner that the server doesn't know, which then ends;
@@ -34,14 +35,10 @@
 // with Failed. When ignoring something new would do the wrong thing, Version rises, and a runner that doesn't know it
 // fails its first turn with the error of Check, and answers the next with RecordClosed.
 //
-// The rest of a Start is still free to change, as each server starts only the program that it is itself. Once it starts
-// another, the Start may only grow too.
-//
 // The package conversations has what past versions said, and today's server and runner are tested with it.
 package protocol
 
 import (
-	jsonv1 "encoding/json"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/url"
@@ -67,11 +64,11 @@ func PathFor(path, id string) string {
 }
 
 // Encode and Decode are for all that a server and a runner send each other. A command or a runtime may write any bytes,
-// and text that isn't UTF-8 must not cost the turn its end. Durations are only in a runtime's settings.
+// and text that isn't UTF-8 must not cost the turn its end.
 func Encode(v any) ([]byte, error) {
-	return json.Marshal(v, jsonv1.FormatDurationAsNano(true), jsontext.AllowInvalidUTF8(true))
+	return json.Marshal(v, jsontext.AllowInvalidUTF8(true))
 }
 
 func Decode(data []byte, v any) error {
-	return json.Unmarshal(data, v, jsonv1.FormatDurationAsNano(true))
+	return json.Unmarshal(data, v)
 }

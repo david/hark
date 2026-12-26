@@ -8,10 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -22,13 +22,13 @@ import (
 
 	"hark/claude"
 	"hark/client"
-	"hark/config"
+	"hark/runner/bash"
 	"hark/runner/protocol"
+	"hark/settings"
 )
 
 const (
-	runtimeName = "claude-code"
-	timeLimit   = 15 * time.Minute
+	timeLimit = 15 * time.Minute
 	// exitGrace is how long claude gets to exit by itself, as it saves the copy while it does.
 	exitGrace = 10 * time.Second
 )
@@ -72,12 +72,13 @@ type compacted struct {
 
 // compact hands the copy over last, so whatever fails before leaves the session as it was.
 func compact(ctx context.Context, id string) (compacted, error) {
-	runID, settings := os.Getenv("HARK_RUN_ID"), os.Getenv("HARK_CONFIG")
-	switch {
-	case runID == "":
+	runID := os.Getenv("HARK_RUN_ID")
+	if runID == "" {
 		return compacted{}, errors.New("hark's server starts this program: use hark session compact ID")
-	case settings == "":
-		return compacted{}, errors.New("the hark server is older than this program: it has to be restarted")
+	}
+	configFile, maxOutput, err := given()
+	if err != nil {
+		return compacted{}, err
 	}
 	server, err := client.ServerAddress(os.Getenv)
 	if err != nil {
@@ -97,17 +98,17 @@ func compact(ctx context.Context, id string) (compacted, error) {
 		return compacted{}, err
 	case session.Status == "killed" || session.Status == "archived":
 		return compacted{}, fmt.Errorf("session %s is %s", id, session.Status)
-	case session.Runtime != runtimeName:
-		return compacted{}, fmt.Errorf("the %s runtime can't compact a session: %s is only for %s", session.Runtime, client.CompactProgram, runtimeName)
+	case session.Runtime != claude.RuntimeName:
+		return compacted{}, fmt.Errorf("the %s runtime can't compact a session: %s is only for %s", session.Runtime, client.CompactProgram, claude.RuntimeName)
 	case session.RuntimeSession.ID == "":
 		return compacted{}, fmt.Errorf("session %s has nothing new to compact: the model has answered no turn since it was created, or since its context was last compacted or replaced", id)
 	}
-	claude, err := launcher(settings)
+	runtime, err := launcher(configFile, maxOutput)
 	if err != nil {
 		return compacted{}, err
 	}
 	done := compacted{SessionID: id, UpTo: session.RuntimeSession.UpTo}
-	if err := compactCopy(ctx, claude, session, &done); err != nil {
+	if err := compactCopy(ctx, runtime, session, &done); err != nil {
 		return compacted{}, err
 	}
 	// Someone chose the replacement after this began, and it would take the replacement's place.
@@ -189,9 +190,9 @@ func stream(ctx context.Context, c *client.Client, path string, event func(clien
 	})
 }
 
-// launcher launches claude as the server does, from the server's settings file and environment: any difference in what
-// claude is given could make the copy miss the prompt cache, and pay for the whole conversation again.
-func launcher(settings string) (*claude.Runtime, error) {
+// launcher launches claude as the server's hark-claude does, from the same settings and environment: any difference in
+// what claude is given could make the copy miss the prompt cache, and pay for the whole conversation again.
+func launcher(configFile string, maxOutput int64) (*claude.Runtime, error) {
 	// hark puts its own directory first on the PATH of the commands it runs, but not on claude's.
 	path := filepath.SplitList(os.Getenv("PATH"))
 	if i := slices.IndexFunc(path, holdsHark); i >= 0 {
@@ -199,19 +200,41 @@ func launcher(settings string) (*claude.Runtime, error) {
 			return nil, err
 		}
 	}
-	loaded, err := config.Load(settings, false)
+	cfg, err := claude.Load(configFile, claude.Config{MaxOutput: maxOutput})
 	if err != nil {
-		// The error may quote the file, whose [claude] env may hold secrets, and this output is recorded in the log.
-		return nil, fmt.Errorf("the server's settings in %s have a mistake; hark server run says which", settings)
-	}
-	cfg := claude.FromSettings(loaded)
-	if cfg.Path == "" {
-		cfg.Path = "claude"
-	}
-	if found, err := exec.LookPath(cfg.Path); err == nil {
-		cfg.Path = found
+		return nil, err
 	}
 	return claude.New(cfg), nil
+}
+
+// given is what the server gives a run: its hark.toml, empty when it had none, and its limit of a command's output. One
+// from before hark-claude, still running after an update, gives only the file's path, also when there is none, so the
+// limit is read from there. Contexts would fill up if nothing could be compacted until it is restarted.
+func given() (configFile string, maxOutput int64, err error) {
+	configFile = os.Getenv("HARK_CONFIG")
+	if limit := os.Getenv(bash.MaxOutputVariable); limit != "" {
+		maxOutput, err = strconv.ParseInt(limit, 10, 64)
+		return configFile, maxOutput, err
+	}
+	if configFile == "" {
+		return "", 0, errors.New("the hark server is older than this program: it has to be restarted")
+	}
+	if _, err := os.Stat(configFile); errors.Is(err, fs.ErrNotExist) {
+		return "", bash.DefaultMaxOutput, nil
+	}
+	var keys struct {
+		Middleware any    `toml:"middleware"`
+		MaxOutput  string `toml:"max-output"`
+	}
+	file, err := settings.Read(configFile, true)
+	if err == nil {
+		err = file.Table("bash", &keys, "middleware")
+	}
+	if err != nil || keys.MaxOutput == "" {
+		return configFile, bash.DefaultMaxOutput, err
+	}
+	maxOutput, err = bash.ParseSize(keys.MaxOutput)
+	return configFile, maxOutput, err
 }
 
 func holdsHark(dir string) bool {
@@ -227,7 +250,7 @@ func holdsHark(dir string) bool {
 //   - Once claude has exited, the copy can be resumed and continues from the summary.
 //
 // A copy whose compaction didn't finish is never handed over: what it holds is unknown.
-func compactCopy(ctx context.Context, claude *claude.Runtime, session client.Session, done *compacted) (err error) {
+func compactCopy(ctx context.Context, runtime *claude.Runtime, session client.Session, done *compacted) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	defer func() {
@@ -239,7 +262,7 @@ func compactCopy(ctx context.Context, claude *claude.Runtime, session client.Ses
 			err = errors.New("the compaction was stopped")
 		}
 	}()
-	copied, err := claude.Copy(ctx, protocol.Session{
+	copied, err := runtime.Copy(ctx, protocol.Session{
 		SessionID:    session.SessionID,
 		Model:        session.Model,
 		Effort:       session.Effort,

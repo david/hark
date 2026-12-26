@@ -9,7 +9,6 @@ import (
 	"time"
 	"uuid"
 
-	"hark/claude"
 	"hark/client"
 	"hark/config"
 	"hark/events"
@@ -21,7 +20,10 @@ func Config(dir string, newID func() uuid.UUID, now func() time.Time) server.Con
 	if os.Args[0] == "hark" {
 		panic("this test's server started the tests themselves to run a session; its TestMain must have HarkExec as hark")
 	}
+	claudeCode, _ := events.ParseRuntimeName("claude-code")
+	scriptedName, _ := events.ParseRuntimeName("scripted")
 	opus, _ := events.ParseModelName("opus")
+	scriptedModel, _ := events.ParseModelName("scripted")
 	base, _ := events.ParseSystemPrompt("test base prompt")
 	hark, _ := exec.LookPath("hark")
 	return server.Config{
@@ -33,23 +35,17 @@ func Config(dir string, newID func() uuid.UUID, now func() time.Time) server.Con
 		HarkPath:       hark,
 		Socket:         filepath.Join(dir, "hark.sock"),
 		DB:             filepath.Join(dir, "hark.db"),
-		DefaultModel:   opus,
-		DefaultEffort:  events.DefaultEffort(),
-		Claude:         claude.Config{Path: FakeClaude(hark), InterruptGrace: time.Second},
-		BasePrompt:     base,
-		NewID:          newID,
-		Now:            now,
-		Log:            slog.New(slog.DiscardHandler),
-		TextFlush:      config.DefaultTextFlush,
+		DefaultRuntime: claudeCode,
+		Runtimes: map[events.RuntimeName]server.Runtime{
+			claudeCode:   {Program: "hark-claude", DefaultModel: opus, DefaultEffort: events.DefaultEffort()},
+			scriptedName: {DefaultModel: scriptedModel, DefaultEffort: events.DefaultEffort()},
+		},
+		BasePrompt: base,
+		NewID:      newID,
+		Now:        now,
+		Log:        slog.New(slog.DiscardHandler),
+		TextFlush:  config.DefaultTextFlush,
 	}
-}
-
-// FakeClaude is the fake claude next to the test's hark, never a PATH lookup, so the default suite can't run the real one.
-func FakeClaude(hark string) string {
-	if hark == "" {
-		return "/nonexistent/claude"
-	}
-	return filepath.Join(filepath.Dir(hark), "claude")
 }
 
 // WaitReady makes a request rather than only dialing: the socket accepts connections before migrations finish.

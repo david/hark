@@ -36,7 +36,7 @@ func startServer(t *testing.T) string {
 		t.Fatal(err)
 	}
 	cfg := servertest.Config(dir, harktest.IDs(), harktest.Clock())
-	cfg.HarkPath, cfg.Claude.Path = "", "/nonexistent/claude"
+	cfg.HarkPath = ""
 	if len(cfg.Socket) >= 100 {
 		t.Fatalf("socket path %s is 100 bytes or more; set TMPDIR to a shorter directory", cfg.Socket)
 	}

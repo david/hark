@@ -1,0 +1,88 @@
+# A hark.toml that is gone since the server started fails the turns and the
+# compactions, and the error names it. On the defaults, claude could run on
+# another account, in a new conversation. Once the file is back, the next message
+# goes on in the same conversation, with the one that failed.
+exec sh -c 'sed -i "s|WORK|$WORK|" hark.toml'
+claude-script reply reply_resumed compact_manual reply reply_resumed
+server start
+env S=00000000-0000-7000-8000-000000000001
+exec hark session new
+exec sh say.sh first
+stdout '^\[\]$'
+exec sh idle.sh 1
+mv hark.toml away.toml
+exec sh say.sh second
+stdout '^\[".*/hark.toml is missing, and the hark server had read it when it started: put it back"\]$'
+! exists $FAKE_CLAUDE_DIR/log/2
+
+mv away.toml hark.toml
+exec sh say.sh third
+stdout '^\[\]$'
+exec sh resumed.sh 2
+exec grep '^VARIABLE$' $FAKE_CLAUDE_DIR/log/2/env-names
+exists configured
+exec grep '"type":"user"' $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
+stdout second
+stdout third
+exec sh idle.sh 2
+
+mv hark.toml away.toml
+exec hark session compact $S
+await $S run-ended
+exec sh -c 'hark events $S --type run-ended | jq -c "[.data.exitCode, .data.stderr]"'
+stdout '^\[1,"error: .*/hark.toml is missing, and the hark server had read it when it started: put it back\\n"\]$'
+! exists $FAKE_CLAUDE_DIR/log/3
+mv away.toml hark.toml
+exec hark session compact $S
+await $S run-ended 2
+exec sh -c 'hark events $S --type run-ended | tail -n 1 | jq .data.exitCode'
+stdout '^0$'
+exec sh resumed.sh 3
+exec grep '^VARIABLE$' $FAKE_CLAUDE_DIR/log/3/env-names
+server stop
+
+# A server that had none runs claude on the defaults, and goes on so when one is
+# created: that counts from its next start.
+rm hark.toml
+server start
+exec sh -c 'hark session new | jq -r .sessionId > id'
+exec sh -c 'S=$(cat id) sh say.sh hello'
+stdout '^\[\]$'
+exec sh -c 'S=$(cat id); hark run --session $S --after turn-ended -- sh -c "echo config \${HARK_CONFIG-none}"'
+exec sh -c 'for i in $(seq 100); do hark events $(cat id) --type run-ended | grep . && exit; sleep 0.05; done; exit 1'
+stdout 'config none'
+mv broken.toml hark.toml
+exec sh -c 'S=$(cat id) sh say.sh again'
+stdout '^\[\]$'
+
+-- compact-go --
+-- hark.toml --
+[server]
+idle-timeout = "100ms"
+[claude]
+config-dir = "WORK/configured"
+env = { VARIABLE = "value" }
+-- broken.toml --
+[claude]
+path = " "
+-- idle.sh --
+# idle.sh N waits until the Nth claude has ended.
+for i in $(seq 300); do kill -0 $(cat $FAKE_CLAUDE_DIR/log/$1/pid) 2>/dev/null || exit 0; sleep 0.1; done
+exit 1
+-- resumed.sh --
+# resumed.sh N checks that the Nth claude resumed the session of the first.
+id=$(sed -n '/^--session-id$/{n;p}' $FAKE_CLAUDE_DIR/log/1/argv)
+test -n "$id" && grep -A 1 '^--resume$' $FAKE_CLAUDE_DIR/log/$1/argv | grep -Fx -e "$id"
+-- say.sh --
+# say.sh TEXT sends a message, waits until its turn has ended and prints the
+# errors.
+n=$(hark events $S --type turn-ended | wc -l)
+hark message send --session $S "$1" > sent.json
+for i in $(seq 600); do
+  if test $(hark events $S --type turn-ended | wc -l) -gt $n; then
+    hark events $S --type turn-ended | tail -n 1 | jq -c .data.errors
+    exit 0
+  fi
+  sleep 0.05
+done
+exit 1

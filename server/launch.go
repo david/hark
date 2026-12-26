@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 
+	"hark/events"
 	"hark/loop"
 	"hark/processes"
 	"hark/runner/protocol"
@@ -20,27 +22,55 @@ func (cfg Config) launch(start protocol.Start, started func(processes.ProcessID)
 	if log == nil {
 		log = os.Stderr
 	}
-	launched, err := launchRunner(start, env, log, started)
+	program, err := cfg.runnerProgram(start.Runtime)
+	var launched *runnerProcess
+	if err == nil {
+		launched, err = launchRunner(program, start, env, log, started)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("starting the session's process failed: %w", err)
 	}
 	return launched, nil
 }
 
+// itself is the program that this process runs, even if its file has been replaced since.
+const itself = "/proc/self/exe"
+
+// runnerProgram looks for the runtime's program next to hark alone. On PATH, a server that is only tried out could find
+// the installed one, and run the user's sessions and accounts with it. It looks anew each time, so a program that was
+// missing, or replaced by an update, needs no restart.
+func (cfg Config) runnerProgram(runtime string) (string, error) {
+	name, err := events.ParseRuntimeName(runtime)
+	if err != nil {
+		return "", err
+	}
+	program := cfg.Runtimes[name].Program
+	if program == "" {
+		return itself, nil
+	}
+	dir := filepath.Dir(cfg.HarkPath)
+	if _, err := os.Stat(filepath.Join(dir, program)); err != nil {
+		return "", fmt.Errorf("%s, which runs sessions on the %s runtime, isn't next to hark in %s: install it there", program, name, dir)
+	}
+	return filepath.Join(dir, program), nil
+}
+
 type runnerProcess struct {
 	cmd *exec.Cmd
 }
 
-// launchRunner starts a runner from the program that this process runs, even if its file has been replaced since: the two
-// understand each other. env is what the runner's commands and runtime inherit, and log gets what it logs. The runner does
-// nothing before started has returned, and is ended if that fails: so no runner is at work that the server didn't note.
-func launchRunner(start protocol.Start, env []string, log *os.File, started func(processes.ProcessID) error) (*runnerProcess, error) {
+// launchRunner starts a runner. env is what the runner's commands and runtime inherit, and log gets what it logs. The
+// runner does nothing before started has returned, and is ended if that fails: so no runner is at work that the server
+// didn't note.
+func launchRunner(program string, start protocol.Start, env []string, log *os.File, started func(processes.ProcessID) error) (*runnerProcess, error) {
 	data, err := protocol.Encode(start)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("/proc/self/exe", protocol.Command)
-	cmd.Args[0] = "hark"
+	cmd := exec.Command(program, protocol.Command)
+	if program == itself {
+		cmd.Args[0] = "hark"
+	}
 	for _, entry := range env {
 		if !strings.HasPrefix(entry, "HARK_SERVER_TOKEN=") {
 			cmd.Env = append(cmd.Env, entry)

@@ -50,8 +50,7 @@ func serveFakeClaude(t *testing.T, fixtures ...string) string {
 		t.Fatal(err)
 	}
 	cfg := servertest.Config(dir, harktest.IDs(), time.Now)
-	cfg.Claude.Env = []string{"FAKE_CLAUDE_DIR=" + fake}
-	cfg.Claude.ConfigDir = filepath.Join(fake, "claude-config")
+	cfg.Env = append(os.Environ(), "FAKE_CLAUDE_DIR="+fake, "CLAUDE_CONFIG_DIR="+filepath.Join(fake, "claude-config"))
 	serve(t, cfg)
 	return cfg.Socket
 }
@@ -131,14 +130,6 @@ func TestTheDefaultSuiteRunsOnlyTheFakeClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claude := servertest.FakeClaude(hark)
-	if filepath.Dir(claude) != filepath.Dir(hark) {
-		t.Fatalf("claude is %s, want it next to the test's hark", claude)
-	}
-	got, err := os.Stat(claude)
-	if err != nil {
-		t.Fatal(err)
-	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -147,10 +138,18 @@ func TestTheDefaultSuiteRunsOnlyTheFakeClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(got, want) && got.Size() != want.Size() {
-		t.Errorf("%s is not the test binary, so it may be the real claude", claude)
+	// The server starts the hark-claude next to its hark, and the test's runs the claude next to itself.
+	for _, name := range []string{"hark-claude", "claude"} {
+		program := filepath.Join(filepath.Dir(hark), name)
+		got, err := os.Stat(program)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(got, want) && got.Size() != want.Size() {
+			t.Errorf("%s is not the test binary, so it may be the real one", program)
+		}
 	}
-	if cfg := servertest.Config(t.TempDir(), harktest.IDs(), time.Now); cfg.Claude.Path != claude {
-		t.Errorf("the test server runs %s, want %s", cfg.Claude.Path, claude)
+	if cfg := servertest.Config(t.TempDir(), harktest.IDs(), time.Now); cfg.HarkPath != hark {
+		t.Errorf("the test server's hark is %s, want %s", cfg.HarkPath, hark)
 	}
 }

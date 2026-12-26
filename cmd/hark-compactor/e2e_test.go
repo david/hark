@@ -20,11 +20,9 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"hark/claude"
 	"hark/claude/claudetest"
 	"hark/claude/compact"
 	"hark/client"
-	"hark/config"
 	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/server"
@@ -34,7 +32,7 @@ const waitTimeout = 30 * time.Second
 
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
+	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude": claudetest.HarkClaude, "hark-claude-compact": compact.Main})
 }
 
 type buffer struct {
@@ -106,12 +104,8 @@ func newHarness(t *testing.T, scripts ...string) *harness {
 	h.write("fake/script.jsonl", strings.Join(scripts, ""))
 	cfg := servertest.Config(dir, harktest.IDs(), h.clock.Now)
 	// What compacts a session takes its settings from the file.
-	h.write("hark.toml", fmt.Sprintf("[claude]\npath = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", cfg.Claude.Path, h.path("fake/config"), h.path("fake")))
-	settings, err := config.Load(h.path("hark.toml"), true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Claude, cfg.ConfigFile = claude.FromSettings(settings), h.path("hark.toml")
+	h.write("hark.toml", fmt.Sprintf("[claude]\npath = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", filepath.Join(filepath.Dir(cfg.HarkPath), "claude"), h.path("fake/config"), h.path("fake")))
+	cfg.ConfigFile = h.path("hark.toml")
 	h.socket = cfg.Socket
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})

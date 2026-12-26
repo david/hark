@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -177,7 +178,7 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		}
 		env, middleware = bash.SessionEnv(env, asker.String(), token, parentOf(spawner)), m.cfg.Middleware
 	}
-	env = append(env, "HARK_RUN_ID="+r.id.String())
+	env = append(env, "HARK_RUN_ID="+r.id.String(), bash.MaxOutputVariable+"="+strconv.FormatInt(m.cfg.MaxOutput, 10))
 	if m.cfg.ConfigFile != "" {
 		// Its path, not what is in it: that may be secret, and a run's output is recorded.
 		env = append(env, "HARK_CONFIG="+m.cfg.ConfigFile)

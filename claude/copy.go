@@ -31,7 +31,7 @@ func (r *Runtime) Copy(ctx context.Context, spec protocol.Session) (*Copy, error
 		return nil, errors.New("Claude Code has no transcript of the session to copy")
 	}
 	c := &Copy{s: &session{rt: r, spec: spec, host: noHost{}}, id: uuid.NewV7().String()}
-	p, err := c.s.startProc(ctx, start{sessionID: c.id, forkOf: original})
+	p, err := c.s.startProc(ctx, r, start{sessionID: c.id, forkOf: original})
 	if err != nil {
 		return nil, err
 	}

@@ -19,6 +19,7 @@ import (
 	"time"
 	"uuid"
 
+	"hark/claude/claudetest"
 	"hark/client"
 	"hark/events"
 	"hark/harktest/servertest"
@@ -67,7 +68,7 @@ func (s *realServer) lines() string {
 	return string(data)
 }
 
-// claudeSettings is the hark.toml that has hark-claude-compact launch the same claude as the server.
+// claudeSettings is the hark.toml that has the real claude launched.
 func claudeSettings(path string, env []string) string {
 	settings := fmt.Sprintf("[claude]\npath = %q\n[claude.env]\n", path)
 	for _, entry := range env {
@@ -95,15 +96,14 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 	ids := uuid.NewV7
 	start := func() {
 		cfg := servertest.Config(dir, ids, time.Now)
-		cfg.DefaultModel = mustModel(t, model)
-		cfg.Claude.Path = claude
+		runtime := cfg.Runtimes[cfg.DefaultRuntime]
+		runtime.DefaultModel = mustModel(t, model)
+		cfg.Runtimes[cfg.DefaultRuntime] = runtime
 		cfg.ConfigFile = filepath.Join(dir, "hark.toml")
 		if err := os.WriteFile(cfg.ConfigFile, []byte(claudeSettings(claude, env)), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		cfg.Claude.Env = env
-		cfg.Claude.InterruptGrace = 0
-		cfg.Claude.Tee = s.tee
+		cfg.Env = append(os.Environ(), claudetest.LinesVariable+"="+s.tee)
 		var ctx context.Context
 		ctx, cancel = context.WithCancel(context.Background())
 		stopped = make(chan struct{})

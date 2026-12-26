@@ -6,41 +6,52 @@ import (
 	"log/slog"
 	"time"
 
-	"hark/config"
 	"hark/runner"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 )
 
 const (
-	toolName = "mcp__hark__bash"
+	// RuntimeName is the name of the runtime, as sessions have it.
+	RuntimeName = "claude-code"
+	toolName    = "mcp__hark__bash"
 )
 
-// Config is how to launch claude. Its JSON is what a server gives the process that does so.
+// Config is how to launch claude.
 type Config struct {
-	Path      string   `json:"path"`
-	Env       []string `json:"env"`
-	BaseEnv   []string `json:"-"`
-	ConfigDir string   `json:"configDir"`
+	Path      string
+	Env       []string
+	BaseEnv   []string
+	ConfigDir string
 	// MaxOutput is hark's bash output limit; claude's own limits are set above the largest result it allows.
-	MaxOutput int64        `json:"maxOutput"`
-	Log       *slog.Logger `json:"-"`
+	MaxOutput int64
+	Log       *slog.Logger
 
-	StartTimeout   time.Duration `json:"startTimeout"`
-	InterruptGrace time.Duration `json:"interruptGrace"`
+	StartTimeout   time.Duration
+	InterruptGrace time.Duration
 
 	// Tee is a file that gets a copy of every line claude writes, for recording fixtures; it is not a hark.toml setting.
-	Tee string `json:"tee"`
+	Tee string
 }
 
 type Runtime struct {
 	cfg  Config
 	tool jsontext.Value
+	// load, when set, has the settings to launch claude with. They are read each time: a turn may have failed for a
+	// mistake in them, and the session's next one is to work once that is fixed.
+	load func() (Config, error)
 }
 
-// FromSettings is how hark.toml has claude launched, the same for the server's turns and for a program's Copy.
-func FromSettings(settings config.Config) Config {
-	c := settings.Claude
-	return Config{Path: c.Path, Env: c.Env, ConfigDir: c.ConfigDir, MaxOutput: settings.MaxOutput}
+// launcher is the runtime with the settings as they are now.
+func (r *Runtime) launcher() (*Runtime, error) {
+	if r.load == nil {
+		return r, nil
+	}
+	cfg, err := r.load()
+	if err != nil {
+		return nil, err
+	}
+	return New(cfg), nil
 }
 
 func New(cfg Config) *Runtime {
@@ -57,7 +68,7 @@ func New(cfg Config) *Runtime {
 		cfg.InterruptGrace = 10 * time.Second
 	}
 	if cfg.MaxOutput == 0 {
-		cfg.MaxOutput = config.DefaultMaxOutput
+		cfg.MaxOutput = bash.DefaultMaxOutput
 	}
 	return &Runtime{cfg: cfg, tool: tool(cfg.resultLimit())}
 }

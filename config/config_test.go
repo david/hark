@@ -33,7 +33,7 @@ middleware = [
 ]
 max-output = "4KiB"
 `), true)
-	want := Default()
+	want := defaultsOfAFile()
 	want.Middleware, want.MaxOutput = []protocol.Middleware{{Sh: `tee -a audit.jsonl | "$@"`}, {Program: "hark-mw-guard"}}, 4096
 	if err != nil || !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, %v; want %+v", cfg, err, want)
@@ -54,14 +54,6 @@ func TestTheTextFlushIntervalIsADuration(t *testing.T) {
 	}
 }
 
-func TestTheClaudeSectionIsRead(t *testing.T) {
-	cfg, err := Load(write(t, "[claude]\npath = \"/opt/claude\"\nidle-timeout = \"30s\"\nconfig-dir = \"/c\"\nenv = { B = \"2\", A = \"1\" }\n"), true)
-	want := Claude{Path: "/opt/claude", Env: []string{"A=1", "B=2"}, IdleTimeout: 30 * time.Second, ConfigDir: "/c"}
-	if err != nil || !reflect.DeepEqual(cfg.Claude, want) || Default().Claude.Path != "" {
-		t.Errorf("got %+v, %v; want %+v", cfg.Claude, err, want)
-	}
-}
-
 func TestTheServerSectionIsRead(t *testing.T) {
 	cfg, err := Load(write(t, `
 [server]
@@ -71,16 +63,17 @@ effort = "high"
 socket = "/run/hark.sock"
 db = "/data/hark.db"
 extra-path = ["/opt/a/bin", "/opt/b/bin"]
+idle-timeout = "30s"
 `), true)
-	want := Server{Listen: "100.64.0.1:7070", Model: "sonnet", Effort: "high", Socket: "/run/hark.sock", DB: "/data/hark.db", ExtraPath: []settings.Dir{"/opt/a/bin", "/opt/b/bin"}}
+	want := Server{Listen: "100.64.0.1:7070", Model: "sonnet", Effort: "high", Socket: "/run/hark.sock", DB: "/data/hark.db", ExtraPath: []settings.Dir{"/opt/a/bin", "/opt/b/bin"}, IdleTimeout: 30 * time.Second}
 	if err != nil || !reflect.DeepEqual(cfg.Server, want) {
 		t.Errorf("got %+v, %v; want %+v", cfg.Server, err, want)
 	}
 }
 
 func TestOtherProgramsTablesAreLeftToThem(t *testing.T) {
-	cfg, err := Load(write(t, "[compactor]\nidle = \"40m\"\n[titler]\nllm = \"x\"\n"), true)
-	if err != nil || !reflect.DeepEqual(cfg, Default()) {
+	cfg, err := Load(write(t, "[claude]\npath = 3\n[compactor]\nidle = \"40m\"\n[titler]\nllm = \"x\"\n"), true)
+	if err != nil || !reflect.DeepEqual(cfg, defaultsOfAFile()) {
 		t.Errorf("got %+v, %v", cfg, err)
 	}
 }
@@ -104,31 +97,10 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 		"[bash]\nmax-output = \"1MB\"\n":         `bash.max-output: invalid size "1MB"`,
 		"[bash\n":                                "toml:",
 		"[stream]\ntext-flush = \"soon\"\n":      `stream.text-flush: invalid duration "soon"`,
-		"[claude]\nthinking = \"disabled\"\n":    "unknown keys claude.thinking",
-		"[claude]\nmodel = \"opus\"\n":           "unknown keys claude.model",
-		"[claude]\nidle-timeout = \"0s\"\n":      "claude.idle-timeout: want a positive Go duration",
-		"[claude]\nconfig-dir = \"c\"\n":         "claude.config-dir is not an absolute path",
+		"[server]\nidle-timeout = \"0s\"\n":      `server.idle-timeout: "0s" is not a positive Go duration`,
 	} {
 		if _, err := Load(write(t, content), true); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", content, err, want)
-		}
-	}
-}
-
-func TestAMistakeInTheClaudeTableIsNamedWithoutItsValue(t *testing.T) {
-	for content, want := range map[string]string{
-		"config-dir = 'hunter2'":             "claude.config-dir",
-		"idle-timeout = 'hunter2'":           "claude.idle-timeout",
-		"env = { 'TOKEN=hunter2' = '' }":     "claude.env",
-		"env = 'hunter2'":                    "claude.env",
-		"env = { TOKEN = ['hunter2'] }":      "claude.env.TOKEN",
-		"path = { hunter2 = 'hunter2' }":     "claude.path",
-		"env = ['TOKEN=hunter2']":            "claude.env",
-		"token = 'hunter2'":                  "claude.token",
-		"env = { TOKEN = 'hunter2\nSTOP = 1": "line 2",
-	} {
-		if _, err := Load(write(t, "[claude]\n"+content+"\n"), true); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("%q: got %v, want it to name %s alone", content, err, want)
 		}
 	}
 }
@@ -141,12 +113,12 @@ func TestEntriesWrapTheChainOutermostFirst(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	if cfg, err := Load("../doc/examples/hark.toml", true); err != nil || !reflect.DeepEqual(cfg, Default()) {
+	if cfg, err := Load("../doc/examples/hark.toml", true); err != nil || !reflect.DeepEqual(cfg, defaultsOfAFile()) {
 		t.Errorf("as it is, it gives %+v, %v; want the defaults", cfg, err)
 	}
 	path := harktest.ExampleSettings(t)
 	var tables file
-	for table, keys := range map[string]any{"server": tables.Server, "bash": tables.Bash, "context": tables.Context, "stream": tables.Stream, "claude": tables.Claude} {
+	for table, keys := range map[string]any{"server": tables.Server, "bash": tables.Bash, "context": tables.Context, "stream": tables.Stream} {
 		harktest.WantTableKeys(t, path, table, keys)
 	}
 	got, err := Load(path, true)
@@ -154,12 +126,19 @@ func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	// What has no fixed default is given as an example.
-	want := Default()
+	want := defaultsOfAFile()
+	idle := want.Server.IdleTimeout
 	want.Server, want.Middleware = got.Server, got.Middleware
-	want.Claude.Path, want.Claude.ConfigDir, want.Claude.Env = "claude", got.Claude.ConfigDir, got.Claude.Env
+	want.Server.IdleTimeout = idle
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, want %+v", got, want)
 	}
+}
+
+func defaultsOfAFile() Config {
+	cfg := Default()
+	cfg.Found = true
+	return cfg
 }
 
 func write(t *testing.T, content string) string {

@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -27,6 +28,14 @@ var (
 )
 
 type Runtime struct{}
+
+// Open has only the scripted runtime.
+func Open(start protocol.Start, _ *slog.Logger) (runner.Runtime, error) {
+	if start.Runtime != "scripted" {
+		return nil, errors.New("hark has no runtime " + start.Runtime)
+	}
+	return Runtime{}, nil
+}
 
 func (Runtime) Open(_ context.Context, spec protocol.Session, host runner.Host) (runner.Session, error) {
 	var options Options

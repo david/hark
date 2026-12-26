@@ -100,7 +100,7 @@ func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionS
 	start := protocol.Start{
 		Contact:     protocol.Contact{Protocol: protocol.Version, ID: uuid.NewV7().String(), Secret: newSecret(), Socket: m.cfg.Socket},
 		Runtime:     spec.runtime.String(),
-		Settings:    m.cfg.Runtimes[spec.runtime],
+		ConfigFile:  m.cfg.ConfigFile,
 		Session:     spec.Session,
 		Parent:      parentOf(spec.spawner),
 		HarkPath:    m.cfg.HarkPath,

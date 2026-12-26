@@ -189,7 +189,7 @@ func TestAClaudeThatExitsBeforeInitializeIsARefusal(t *testing.T) {
 	r := New(Config{Path: fakeExecutable(t, "echo 'No conversation found' >&2; exit 1"), BaseEnv: []string{}})
 	for range 50 {
 		s := &session{rt: r, spec: protocol.Session{Cwd: t.TempDir()}, host: noHost{}}
-		_, err := s.startProc(t.Context(), start{sessionID: "x", resume: true})
+		_, err := s.startProc(t.Context(), r, start{sessionID: "x", resume: true})
 		if !errors.Is(err, errRefused) || !strings.Contains(err.Error(), "No conversation found") {
 			t.Fatalf("got %v, want a refusal with claude's stderr", err)
 		}
@@ -207,7 +207,7 @@ func (h *groupHost) Started(group int) { h.groups = append(h.groups, group) }
 func TestTheHostIsToldClaudesProcessGroup(t *testing.T) {
 	host := &groupHost{}
 	s := &session{rt: New(Config{Path: fakeExecutable(t, "exec sleep 60"), BaseEnv: []string{}}), spec: protocol.Session{Cwd: t.TempDir()}, host: host}
-	p, err := s.spawn(start{sessionID: "x"})
+	p, err := s.spawn(s.rt, start{sessionID: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestTheHostIsToldClaudesProcessGroup(t *testing.T) {
 
 func TestStoppingAClaudeThatStoppedReadingDoesNotWaitForAStuckWrite(t *testing.T) {
 	s := &session{rt: New(Config{Path: fakeExecutable(t, "exec sleep 60"), BaseEnv: []string{}}), spec: protocol.Session{Cwd: t.TempDir()}, host: noHost{}}
-	p, err := s.spawn(start{sessionID: "x"})
+	p, err := s.spawn(s.rt, start{sessionID: "x"})
 	if err != nil {
 		t.Fatal(err)
 	}

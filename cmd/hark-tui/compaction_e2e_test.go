@@ -13,9 +13,6 @@ import (
 
 func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 	s := startServer(t, false)
-	s.shutdown()
-	s.cfg.ConfigFile = filepath.Join(s.dir, "hark.toml")
-	s.start()
 	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
 	t.Setenv("WORK", s.dir)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))

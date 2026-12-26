@@ -232,7 +232,10 @@ You are a top-level session: run `hark skill add hark-coordinator` now and follo
 `~/.local/share/hark/hark.example.toml` explains every setting of
 `~/.config/hark/hark.toml`. Never edit unit files: an update replaces them.
 After a change, restart the program whose table it is (`hark`: ask) and check
-`systemctl --user is-active` seconds later. Sessions find programs in
+`systemctl --user is-active` seconds later. `[claude]` needs no restart: a session
+has the change once it was idle for five minutes, and a mistake there shows as the
+error of its next turn. Only the first `hark.toml`, made while `hark` runs, needs
+a restart of `hark` for `[claude]` too. Sessions find programs in
 `~/.local/bin`, `/usr/bin` and `/usr/local/bin`; add directories with
 `extra-path` under `[server]`.
 
@@ -241,14 +244,22 @@ machine it runs, a client too: `hark tui --help` describes them.
 
 ## 5. Updating
 
-Sections 1 to 3, on the server, then each client. `hark`, `hark-compactor` and
-`hark-claude-compact`, which compacts sessions when the server runs it, go
-together: they must be of one version, and `hark` and `hark-compactor` must both
-restart. Restarting `hark` restarts `hark-compactor` too. Turns that run meanwhile
-finish on the version they started with. Until then, a new
-`hark session compact` fails, and leaves the session as it was. Do the clients
+Sections 1 to 3, on the server, then each client. `hark`, `hark-claude`, which
+runs its sessions, `hark-compactor` and `hark-claude-compact`, which compacts
+sessions, go together: they must be next to each other and of one version, and
+`hark` and `hark-compactor` must both restart. Restarting `hark` restarts `hark-compactor` too. Turns that run meanwhile
+finish on the version they started with. Do the clients
 before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
+
+If `~/.config/hark/hark.toml` sets `idle-timeout` under `[claude]`, move it to
+`[server]` right before `hark` restarts: the new version fails every turn while it
+is in the old place, and the old one doesn't start with it in the new place. See
+whether it does, without showing the file, which may hold secrets:
+
+```sh
+grep -n '^ *idle-timeout\|^ *\[' ~/.config/hark/hark.toml
+```
 
 From a version whose turns don't outlive a restart, the installer's steps are
 these, in this order, and the first cuts off every running turn:
@@ -315,6 +326,9 @@ $hark session archive "$id"
 | `Found left-over process` or `remains running after unit stopped` in the journal | Nothing is wrong: they are the running turns, which outlive a restart. |
 | `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing, and turns that were running wait for an hour: install the newest release again. |
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
+| A turn fails with `hark-claude … isn't next to hark` | Run the installer again, which puts it there. Then send the message again. |
+| A turn fails with `speaks runner protocol`, or `the start from the hark server can't be read` | The programs are of different versions: run the installer again, then ask to restart `hark`. |
+| A turn or a compaction fails with an error that names `hark.toml` | A mistake in the file, or it is missing. Fix it, or put it back, and send the message again; no restart. Never restart `hark` before that: it may not start with such a file. If the file was deleted on purpose, ask to restart `hark`. |
 | `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |
 | `status=243/CREDENTIALS` | Rename `server-token.cred` to `server-token.cred.unused` and tell the user. On systemd older than 258, also remove `listen`, then `systemctl --user reset-failed` and start `hark`. Otherwise it was made for another user or machine: ask before making a new one, which every client needs. |
 | With `listen`, `hark` `failed` after a reboot | The private network wasn't up yet: `systemctl --user reset-failed hark && systemctl --user start hark`. |
@@ -331,7 +345,7 @@ remove any skills you added, cancel what `~/.local/bin/hark-schedule list` shows
 systemctl --user disable --now hark hark-compactor hark-titler
 rm -f ~/.config/systemd/user/hark{,-compactor,-titler}.service
 systemctl --user daemon-reload
-rm -f ~/.local/bin/hark{,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
+rm -f ~/.local/bin/hark{,-claude,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
 rm -f ~/.local/share/hark/{installed,hark.example.toml}
 ```
 

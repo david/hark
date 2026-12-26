@@ -17,7 +17,7 @@ import (
 // The in-test server runs hark mw exec for every bash call.
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude-compact": compact.Main, "hark-tui": harkTUI})
+	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude": claudetest.HarkClaude, "hark-claude-compact": compact.Main, "hark-tui": harkTUI})
 }
 
 func harkTUI() {

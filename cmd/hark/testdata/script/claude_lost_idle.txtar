@@ -16,8 +16,9 @@ exec sh prompt.sh 2
 cmp stdout told
 
 -- hark.toml --
-[claude]
+[server]
 idle-timeout = "50ms"
+[claude]
 env = { FAKE_CLAUDE_START_AFTER = "started" }
 -- told --
 <conversation-checkpoint>

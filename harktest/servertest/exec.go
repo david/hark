@@ -8,14 +8,14 @@ import (
 	"hark/runner"
 	"hark/runner/bash"
 	"hark/runner/protocol"
-	"hark/runtimes"
+	"hark/runtimes/scripted"
 )
 
 // HarkExec is a hark that only does what a server in a test starts it for: to run a session, and each command. A test
 // binary with such a server needs it as its hark, in testscript.Main.
 func HarkExec() {
 	if len(os.Args) == 2 && os.Args[1] == protocol.Command {
-		if err := runner.Main("hark", runtimes.Open, os.Stdin, os.Stderr); err != nil {
+		if err := runner.Main("hark", scripted.Open, os.Stdin, os.Stderr); err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}

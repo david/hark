@@ -39,12 +39,12 @@ var update = flag.Bool("update", false, "update the testscript files from the ac
 
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": harkMain, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
+	testscript.Main(m, map[string]func(){"hark": main, "hark-claude": harkClaude, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
 }
 
-// harkMain is hark, but as a runner it takes the server's protocol from the file $WORK/server-protocol, if there is one: a
-// real server only starts runners of its own build.
-func harkMain() {
+// harkClaude takes the server's version of the protocol from the file $WORK/server-protocol, if there is one, as if it
+// were of another version than the server.
+func harkClaude() {
 	if version, err := os.ReadFile(filepath.Join(os.Getenv("WORK"), "server-protocol")); err == nil && slices.Equal(os.Args[1:], []string{protocol.Command}) {
 		start, err := io.ReadAll(os.Stdin)
 		if err != nil {
@@ -60,7 +60,7 @@ func harkMain() {
 			w.Close()
 		}()
 	}
-	main()
+	claudetest.HarkClaude()
 }
 
 func TestScript(t *testing.T) {
@@ -168,24 +168,20 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	cfg.Log = slog.New(slog.NewTextHandler(log, nil))
 	cfg.RunnerLog = log
 	if s.effort != "" {
-		cfg.DefaultEffort, _ = events.ParseEffort(s.effort)
+		runtime := cfg.Runtimes[cfg.DefaultRuntime]
+		runtime.DefaultEffort, _ = events.ParseEffort(s.effort)
+		cfg.Runtimes[cfg.DefaultRuntime] = runtime
 	}
 	settings, err := config.Load(filepath.Join(ts.Getenv("WORK"), "hark.toml"), false)
 	ts.Check(err)
 	cfg.Middleware, cfg.MaxOutput = settings.Middleware, settings.MaxOutput
 	cfg.ContextFiles, cfg.ContextSkills = settings.ContextFiles, settings.ContextSkills
 	cfg.TextFlush = settings.TextFlush
-	cfg.ConfigFile = filepath.Join(ts.Getenv("WORK"), "hark.toml")
+	if settings.Found {
+		cfg.ConfigFile = filepath.Join(ts.Getenv("WORK"), "hark.toml")
+	}
 	cfg.SystemPromptFile = filepath.Join(ts.Getenv("WORK"), config.SystemPromptName)
-	if settings.Claude.Path != "" {
-		cfg.Claude.Path = settings.Claude.Path
-	}
-	cfg.Claude.Env = append(settings.Claude.Env, "FAKE_CLAUDE_DIR="+ts.Getenv("FAKE_CLAUDE_DIR"))
-	cfg.IdleTimeout = settings.Claude.IdleTimeout
-	cfg.Claude.ConfigDir = settings.Claude.ConfigDir
-	if cfg.Claude.ConfigDir == "" {
-		cfg.Claude.ConfigDir = filepath.Join(ts.Getenv("FAKE_CLAUDE_DIR"), "claude-config")
-	}
+	cfg.IdleTimeout = settings.Server.IdleTimeout
 	if s.listen {
 		if cfg.ServerToken = ts.Getenv("HARK_SERVER_TOKEN"); cfg.ServerToken == "" {
 			ts.Fatalf("server start --listen needs HARK_SERVER_TOKEN")

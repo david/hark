@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"hark/claude"
 	"hark/config"
 	"hark/harktest"
 )
@@ -37,5 +38,16 @@ func TestTheExampleFileHasTheServersDefaultModelAndEffort(t *testing.T) {
 	}
 	if got.Server.Model != fs.Lookup("model").DefValue || got.Server.Effort != fs.Lookup("effort").DefValue {
 		t.Errorf("model %q and effort %q aren't the flags' defaults", got.Server.Model, got.Server.Effort)
+	}
+}
+
+func TestTheExampleFileHasEveryClaudeSetting(t *testing.T) {
+	asIs, err := claude.Load("../../doc/examples/hark.toml", claude.Config{})
+	if err != nil || asIs.ConfigDir != "" || asIs.Env != nil {
+		t.Errorf("as it is, it gives %+v, %v; want the defaults", asIs, err)
+	}
+	got, err := claude.Load(harktest.ExampleSettings(t), claude.Config{})
+	if err != nil || got.Path != asIs.Path || got.ConfigDir == "" || got.Env == nil {
+		t.Errorf("got %+v, %v; want each setting, and the default path", got, err)
 	}
 }

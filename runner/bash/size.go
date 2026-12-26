@@ -7,6 +7,10 @@ import (
 	"strconv"
 )
 
+// DefaultMaxOutput is small, as large results fill contexts and cost money. Errors show at the end, so a cut keeps both
+// ends.
+const DefaultMaxOutput = 30 << 10
+
 var sizePattern = regexp.MustCompile(`^([0-9]+)(B|KiB|MiB|GiB)?$`)
 
 var units = []struct {
