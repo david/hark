@@ -26,8 +26,8 @@ import (
 var serverRunCommand = command{
 	name:    "server run",
 	args:    "[--socket PATH] [--listen ADDR] [--db PATH] [--model M] [--effort LEVEL] [--config FILE]",
-	summary: `Run the server until SIGINT or SIGTERM. The user starts it, usually as a systemd service; agents don't.`,
-	about: `Run the hark server on a Unix socket until SIGINT or SIGTERM. Logs go to stderr. Sessions run on the claude-code runtime. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
+	summary: `Run the server until SIGINT, SIGTERM or SIGUSR1. The user starts it, usually as a systemd service; agents don't.`,
+	about: `Run the hark server on a Unix socket until SIGINT, SIGTERM or SIGUSR1. Logs go to stderr. Sessions run on the claude-code runtime. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
 
 Settings live in hark.toml, read at start: restart the server to apply a change. Its [server] table takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
   [server]
@@ -111,7 +111,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1)
 	defer stop()
 	return server.Run(ctx, server.Config{
 		Version:          buildVersion(),
