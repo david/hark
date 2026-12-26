@@ -1,10 +1,14 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 )
+
+const menuLabelWidth = 20
 
 // An action is something the user can have done, by its name in actions. Nothing happens when it isn't available.
 type action struct {
@@ -21,10 +25,16 @@ var actions = map[string]action{
 
 // A menu is the keys that run actions while it is open, in the order the bottom row shows them. Until it closes, the
 // keyboard does nothing else, but for Esc, which closes it.
-type menu []struct{ key, action string }
+type menu []menuItem
+
+// A menuItem without an action is one from tui.toml, which adds to the input.
+type menuItem struct {
+	key, action, insert string
+	quote               bool
+}
 
 var menus = map[string]menu{
-	"selection": {{"c", "copy-selection"}, {"q", "quote-selection"}},
+	"selection": {{key: "c", action: "copy-selection"}, {key: "q", action: "quote-selection"}},
 }
 
 // String marks each key with brackets, as plain text can't show its colour: [c]opy.
@@ -32,14 +42,25 @@ func (u menu) String() string {
 	return u.draw(join, func(key ...string) string { return "[" + join(key...) + "]" })
 }
 
-// draw paints the actions' labels, with the key in each in a paint of its own.
+// draw paints the items' labels, with the key in each, or before it, in a paint of its own.
 func (u menu) draw(text, key paint) string {
 	var labels []string
 	for _, entry := range u {
-		before, after, _ := strings.Cut(actions[entry.action].label, entry.key)
+		label := entry.label()
+		before, after, found := strings.Cut(label, entry.key)
+		if !found {
+			before, after = "", " "+label
+		}
 		labels = append(labels, text(before)+key(entry.key)+text(after))
 	}
 	return strings.Join(labels, text(dotSep))
+}
+
+func (i menuItem) label() string {
+	if i.action != "" {
+		return actions[i.action].label
+	}
+	return ansi.Truncate(strings.Join(strings.Fields(i.insert), " "), menuLabelWidth, "…")
 }
 
 func (m *model) run(name string) tea.Cmd {
@@ -56,9 +77,14 @@ func (m *model) menuKey(key string) tea.Cmd {
 		return nil
 	}
 	for _, entry := range m.menu {
-		if entry.key == key {
+		if entry.key != key {
+			continue
+		}
+		if entry.action != "" {
 			return m.run(entry.action)
 		}
+		m.addToInput(entry.quote, entry.insert)
+		return nil
 	}
 	return nil
 }
@@ -66,7 +92,7 @@ func (m *model) menuKey(key string) tea.Cmd {
 func (m *model) selected() bool { return m.sel.shown() }
 
 func (m *model) showSelectionMenu() tea.Cmd {
-	m.menu = menus["selection"]
+	m.menu = slices.Concat(menus["selection"], m.configured)
 	return nil
 }
 
@@ -76,16 +102,23 @@ func (m *model) copySelection() tea.Cmd {
 	return m.copy(text)
 }
 
-// quoteSelection leaves an empty line below the quote, as Markdown takes text right below one for a part of it.
 func (m *model) quoteSelection() tea.Cmd {
+	m.addToInput(true, "")
+	return nil
+}
+
+// addToInput leaves an empty line below the quote, as Markdown takes text right below one for a part of it.
+func (m *model) addToInput(quote bool, text string) {
 	input := m.input.Value()
 	if input != "" && !strings.HasSuffix(input, "\n") {
 		input += "\n"
 	}
-	for line := range strings.SplitSeq(m.sel.text, "\n") {
-		input += strings.TrimRight("> "+line, " \t\r") + "\n"
+	if quote {
+		for line := range strings.SplitSeq(m.sel.text, "\n") {
+			input += strings.TrimRight("> "+line, " \t\r") + "\n"
+		}
+		input += "\n"
 	}
-	m.input.SetValue(input + "\n")
+	m.input.SetValue(input + text)
 	m.deselect()
-	return nil
 }

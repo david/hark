@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -64,6 +65,17 @@ func TestABadTuiTomlStopsTheTUINamingTheFileAndTheProblem(t *testing.T) {
 		"a line break":     {`time_format = "%H\n%M"`, "line break"},
 		"an unknown code":  {`time_format = "%H %q"`, "time_format: unknown code %q"},
 		"a trailing %":     {`time_format = "%H %"`, `a "%" ends it`},
+
+		"no insert":         {"[[selection_menu]]\nkey = \"w\"", "selection_menu entry 1: insert is missing or blank"},
+		"a blank insert":    {"[[selection_menu]]\nkey = \"w\"\ninsert = \" \\n \"", "insert is missing or blank"},
+		"no menu key":       {"[[selection_menu]]\ninsert = \"a\"", "key is missing or empty"},
+		"a long key":        {"[[selection_menu]]\nkey = \"ww\"\ninsert = \"a\"", `key "ww" isn't one printable character`},
+		"a space key":       {"[[selection_menu]]\nkey = \" \"\ninsert = \"a\"", `key " " isn't one printable character`},
+		"a control key":     {"[[selection_menu]]\nkey = \"\\t\"\ninsert = \"a\"", `key "\t" isn't one printable character`},
+		"c":                 {"[[selection_menu]]\nkey = \"c\"\ninsert = \"a\"", `key "c" is already in the menu`},
+		"q":                 {"[[selection_menu]]\nkey = \"q\"\ninsert = \"a\"", `key "q" is already in the menu`},
+		"a key used twice":  {"[[selection_menu]]\nkey = \"w\"\ninsert = \"a\"\n[[selection_menu]]\nkey = \"w\"\ninsert = \"b\"", `entry 2: key "w" is already in the menu`},
+		"an unknown member": {"[[selection_menu]]\nkey = \"w\"\ninsert = \"a\"\nlabel = \"b\"", "unknown keys selection_menu.label"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			env, path := writeConfig(t, c.content)
@@ -121,7 +133,7 @@ func TestTheDefaultTimeIsOnATwelveHourClock(t *testing.T) {
 	}
 }
 
-var commented = regexp.MustCompile(`(?m)^#([a-z_]+ = )`)
+var commented = regexp.MustCompile(`(?m)^#([a-z_]+ = |\[\[)`)
 
 func TestTheExampleTuiTomlHoldsTheDefaults(t *testing.T) {
 	data, err := os.ReadFile("../../doc/examples/tui.toml")
@@ -132,8 +144,10 @@ func TestTheExampleTuiTomlHoldsTheDefaults(t *testing.T) {
 		t.Fatal("no commented setting in the example")
 	}
 	env, _ := writeConfig(t, string(commented.ReplaceAll(data, []byte("$1"))))
-	if cfg, err := loadConfig(getenv(env)); err != nil || cfg != defaultConfig() {
-		t.Errorf("got %+v, %v; want %+v", cfg, err, defaultConfig())
+	want := defaultConfig()
+	want.SelectionMenu = []menuEntry{{"w", "wdym?", true}, {"y", "yes", true}}
+	if cfg, err := loadConfig(getenv(env)); err != nil || !reflect.DeepEqual(cfg, want) {
+		t.Errorf("got %+v, %v; want %+v", cfg, err, want)
 	}
 	if !strings.Contains(usage, `time_format = "`+defaultTimeFormat+`"`) {
 		t.Error("the help doesn't give the default")

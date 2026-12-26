@@ -61,6 +61,8 @@ Keys:
                                 and wl-copy or xclip when there is one),
                                 without the line breaks that wrapping added;
                                 q quotes it at the end of the input;
+                                the key of a selection_menu entry (see
+                                Settings) adds its text to the input;
                                 Esc or a click clears the selection, and goes
                                 back to the end if the view was there before
   double-click                  select a word, path or URL
@@ -73,7 +75,7 @@ Keys:
 Settings are in $XDG_CONFIG_HOME/hark/tui.toml, else ~/.config/hark/tui.toml,
 next to hark.toml, read at start. Without the file they are the defaults; an
 unknown key or a bad value is an error. doc/examples/tui.toml in hark's
-repository has the one key:
+repository has both settings:
 
   time_format = "%m/%d/%Y · %-I:%M %p"
       The time under each message, when the server received it, and
@@ -83,6 +85,21 @@ repository has the one key:
       %M minute, %S second, %p AM or PM, %Z time zone, %% a %. A - drops the
       leading zero of %y %m %d %H %I %M %S, as in %-I. Any other code, an
       empty format or a line break is refused.
+
+  [[selection_menu]]
+  key = "w"
+  insert = "wdym?"
+  quote = true
+      An entry of the menu on selected text; repeat the table for more.
+      There are none by default. They follow [c]opy and [q]uote in file
+      order, labelled with their text: [w]dym?, or [x] wdym? when the key
+      isn't in it. A label shows line breaks and runs of spaces as one
+      space, and is cut after 20 columns. The key adds insert at the end of
+      the input, on a new line after what is there, and never sends: type on,
+      or press Enter. With quote = true (default false) the selected text
+      goes first, as q quotes it, then an empty line, then insert. key is
+      one printable character, not a space, and not c, q or another entry's;
+      insert must not be blank.
 
 It talks to HARK_SERVER as the user, with HARK_SERVER_TOKEN over TCP, and
 labels its events with HARK_CLIENT, else hark-tui. It ignores
@@ -240,6 +257,7 @@ func open(ctx context.Context, env environment, opts options) (*model, error) {
 	m := newModel(ctx, c, label, session)
 	m.request = request
 	m.styles.clock.format = cfg.TimeFormat
+	m.configured = cfg.menuItems()
 	m.copier = copier(clipboardCommand(env.getenv, exec.LookPath))
 	m.paster = imagePaster(env.getenv, exec.LookPath)
 	return m, nil

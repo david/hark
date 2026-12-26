@@ -129,6 +129,7 @@ type model struct {
 	dragTicks  int
 	clicks     clicks
 	menu       menu
+	configured menu
 	lines      []string
 	painting   []string
 	parts      []any
