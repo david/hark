@@ -82,7 +82,7 @@ func TestLiveLargeOutput(t *testing.T) {
 			return fmt.Errorf("%w: no bash call", errModel)
 		}
 		stdout, _ := completed[0]["stdout"].(string)
-		if !strings.Contains(s.tee.String(), `\"stdout\":\"`+stdout[:100]) || len(stdout) != 200000 {
+		if !strings.Contains(s.lines(), `\"stdout\":\"`+stdout[:100]) || len(stdout) != 200000 {
 			t.Errorf("claude's tool result is not hark's whole result (%d bytes recorded)", len(stdout))
 		}
 		return nil
@@ -381,7 +381,7 @@ func TestLiveRateLimit(t *testing.T) {
 	s.send(session, "Reply with the single word ok.")
 	s.await(session, "turn-ended.v1", 1)
 	reports := 0
-	for line := range strings.Lines(s.tee.String()) {
+	for line := range strings.Lines(s.lines()) {
 		if strings.Contains(line, `"type":"rate_limit_event"`) {
 			t.Logf("claude wrote: %s", strings.TrimSpace(line))
 			if strings.Contains(line, `"unifiedWindows":{`) {

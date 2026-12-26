@@ -7,7 +7,7 @@ import (
 
 func TestEveryCommandIsInAGroupWithASummary(t *testing.T) {
 	for _, cmd := range commands {
-		if _, ok := findGroup(strings.Fields(cmd.name)[0]); !ok {
+		if _, ok := findGroup(strings.Fields(cmd.name)[0]); !ok && !cmd.hidden {
 			t.Errorf("hark %s is in no group", cmd.name)
 		}
 		if cmd.summary == "" || strings.Contains(cmd.summary, "\n") {

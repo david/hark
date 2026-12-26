@@ -1,0 +1,19 @@
+# When the process that runs a session dies, its claude ends too, before the
+# next turn resumes the same Claude session.
+env S=00000000-0000-7000-8000-000000000001
+claude-script hang reply
+server start
+exec hark session new
+exec hark message send --session $S hi
+await $S assistant-text-appended
+exec hark message send --session $S again
+exec sh -c 'kill -KILL $(sed -n "s/^PPid:\t//p" /proc/$(cat $FAKE_CLAUDE_DIR/log/1/pid)/status)'
+await $S turn-ended
+! exec sh -c 'kill -0 $(cat $FAKE_CLAUDE_DIR/log/1/pid)'
+await $S turn-ended 2
+exec hark events $S --type assistant-text-appended,runtime-session-bound,turn-ended
+stdout '"text":"PELI"'
+stdout '"reason":"error","errors":\["the process that ran the turn died: signal: killed"\]'
+stdout -count=1 '"type":"runtime-session-bound.v1"'
+stdout -count=1 '"reason":"completed"'
+exec sh -c 'test "$(tail -n 2 $FAKE_CLAUDE_DIR/log/2/argv)" = "$(printf "%s\n" --resume $(tail -n 1 $FAKE_CLAUDE_DIR/log/1/argv))"'

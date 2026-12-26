@@ -36,8 +36,6 @@ type session struct {
 	// opening is how the running claude was started, until a turn's prompt reached it: only then is it reported as bound,
 	// so a turn stopped earlier loses neither the binding nor the text that goes before the prompt.
 	opening *start
-	running bool
-	idle    *time.Timer
 	// starting covers a turn's startup, before its prompt reached claude; an interrupt then waits in pending.
 	starting, pending bool
 }
@@ -94,20 +92,10 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 	fail := func(message string) {
 		send(runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{message}})
 	}
-	s.mu.Lock()
-	s.running = true
-	if s.idle != nil {
-		s.idle.Stop()
-	}
-	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.running = false
 		s.starting, s.pending = false, false
-		if s.proc != nil && !s.closed {
-			s.idle = time.AfterFunc(s.rt.cfg.IdleTimeout, s.stopIdle)
-		}
 	}()
 	p, err := s.ensureProc(ctx)
 	if err != nil {
@@ -532,20 +520,6 @@ func (s *session) abandon(p *proc) {
 	p.stop(0)
 }
 
-// stopIdle stops a claude that had no turn for the idle timeout. The prompt cache is Anthropic's, so this costs only
-// the next process's start.
-func (s *session) stopIdle() {
-	s.mu.Lock()
-	p := s.proc
-	if s.running || p == nil {
-		s.mu.Unlock()
-		return
-	}
-	s.proc = nil
-	s.mu.Unlock()
-	p.stop(2 * time.Second)
-}
-
 func (s *session) dropProc(p *proc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -557,9 +531,6 @@ func (s *session) dropProc(p *proc) {
 func (s *session) Close() error {
 	s.mu.Lock()
 	s.closed = true
-	if s.idle != nil {
-		s.idle.Stop()
-	}
 	p := s.proc
 	s.proc = nil
 	s.mu.Unlock()

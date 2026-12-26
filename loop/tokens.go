@@ -1,9 +1,7 @@
 package loop
 
 import (
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 
 	"hark/events"
 )
@@ -14,9 +12,7 @@ type tokens struct {
 }
 
 func (t *tokens) issue(id events.SessionID) string {
-	raw := make([]byte, 32)
-	rand.Read(raw)
-	token := base64.RawURLEncoding.EncodeToString(raw)
+	token := newSecret()
 	t.bySum[sha256.Sum256([]byte(token))] = id
 	return token
 }

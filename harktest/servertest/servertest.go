@@ -3,6 +3,7 @@ package servertest
 import (
 	"errors"
 	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
@@ -17,6 +18,9 @@ import (
 )
 
 func Config(dir string, newID func() uuid.UUID, now func() time.Time) server.Config {
+	if os.Args[0] == "hark" {
+		panic("this test's server started the tests themselves to run a session; its TestMain must have HarkExec as hark")
+	}
 	opus, _ := events.ParseModelName("opus")
 	base, _ := events.ParseSystemPrompt("test base prompt")
 	hark, _ := exec.LookPath("hark")

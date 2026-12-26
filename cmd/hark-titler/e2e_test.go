@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rogpeppe/go-internal/testscript"
+
 	"hark/client"
 	"hark/harktest"
 	"hark/harktest/servertest"
@@ -51,6 +53,11 @@ type running struct {
 type buffer struct {
 	mu sync.Mutex
 	b  bytes.Buffer
+}
+
+func TestMain(m *testing.M) {
+	harktest.NoRaceExitSleep()
+	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec})
 }
 
 func (b *buffer) Write(p []byte) (int, error) {

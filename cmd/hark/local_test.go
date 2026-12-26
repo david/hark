@@ -116,7 +116,7 @@ func TestLocalLargeOutput(t *testing.T) {
 		}()
 		deadline = time.Now().Add(2 * time.Minute)
 		for time.Now().Before(deadline) {
-			for line := range strings.Lines(s.tee.String()) {
+			for line := range strings.Lines(s.lines()) {
 				var user struct {
 					Type    string `json:"type"`
 					Message struct {
@@ -228,7 +228,7 @@ func TestLocalResume(t *testing.T) {
 		t.Errorf("got %d bindings, want the first only", n)
 	}
 	inits := 0
-	for line := range strings.Lines(s.tee.String()) {
+	for line := range strings.Lines(s.lines()) {
 		var e struct {
 			Type      string `json:"type"`
 			Subtype   string `json:"subtype"`

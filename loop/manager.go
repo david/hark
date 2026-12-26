@@ -2,7 +2,7 @@ package loop
 
 import (
 	"context"
-	"fmt"
+	"encoding/json/jsontext"
 	"log/slog"
 	"slices"
 	"sync"
@@ -13,7 +13,7 @@ import (
 	"hark/events"
 	"hark/executor"
 	"hark/messages/send_context_changes"
-	"hark/runtimes"
+	"hark/runner"
 	"hark/turns/end_turn"
 )
 
@@ -26,10 +26,18 @@ type Config struct {
 	Store *core.EventStore
 	// Transients gets the events that are never stored.
 	Transients *core.Transients
-	Runtimes   map[events.RuntimeName]runtimes.Runtime
-	NewID      func() uuid.UUID
-	Now        func() time.Time
-	Log        *slog.Logger
+	// Runtimes has the settings of each runtime that sessions can run on, for the runner that opens it.
+	Runtimes map[events.RuntimeName]jsontext.Value
+	// StopTimeout is how long a runner that was told to stop may take before it is killed: longer than it needs to kill
+	// a runtime and a command that don't end by themselves.
+	StopTimeout time.Duration
+	// Launch starts a runner, which then calls Orders and Record.
+	Launch func(runner.Start) (Process, error)
+	// IdleTimeout is how long a runner waits for its session's next turn.
+	IdleTimeout time.Duration
+	NewID       func() uuid.UUID
+	Now         func() time.Time
+	Log         *slog.Logger
 
 	HarkPath string
 	Socket   string
@@ -52,68 +60,35 @@ type Manager struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
-	wake   chan struct{}
+	// processes counts the runners, which outlive the work that wg counts.
+	processes sync.WaitGroup
+	wake      chan struct{}
 
-	mu       sync.Mutex
-	workers  map[events.SessionID]*worker
-	sessions map[events.SessionID]*openSession
-	// exiting has a channel for each runtime session whose runtime is closing it, closed once that is done.
-	exiting map[string]chan struct{}
+	mu      sync.Mutex
+	workers map[events.SessionID]*worker
+	// runners holds every runner until its process is gone, by its ID, and current the one that a session's next turn
+	// is given to.
+	runners map[string]*liveRunner
+	current map[events.SessionID]*liveRunner
 	tokens  tokens
-	groups  map[events.SessionID][]int
+	groups  map[events.SessionID][]*executor.Group
 	windows map[events.MessageID]sentFrom
 	// runs holds what stops each run that this server started or is ending.
 	runs map[events.RunID]context.CancelCauseFunc
 }
 
 type worker struct {
-	sessionID   events.SessionID
-	ctx         context.Context
-	cancel      context.CancelFunc
-	tools       context.Context
-	cancelTools context.CancelFunc
-	turn        events.TurnID
-	ids         int
-	window      core.WindowID
-	calls       chan callRequest
-	idle        chan struct{}
-	stoppedBy   *caller
+	sessionID events.SessionID
+	ctx       context.Context
+	cancel    context.CancelFunc
+	turn      events.TurnID
+	stoppedBy *caller
+	// turnStarted and turnEnding bound the time in which an interrupt is the turn's.
 	turnStarted bool
-	running     runtimes.Session
-
-	bashMu     sync.Mutex
-	bashClosed bool
-	bashCalls  sync.WaitGroup
-	idleOnce   sync.Once
-}
-
-func (w *worker) enterBash() bool {
-	w.bashMu.Lock()
-	defer w.bashMu.Unlock()
-	if w.bashClosed {
-		return false
-	}
-	w.bashCalls.Add(1)
-	return true
-}
-
-// finishBash stops the turn taking bash calls, then waits for the running ones, so each records its result before
-// the turn ends even when a runtime closes its channel early.
-func (w *worker) finishBash() {
-	w.idleOnce.Do(func() {
-		w.bashMu.Lock()
-		w.bashClosed = true
-		w.bashMu.Unlock()
-		close(w.idle)
-	})
-	w.bashCalls.Wait()
-}
-
-// newID derives the IDs of a turn's messages and commands from the turn's own and a count. Only the goroutine that
-// drives the turn may call it.
-func (w *worker) newID() uuid.UUID {
-	w.ids++
-	return events.HashedID(fmt.Sprintf("hark turn %s %d", w.turn, w.ids))
+	turnEnding  bool
+	runner      *liveRunner
+	said        chan said
+	done        chan struct{}
 }
 
 type caller struct {
@@ -133,48 +108,48 @@ func (m *Manager) stop(w *worker, by caller) {
 func (m *Manager) Interrupt(id events.SessionID, actor core.Actor, client core.ClientLabel) bool {
 	m.mu.Lock()
 	w := m.workers[id]
-	if w != nil && !w.turnStarted {
+	if w != nil && (!w.turnStarted || w.turnEnding) {
 		w = nil
 	}
-	var session runtimes.Session
 	if w != nil {
 		if w.stoppedBy == nil {
 			w.stoppedBy = &caller{actor, client}
 		}
-		session = w.running
+		if w.runner != nil {
+			w.runner.orders.put(interruptOf(w.turn))
+		}
 	}
 	m.mu.Unlock()
-	if w == nil {
-		return false
-	}
-	w.cancelTools()
-	if session != nil {
-		m.interruptRuntime(w, session)
-	}
-	return true
+	return w != nil
 }
 
-func (m *Manager) interruptRuntime(w *worker, session runtimes.Session) {
-	ctx, cancel := context.WithTimeout(m.ctx, endTimeout)
-	defer cancel()
-	if err := session.Interrupt(ctx); err != nil {
-		m.cfg.Log.Error("interrupting a runtime session failed", "session", w.sessionID, "err", err)
-	}
+func interruptOf(turn events.TurnID) runner.Order {
+	return runner.Order{Type: runner.OrderInterrupt, TurnID: turn.String()}
 }
 
-func (m *Manager) turnRunning(w *worker, session runtimes.Session) {
+// give orders the runner to run the worker's turn, and to stop it if it was already interrupted.
+func (m *Manager) give(w *worker, r *liveRunner, turn *runner.Turn) {
 	m.mu.Lock()
-	w.running = session
-	stopped := w.stoppedBy != nil
-	m.mu.Unlock()
-	if stopped {
-		m.interruptRuntime(w, session)
+	defer m.mu.Unlock()
+	w.runner = r
+	r.orders.put(runner.Order{Type: runner.OrderTurn, Turn: turn})
+	if w.stoppedBy != nil {
+		r.orders.put(interruptOf(w.turn))
 	}
 }
 
 func (m *Manager) stoppedBy(w *worker) *caller {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return w.stoppedBy
+}
+
+// ending returns who stopped the turn, if anyone. An interrupt that comes later finds no turn, rather than be told that
+// it stopped one that the log has as completed.
+func (m *Manager) ending(w *worker) *caller {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w.turnEnding = true
 	return w.stoppedBy
 }
 
@@ -189,43 +164,49 @@ func Start(ctx context.Context, cfg Config) *Manager {
 	if cfg.ExitTimeout == 0 {
 		cfg.ExitTimeout = 10 * time.Second
 	}
+	if cfg.StopTimeout == 0 {
+		cfg.StopTimeout = 15 * time.Second
+	}
 	if cfg.HoldLimit == 0 {
 		cfg.HoldLimit = defaultHoldLimit
 	}
+	if cfg.IdleTimeout == 0 {
+		cfg.IdleTimeout = 5 * time.Minute
+	}
 	m := &Manager{
-		cfg:      cfg,
-		ctx:      ctx,
-		cancel:   cancel,
-		wake:     make(chan struct{}, 1),
-		workers:  map[events.SessionID]*worker{},
-		sessions: map[events.SessionID]*openSession{},
-		exiting:  map[string]chan struct{}{},
-		tokens:   tokens{bySum: map[[32]byte]events.SessionID{}},
-		groups:   map[events.SessionID][]int{},
-		windows:  map[events.MessageID]sentFrom{},
-		runs:     map[events.RunID]context.CancelCauseFunc{},
+		cfg:     cfg,
+		ctx:     ctx,
+		cancel:  cancel,
+		wake:    make(chan struct{}, 1),
+		workers: map[events.SessionID]*worker{},
+		runners: map[string]*liveRunner{},
+		current: map[events.SessionID]*liveRunner{},
+		tokens:  tokens{bySum: map[[32]byte]events.SessionID{}},
+		groups:  map[events.SessionID][]*executor.Group{},
+		windows: map[events.MessageID]sentFrom{},
+		runs:    map[events.RunID]context.CancelCauseFunc{},
 	}
 	m.wg.Go(m.supervise)
 	return m
 }
 
+// Stop ends every turn and run, and returns once their ends are recorded and no runner is left. The runners need the
+// server to go on serving Orders and Record meanwhile.
 func (m *Manager) Stop() {
 	m.cancel()
 	m.wg.Wait()
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	var groups []int
-	for id, pgids := range m.groups {
-		groups = append(groups, pgids...)
+	var groups []*executor.Group
+	for id, left := range m.groups {
+		groups = append(groups, left...)
 		delete(m.groups, id)
 	}
-	killCalls(groups)
-	for id, session := range m.sessions {
-		if err := session.Close(); err != nil {
-			m.cfg.Log.Error("closing a runtime session failed", "session", id, "err", err)
-		}
-		delete(m.sessions, id)
+	for id := range m.current {
+		m.stopRunner(id)
 	}
+	m.mu.Unlock()
+	executor.KillGroups(groups)
+	m.processes.Wait()
 }
 
 type projection struct {
@@ -482,17 +463,7 @@ func (m *Manager) newWorker(id events.SessionID) (*worker, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(m.ctx)
-	tools, cancelTools := context.WithCancel(ctx)
-	return &worker{
-		sessionID:   id,
-		ctx:         ctx,
-		cancel:      cancel,
-		tools:       tools,
-		cancelTools: cancelTools,
-		turn:        turn,
-		calls:       make(chan callRequest),
-		idle:        make(chan struct{}),
-	}, nil
+	return &worker{sessionID: id, ctx: ctx, cancel: cancel, turn: turn, said: make(chan said, 1), done: make(chan struct{})}, nil
 }
 
 func (m *Manager) killed(id events.SessionID, by caller) {
@@ -502,11 +473,11 @@ func (m *Manager) killed(id events.SessionID, by caller) {
 	groups := m.groups[id]
 	delete(m.groups, id)
 	if len(groups) > 0 {
-		m.wg.Go(func() { killCalls(groups) })
+		m.wg.Go(func() { executor.KillGroups(groups) })
 	}
 	w := m.workers[id]
 	if w == nil {
-		m.closeOpen(id)
+		m.stopRunner(id)
 	}
 	m.mu.Unlock()
 	if w != nil {
@@ -514,8 +485,8 @@ func (m *Manager) killed(id events.SessionID, by caller) {
 	}
 }
 
-// archived revokes the session's token, kills the processes its turns left running and closes its runtime session; the next turn after unarchiving opens a new
-// one, with a new token. A worker still finishing its last turn keeps them until it's gone and wakes the next pass.
+// archived revokes the session's token, kills the processes its turns left running and stops its runner; the next turn
+// after unarchiving starts a new one, with a new token. A worker still finishing its last turn keeps them until it's gone and wakes the next pass.
 func (m *Manager) archived(id events.SessionID) {
 	m.mu.Lock()
 	if m.workers[id] != nil {
@@ -526,9 +497,9 @@ func (m *Manager) archived(id events.SessionID) {
 	groups := m.groups[id]
 	delete(m.groups, id)
 	if len(groups) > 0 {
-		m.wg.Go(func() { killCalls(groups) })
+		m.wg.Go(func() { executor.KillGroups(groups) })
 	}
-	m.closeOpen(id)
+	m.stopRunner(id)
 	m.mu.Unlock()
 }
 
@@ -536,7 +507,9 @@ func (m *Manager) finished(w *worker) {
 	w.cancel()
 	m.mu.Lock()
 	delete(m.workers, w.sessionID)
+	m.startIdle(w.sessionID)
 	m.mu.Unlock()
+	close(w.done)
 	m.wakeUp()
 }
 
@@ -545,14 +518,4 @@ func (m *Manager) wakeUp() {
 	case m.wake <- struct{}{}:
 	default:
 	}
-}
-
-func (m *Manager) reopen(ctx context.Context, id events.SessionID, closed *openSession, turn events.TurnID, number int) (*openSession, error) {
-	m.mu.Lock()
-	if m.sessions[id] == closed {
-		delete(m.sessions, id)
-	}
-	m.mu.Unlock()
-	closed.Close()
-	return m.runtimeSession(ctx, id, turn, number)
 }

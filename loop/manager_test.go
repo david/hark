@@ -67,15 +67,12 @@ func start(t *testing.T, store *core.EventStore, turn func(context.Context, runt
 
 func startWith(t *testing.T, store *core.EventStore, runtime runtimes.Runtime) *Manager {
 	t.Helper()
-	m := Start(t.Context(), Config{
-		Store:    store,
-		Runtimes: map[events.RuntimeName]runtimes.Runtime{storetest.Must(events.ParseRuntimeName("scripted")): runtime},
-		NewID:    harktest.IDs(),
-		Now:      time.Now,
-		Log:      slog.New(slog.DiscardHandler),
-	})
-	t.Cleanup(m.Stop)
-	return m
+	return startOn(t, Config{
+		Store: store,
+		NewID: harktest.IDs(),
+		Now:   time.Now,
+		Log:   slog.New(slog.DiscardHandler),
+	}, runtime)
 }
 
 func message(t *testing.T, store *core.EventStore, n int) {

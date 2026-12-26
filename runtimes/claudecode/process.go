@@ -72,6 +72,9 @@ func (s *session) spawn(start start) (*proc, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, s.startError(err)
 	}
+	if s.spec.Started != nil {
+		s.spec.Started(cmd.Process.Pid)
+	}
 	go p.read(stdout)
 	return p, nil
 }
@@ -117,8 +120,11 @@ func (p *proc) read(stdout io.Reader) {
 }
 
 func (p *proc) dispatch(raw []byte) {
-	if tee := p.s.rt.cfg.Tee; tee != nil {
-		tee.Write(append(bytes.Clone(raw), '\n'))
+	if path := p.s.rt.cfg.Tee; path != "" {
+		if tee, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err == nil {
+			tee.Write(append(bytes.Clone(raw), '\n'))
+			tee.Close()
+		}
 	}
 	var l line
 	if err := json.Unmarshal(raw, &l.envelope); err != nil {

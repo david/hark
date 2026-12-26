@@ -1,0 +1,117 @@
+package process
+
+import (
+	"bytes"
+	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+
+	"hark/client"
+	"hark/runner"
+	"hark/runtimes"
+	"hark/runtimes/claudecode"
+	"hark/runtimes/scripted"
+)
+
+// Main runs the runner whose Start is on stdin, until its server stops it or is gone.
+func Main(stdin io.Reader, stderr io.Writer) error {
+	name()
+	data, err := io.ReadAll(stdin)
+	if err != nil {
+		return err
+	}
+	var start runner.Start
+	if err := runner.Decode(data, &start); err != nil {
+		return fmt.Errorf("hark starts runners itself; this one's start could not be read: %w", err)
+	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	runtime, err := open(start.Runtime, start.Settings, log)
+	if err != nil {
+		return err
+	}
+	return runner.Run(context.Background(), start, runtime, os.Environ(), log, server{start: start, http: client.HTTP(start.Socket)})
+}
+
+func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runtime, error) {
+	switch name {
+	case "claude-code":
+		var cfg claudecode.Config
+		if err := runner.Decode(settings, &cfg); err != nil {
+			return nil, fmt.Errorf("the claude-code runtime's settings: %w", err)
+		}
+		cfg.Log = log
+		return claudecode.New(cfg), nil
+	case "scripted":
+		return scripted.Runtime{}, nil
+	}
+	return nil, errors.New("hark has no runtime " + name)
+}
+
+// server is the runner's server over its socket.
+type server struct {
+	start runner.Start
+	http  *http.Client
+}
+
+func (s server) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://hark/runners/"+s.start.ID+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+s.start.Secret)
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		message, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+		return nil, fmt.Errorf("the server answered %s: %s", resp.Status, bytes.TrimSpace(message))
+	}
+	return resp, nil
+}
+
+func (s server) Orders(ctx context.Context, obey func(runner.Order) error) error {
+	resp, err := s.request(ctx, http.MethodGet, "/orders", nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	orders := jsontext.NewDecoder(resp.Body)
+	for {
+		data, err := orders.ReadValue()
+		if err != nil {
+			return fmt.Errorf("the server is gone: %w", err)
+		}
+		var order runner.Order
+		if err := runner.Decode(data, &order); err != nil {
+			return err
+		}
+		if err := obey(order); err != nil {
+			return err
+		}
+	}
+}
+
+func (s server) Record(ctx context.Context, record runner.Record) error {
+	data, err := runner.Encode(record)
+	if err != nil {
+		return err
+	}
+	resp, err := s.request(ctx, http.MethodPost, "/records", data)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	var answer runner.Answer
+	if err := json.UnmarshalRead(resp.Body, &answer); err != nil {
+		return err
+	}
+	return answer.Err()
+}

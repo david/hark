@@ -1,34 +1,35 @@
 package loop
 
 import (
-	"context"
+	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
-	"hark/events"
 	"hark/harktest"
 	"hark/harktest/storetest"
-	"hark/runtimes"
+	"hark/runner"
 )
 
-func TestARuntimeThatCannotOpenLeavesTheSessionsOtherTokens(t *testing.T) {
+func TestARunnerThatCannotStartLeavesTheSessionsOtherTokens(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
-	m := Start(t.Context(), Config{
-		Store:    store,
-		Runtimes: map[events.RuntimeName]runtimes.Runtime{storetest.Must(events.ParseRuntimeName("scripted")): unopenable{}},
-		NewID:    harktest.IDs(),
-		Now:      time.Now,
-		Log:      slog.New(slog.DiscardHandler),
-	})
-	t.Cleanup(m.Stop)
+	m := startOn(t, Config{
+		Store:  store,
+		NewID:  harktest.IDs(),
+		Now:    time.Now,
+		Log:    slog.New(slog.DiscardHandler),
+		Launch: func(runner.Start) (Process, error) { return nil, errors.New("no more processes") },
+	}, nil)
 	m.mu.Lock()
 	token := m.tokens.issue(session)
 	m.mu.Unlock()
 
 	message(t, store, 1)
-	await(t, store, "turn-ended.v1", 1)
+	if ended := string(await(t, store, "turn-ended.v1", 1)[0].Data); !strings.Contains(ended, `"errors":["no more processes"]`) {
+		t.Errorf("the turn ended with %s", ended)
+	}
 
 	if id, ok := m.SessionFor(token); !ok || id != session {
 		t.Error("a token of the session's was revoked")
@@ -36,10 +37,4 @@ func TestARuntimeThatCannotOpenLeavesTheSessionsOtherTokens(t *testing.T) {
 	if len(m.tokens.bySum) != 1 {
 		t.Errorf("%d tokens are left, want 1", len(m.tokens.bySum))
 	}
-}
-
-type unopenable struct{}
-
-func (unopenable) Open(context.Context, runtimes.SessionSpec, runtimes.Tools) (runtimes.Session, error) {
-	return nil, context.DeadlineExceeded
 }

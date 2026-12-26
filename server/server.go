@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 	"uuid"
@@ -23,15 +25,16 @@ import (
 	"hark/loop"
 	"hark/migrations"
 	"hark/prompt"
-	"hark/runtimes"
+	"hark/runner"
+	"hark/runner/process"
 	"hark/runtimes/claudecode"
-	"hark/runtimes/scripted"
 )
 
 type Runtime struct {
 	DefaultModel  events.ModelName
 	DefaultEffort events.Effort
-	Runtime       runtimes.Runtime
+	// Settings are what its runners get.
+	Settings jsontext.Value
 }
 
 // Version says which build of hark the server is.
@@ -49,7 +52,9 @@ type Config struct {
 	DefaultModel  events.ModelName
 	DefaultEffort events.Effort
 	Claude        claudecode.Config
-	BasePrompt    events.SystemPrompt
+	// IdleTimeout is how long a session's runner, and its claude, wait for the next turn, 5 minutes when it is 0.
+	IdleTimeout time.Duration
+	BasePrompt  events.SystemPrompt
 	// ConfigFile is the hark.toml the settings come from, for the programs that hark run starts.
 	ConfigFile       string
 	SystemPromptFile string
@@ -67,6 +72,8 @@ type Config struct {
 	TextFlush        time.Duration
 	// HoldLimit is how long a command may hold its session's next turn, 30 seconds when it is 0.
 	HoldLimit time.Duration
+	// RunnerLog gets what the runners log, stderr when it is nil.
+	RunnerLog *os.File
 }
 
 func Run(ctx context.Context, cfg Config) error {
@@ -116,47 +123,50 @@ func Run(ctx context.Context, cfg Config) error {
 	store := core.NewEventStore(db, cfg.Now)
 	transients := core.NewTransients(cfg.Now)
 	windows := core.NewWindows(cfg.Now)
-	available := cfg.runtimes()
-	loopRuntimes := map[events.RuntimeName]runtimes.Runtime{}
+	available, err := cfg.runtimes()
+	if err != nil {
+		return err
+	}
+	settings := map[events.RuntimeName]jsontext.Value{}
 	for name, runtime := range available {
-		loopRuntimes[name] = runtime.Runtime
+		settings[name] = runtime.Settings
 	}
 	maxOutput := cfg.MaxOutput
 	if maxOutput == 0 {
 		maxOutput = config.DefaultMaxOutput
 	}
 	manager := loop.Start(ctx, loop.Config{
-		Store:      store,
-		Transients: transients,
-		Runtimes:   loopRuntimes,
-		NewID:      cfg.NewID,
-		Now:        cfg.Now,
-		Log:        cfg.Log,
-		HarkPath:   cfg.HarkPath,
-		Socket:     cfg.Socket,
-		DataDir:    filepath.Dir(cfg.DB),
-		ConfigFile: cfg.ConfigFile,
-		MaxOutput:  maxOutput,
-		Middleware: cfg.Middleware,
-		Env:        cfg.Env,
-		TextFlush:  cfg.TextFlush,
-		Context:    cfg.contextObserver(),
-		HoldLimit:  cfg.HoldLimit,
+		Store:       store,
+		Transients:  transients,
+		Runtimes:    settings,
+		Launch:      cfg.launch,
+		IdleTimeout: cfg.IdleTimeout,
+		NewID:       cfg.NewID,
+		Now:         cfg.Now,
+		Log:         cfg.Log,
+		HarkPath:    cfg.HarkPath,
+		Socket:      cfg.Socket,
+		DataDir:     filepath.Dir(cfg.DB),
+		ConfigFile:  cfg.ConfigFile,
+		MaxOutput:   maxOutput,
+		Middleware:  cfg.Middleware,
+		Env:         cfg.Env,
+		TextFlush:   cfg.TextFlush,
+		Context:     cfg.contextObserver(),
+		HoldLimit:   cfg.HoldLimit,
 	})
-	defer manager.Stop()
 
 	if _, _, err := prompt.Render(cfg.SystemPromptFile, cfg.BasePrompt.String(), prompt.Loaded{}, prompt.Data{TopLevel: true, Runtime: "claude-code", Model: cfg.DefaultModel.String(), Effort: cfg.DefaultEffort.String(), Cwd: cfg.Home}); err != nil {
 		cfg.Log.Warn("the system prompt template doesn't render; new sessions are refused until it does", "error", err)
 	}
 	handler := routes(cfg, available, store, transients, windows, manager)
-	baseContext := func(net.Listener) context.Context { return ctx }
-	servers := []*http.Server{{Handler: handler, BaseContext: baseContext}}
+	servers := []*http.Server{{Handler: socketRoutes(ctx, handler, cfg, manager)}}
 	listeners := []net.Listener{listener}
 	logged := []any{"socket", cfg.Socket}
 	if tcp != nil {
 		servers = append(servers, &http.Server{
 			Handler:           requireServerToken(cfg.ServerToken, cfg.Log, handler),
-			BaseContext:       baseContext,
+			BaseContext:       func(net.Listener) context.Context { return ctx },
 			ReadHeaderTimeout: 10 * time.Second,
 		})
 		listeners = append(listeners, tcp)
@@ -173,10 +183,12 @@ func Run(ctx context.Context, cfg Config) error {
 	case failed = <-served:
 	case <-ctx.Done():
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	for _, srv := range servers {
-		if err := shutdown(shutdownCtx, srv); err != nil && failed == nil {
+	for i, srv := range slices.Backward(servers) {
+		if i == 0 {
+			// The socket closes last: the runners still have to say how their turns ended.
+			manager.Stop()
+		}
+		if err := shutdown(srv); err != nil && failed == nil {
 			failed = err
 		}
 	}
@@ -188,7 +200,9 @@ func Run(ctx context.Context, cfg Config) error {
 }
 
 // Shutdown waits for connections that never sent a request, such as a client's spare dial.
-func shutdown(ctx context.Context, srv *http.Server) error {
+func shutdown(srv *http.Server) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
 	err := srv.Shutdown(ctx)
 	if errors.Is(err, context.DeadlineExceeded) {
 		srv.Close()
@@ -253,14 +267,23 @@ var (
 	scriptedModel, _ = events.ParseModelName("scripted")
 )
 
-func (cfg Config) runtimes() map[events.RuntimeName]Runtime {
+func (cfg Config) launch(start runner.Start) (loop.Process, error) {
+	env, log := cfg.Env, cfg.RunnerLog
+	if env == nil {
+		env = os.Environ()
+	}
+	if log == nil {
+		log = os.Stderr
+	}
+	launched, err := process.Launch(start, env, log)
+	if err != nil {
+		return nil, fmt.Errorf("starting the session's process failed: %w", err)
+	}
+	return launched, nil
+}
+
+func (cfg Config) runtimes() (map[events.RuntimeName]Runtime, error) {
 	claude := cfg.Claude
-	if claude.Log == nil {
-		claude.Log = cfg.Log
-	}
-	if claude.BaseEnv == nil {
-		claude.BaseEnv = cfg.Env
-	}
 	if claude.MaxOutput == 0 {
 		claude.MaxOutput = cfg.MaxOutput
 	}
@@ -272,8 +295,12 @@ func (cfg Config) runtimes() map[events.RuntimeName]Runtime {
 	} else {
 		cfg.Log.Warn("claude was not found; sessions on the claude-code runtime will fail until it is installed", "path", claude.Path)
 	}
-	return map[events.RuntimeName]Runtime{
-		claudeCode:   {DefaultModel: cfg.DefaultModel, DefaultEffort: cfg.DefaultEffort, Runtime: claudecode.New(claude)},
-		scriptedName: {DefaultModel: scriptedModel, DefaultEffort: events.DefaultEffort(), Runtime: scripted.Runtime{}},
+	settings, err := runner.Encode(claude)
+	if err != nil {
+		return nil, err
 	}
+	return map[events.RuntimeName]Runtime{
+		claudeCode:   {DefaultModel: cfg.DefaultModel, DefaultEffort: cfg.DefaultEffort, Settings: settings},
+		scriptedName: {DefaultModel: scriptedModel, DefaultEffort: events.DefaultEffort(), Settings: jsontext.Value("{}")},
+	}, nil
 }

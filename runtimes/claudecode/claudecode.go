@@ -3,7 +3,6 @@ package claudecode
 import (
 	"context"
 	"encoding/json/jsontext"
-	"io"
 	"log/slog"
 	"time"
 
@@ -15,21 +14,21 @@ const (
 	toolName = "mcp__hark__bash"
 )
 
+// Config is how to launch claude. Its JSON is what a server gives the process that does so.
 type Config struct {
-	Path      string
-	Env       []string
-	BaseEnv   []string
-	ConfigDir string
+	Path      string   `json:"path"`
+	Env       []string `json:"env"`
+	BaseEnv   []string `json:"-"`
+	ConfigDir string   `json:"configDir"`
 	// MaxOutput is hark's bash output limit; claude's own limits are set above the largest result it allows.
-	MaxOutput int64
-	Log       *slog.Logger
+	MaxOutput int64        `json:"maxOutput"`
+	Log       *slog.Logger `json:"-"`
 
-	StartTimeout   time.Duration
-	InterruptGrace time.Duration
-	IdleTimeout    time.Duration
+	StartTimeout   time.Duration `json:"startTimeout"`
+	InterruptGrace time.Duration `json:"interruptGrace"`
 
-	// Tee gets a copy of every line claude writes, for recording fixtures; it is not a hark.toml setting.
-	Tee io.Writer
+	// Tee is a file that gets a copy of every line claude writes, for recording fixtures; it is not a hark.toml setting.
+	Tee string `json:"tee"`
 }
 
 type Runtime struct {
@@ -40,7 +39,7 @@ type Runtime struct {
 // FromSettings is how hark.toml has claude launched, the same for the server's turns and for a program's Copy.
 func FromSettings(settings config.Config) Config {
 	c := settings.Claude
-	return Config{Path: c.Path, Env: c.Env, IdleTimeout: c.IdleTimeout, ConfigDir: c.ConfigDir, MaxOutput: settings.MaxOutput}
+	return Config{Path: c.Path, Env: c.Env, ConfigDir: c.ConfigDir, MaxOutput: settings.MaxOutput}
 }
 
 func New(cfg Config) *Runtime {
@@ -52,9 +51,6 @@ func New(cfg Config) *Runtime {
 	}
 	if cfg.StartTimeout == 0 {
 		cfg.StartTimeout = 60 * time.Second
-	}
-	if cfg.IdleTimeout == 0 {
-		cfg.IdleTimeout = 5 * time.Minute
 	}
 	if cfg.InterruptGrace == 0 {
 		cfg.InterruptGrace = 10 * time.Second

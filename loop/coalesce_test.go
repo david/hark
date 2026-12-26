@@ -16,15 +16,13 @@ import (
 
 func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, turn func(context.Context, runtimes.TurnInput, chan<- runtimes.Event)) {
 	t.Helper()
-	m := Start(t.Context(), Config{
+	startOn(t, Config{
 		Store:     store,
-		Runtimes:  map[events.RuntimeName]runtimes.Runtime{storetest.Must(events.ParseRuntimeName("scripted")): fakeRuntime{turn: turn}},
 		NewID:     harktest.IDs(),
 		Now:       time.Now,
 		Log:       slog.New(slog.DiscardHandler),
 		TextFlush: flush,
-	})
-	t.Cleanup(m.Stop)
+	}, fakeRuntime{turn: turn})
 }
 
 func streaming(deltas int, every time.Duration, complete bool) func(context.Context, runtimes.TurnInput, chan<- runtimes.Event) {

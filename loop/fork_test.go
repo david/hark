@@ -89,15 +89,13 @@ func (s *recordingSession) Close() error {
 
 func startForking(t *testing.T, store *core.EventStore, runtime *recordingRuntime, exitTimeout time.Duration) {
 	t.Helper()
-	m := Start(t.Context(), Config{
+	startOn(t, Config{
 		Store:       store,
-		Runtimes:    map[events.RuntimeName]runtimes.Runtime{storetest.Must(events.ParseRuntimeName("scripted")): runtime},
 		NewID:       harktest.IDs(),
 		Now:         time.Now,
 		Log:         slog.New(slog.DiscardHandler),
 		ExitTimeout: exitTimeout,
-	})
-	t.Cleanup(m.Stop)
+	}, runtime)
 }
 
 func forkOf(t *testing.T, store *core.EventStore, n int) (events.SessionID, error) {
@@ -256,9 +254,7 @@ func TestAForkWithNothingToCopyIsToldWhoItIsUntilItSurelyKnows(t *testing.T) {
 	runtime := &recordingRuntime{crash: true}
 	newID := harktest.IDs()
 	start := func() func() {
-		ctx, cancel := context.WithCancel(t.Context())
-		m := Start(ctx, Config{Store: store, Runtimes: map[events.RuntimeName]runtimes.Runtime{storetest.Must(events.ParseRuntimeName("scripted")): runtime}, NewID: newID, Now: time.Now, Log: slog.New(slog.DiscardHandler)})
-		return func() { cancel(); m.Stop() }
+		return startOn(t, Config{Store: store, NewID: newID, Now: time.Now, Log: slog.New(slog.DiscardHandler)}, runtime).Stop
 	}
 	stop := start()
 	say(t, store, fork, 1)

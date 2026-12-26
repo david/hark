@@ -1,0 +1,208 @@
+package runner
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"hark/events"
+	"hark/runtimes"
+)
+
+// turn is one that the server ordered. Its fields in the second group are guarded by mu.
+type turn struct {
+	r           *runner
+	id          string
+	order       Turn
+	ctx         context.Context
+	tools       context.Context
+	cancelTools context.CancelFunc
+	// interruptible ends with the turn's work in the runtime.
+	interruptible context.Context
+	endInterrupts context.CancelFunc
+	calls         chan callRequest
+	idle          chan struct{}
+	ids           int
+	received      bool
+
+	mu          sync.Mutex
+	interrupted bool
+	running     runtimes.Session
+	bashClosed  bool
+
+	interrupts sync.WaitGroup
+	bashCalls  sync.WaitGroup
+	idleOnce   sync.Once
+}
+
+func newTurn(ctx context.Context, r *runner, order Turn) *turn {
+	tools, cancelTools := context.WithCancel(ctx)
+	interruptible, endInterrupts := context.WithCancel(ctx)
+	return &turn{
+		r:             r,
+		id:            order.Input.TurnID,
+		order:         order,
+		ctx:           ctx,
+		tools:         tools,
+		cancelTools:   cancelTools,
+		interruptible: interruptible,
+		endInterrupts: endInterrupts,
+		calls:         make(chan callRequest),
+		idle:          make(chan struct{}),
+	}
+}
+
+// newID derives the IDs of a turn's messages and commands from the turn's own and a count. Only the goroutine that
+// drives the turn may call it.
+func (t *turn) newID() string {
+	t.ids++
+	return events.HashedID(fmt.Sprintf("hark turn %s %d", t.id, t.ids)).String()
+}
+
+func (t *turn) record(record Record) error {
+	record.TurnID = t.id
+	return t.r.record(record)
+}
+
+func (t *turn) interrupt() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.interrupted = true
+	t.cancelTools()
+	if t.running != nil {
+		t.interruptRuntime(t.running)
+	}
+}
+
+// interruptRuntime needs mu held.
+func (t *turn) interruptRuntime(session runtimes.Session) {
+	t.interrupts.Go(func() {
+		ctx, cancel := context.WithTimeout(t.interruptible, interruptTimeout)
+		defer cancel()
+		if err := session.Interrupt(ctx); err != nil && t.interruptible.Err() == nil {
+			t.r.log.Error("interrupting a runtime session failed", "session", t.r.start.Session.SessionID, "err", err)
+		}
+	})
+}
+
+// finishInterrupts makes sure that no interrupt of this turn still reaches the runtime, which would stop the next one.
+func (t *turn) finishInterrupts() {
+	t.mu.Lock()
+	t.running = nil
+	t.mu.Unlock()
+	t.endInterrupts()
+	t.interrupts.Wait()
+}
+
+func (t *turn) nowRunning(session runtimes.Session) {
+	t.mu.Lock()
+	t.running = session
+	interrupted := t.interrupted
+	if interrupted {
+		t.interruptRuntime(session)
+	}
+	t.mu.Unlock()
+	if interrupted {
+		t.interrupts.Wait()
+	}
+}
+
+func (r *runner) runTurn(t *turn) {
+	defer t.cancelTools()
+	outcome, err := r.drive(t)
+	t.finishInterrupts()
+	if errors.Is(err, runtimes.ErrClosed) {
+		r.leave(t.record(Record{Type: RecordClosed}))
+		return
+	}
+	if err != nil {
+		outcome = Outcome{Errors: []string{err.Error()}, StopReason: "none"}
+	}
+	if err := t.record(Record{Type: RecordTurnEnded, Outcome: &outcome}); err != nil {
+		// A turn whose end isn't recorded goes on forever, but the server ends that of a runner that failed.
+		r.leave(fmt.Errorf("a turn's end was not recorded: %w", err))
+	}
+}
+
+// drive fails when the turn didn't reach the runtime.
+func (r *runner) drive(t *turn) (Outcome, error) {
+	defer t.finishBash()
+	if err := r.open(t.ctx); err != nil {
+		return Outcome{}, err
+	}
+	if r.session == nil {
+		return Outcome{}, runtimes.ErrClosed
+	}
+	stream, err := r.session.Turn(t.ctx, t.order.Input)
+	if err != nil {
+		return Outcome{}, err
+	}
+	t.nowRunning(r.session)
+	text := newCoalescer(t, r.start.TextFlush)
+	var sum, last runtimes.Usage
+	var result *runtimes.Event
+	for stream != nil {
+		var event runtimes.Event
+		var open bool
+		select {
+		case event, open = <-stream:
+			if !open {
+				stream = nil
+				continue
+			}
+		case <-text.timer.C:
+			text.due()
+			continue
+		case call := <-t.calls:
+			t.received = true
+			id := t.newID()
+			call.started <- callStarted{id, t.record(Record{Type: RecordToolRequested, ToolCallID: id, Call: &call.call})}
+			continue
+		}
+		switch event.Type {
+		case runtimes.TextDelta:
+			t.received = true
+			text.delta(event)
+		case runtimes.BlockEnded:
+			text.blockEnded(event.CallID)
+		case runtimes.MessageCompleted:
+			t.received = true
+			if text.completed(event) {
+				sum, last = sum.Plus(event.Usage), event.Usage
+			}
+		case runtimes.SessionBound:
+			if err := t.record(Record{Type: RecordBound, Event: &event}); err != nil && !refused(err) {
+				text.errs = append(text.errs, "recording the runtime session failed: "+err.Error())
+			}
+		case runtimes.ContextWindow:
+			// Only a client's gauge reads it, so failing to record it doesn't fail the turn.
+			t.record(Record{Type: RecordContextWindow, Event: &event})
+		case runtimes.RateLimit:
+			// Only a client's status bar reads them, so losing some doesn't fail the turn.
+			r.server.Record(t.ctx, Record{Type: RecordRateLimits, TurnID: t.id, Event: &event})
+		case runtimes.TurnResult:
+			t.received = t.received || event.Received
+			result = &event
+		}
+	}
+	t.finishBash()
+	text.flushAll()
+	outcome := Outcome{Errors: text.errs, StopReason: "none", Usage: sum, ContextTokens: last.InputTokens + last.CacheReadTokens + last.CacheCreationTokens, Received: t.received}
+	if result == nil {
+		outcome.Errors = append(outcome.Errors, "the runtime ended the turn without a result")
+		return outcome, nil
+	}
+	if result.StopReason != "" {
+		outcome.StopReason = result.StopReason
+	}
+	outcome.Errors = append(outcome.Errors, result.Errors...)
+	outcome.RuntimeCostUSD = result.RuntimeCostUSD
+	outcome.TurnCostUSD = result.TurnCostUSD
+	outcome.RuntimeAPIDurationMs = result.RuntimeAPIDurationMs
+	return outcome, nil
+}
+
+func refused(err error) bool {
+	return errors.As(err, &Refused{})
+}

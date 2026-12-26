@@ -1,0 +1,86 @@
+# Each session runs in a process of its own. When that dies in the middle of a
+# turn, only that turn fails, with the text so far kept, and its command is
+# ended. A session beside it goes on. A is 01, B 02.
+env A=00000000-0000-7000-8000-000000000001
+env B=00000000-0000-7000-8000-000000000002
+server start
+exec hark session new --runtime scripted --script a.txt
+exec hark session new --runtime scripted --script b.txt
+exec hark message send --session $A one
+await $A turn-ended
+exec hark message send --session $A two
+exec hark message send --session $B go
+exec sh there.sh a.child
+exec sh there.sh b.runner
+exec sh -c 'kill -KILL $(cat a.runner)'
+await $A turn-ended 2
+exec hark events $A --type assistant-text-appended,tool-call-completed,turn-ended --since 9
+stdout -count=1 '"text":"so far"'
+stdout -count=1 '"type":"tool-call-completed.v1"'
+stdout '"reason":"error","errors":\["the process that ran the turn died: signal: killed"\].*"prompt":"received".*"metadata":\{"actor":"system","client":"none"\}'
+exec sh gone.sh a.child
+
+# The session's next turn works, in a new process. What an earlier turn left
+# running still runs, and ends with the session.
+exec hark message send --session $A three
+await $A turn-ended 3
+exec hark message read --session $A --last
+stdout '"text":"user: three"'
+exec sh -c 'kill -0 $(cat a.background)'
+exec hark session kill $A
+exec sh gone.sh a.background
+
+# The other session's turn ends as if nothing had happened, in the process it
+# began in.
+exec touch go
+await $B turn-ended
+exec hark events $B --type tool-call-completed,turn-ended
+stdout '"exitCode":0,"stdout":"went\\n"'
+stdout '"reason":"completed"'
+exec sh -c 'kill -0 $(cat b.runner)'
+
+# One that dies between turns costs none.
+exec sh -c 'kill -KILL $(cat b.runner)'
+exec sh gone.sh b.runner
+exec hark message send --session $B again
+await $B turn-ended 2
+exec hark events $B --type turn-ended
+stdout -count=2 '"reason":"completed"'
+
+# No such process outlives the server.
+exec sh -c 'test "$(cat b.runner)" != "$(cat b.runner2)"'
+server stop
+exec sh gone.sh b.runner2
+
+-- a.txt --
+bash {"command":"sleep 600 > /dev/null 2>&1 & echo $! > a.background","description":"Leave a sleep in the background"}
+reply first
+---
+reply so far
+bash {"command":"sh runner.sh a.runner; sleep 600 & echo $! > a.child; wait","description":"Wait for a long time"}
+reply never
+---
+reply-input
+-- b.txt --
+bash {"command":"sh runner.sh b.runner; while [ ! -e go ]; do sleep 0.01; done; echo went","description":"Wait for the file go"}
+reply done
+---
+bash {"command":"sh runner.sh b.runner2; true","description":"Write down the runner"}
+reply done
+-- runner.sh --
+# runner.sh FILE writes the ID of the process that runs the session: the parent
+# of hark mw exec, which is the parent of the command's bash. Something has to
+# follow it in the command, or bash becomes it.
+parent() { sed -n 's/^PPid:\t//p' /proc/$1/status; }
+parent $(parent $PPID) > $1.new
+mv $1.new $1
+-- there.sh --
+for i in $(seq 3000); do test -s $1 && exit 0; sleep 0.01; done
+exit 1
+-- gone.sh --
+for i in $(seq 300); do
+  kill -0 "$(cat "$1")" 2>/dev/null || exit 0
+  sleep 0.1
+done
+echo "$(cat "$1") is still running" >&2
+exit 1

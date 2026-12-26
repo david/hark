@@ -3,19 +3,18 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 	"uuid"
@@ -52,27 +51,20 @@ type realServer struct {
 	t         *testing.T
 	c         *client.Client
 	dir       string
-	tee       *lines
+	tee       string
 	restart   func()
 	model     string
 	configDir string
 }
 
-type lines struct {
-	mu   sync.Mutex
-	data bytes.Buffer
-}
-
-func (l *lines) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.data.Write(p)
-}
-
-func (l *lines) String() string {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.data.String()
+// lines are what claude has written so far.
+func (s *realServer) lines() string {
+	s.t.Helper()
+	data, err := os.ReadFile(s.tee)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.t.Fatal(err)
+	}
+	return string(data)
 }
 
 // claudeSettings is the hark.toml that has hark-claude-compact launch the same claude as the server.
@@ -97,7 +89,7 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 	if err := os.Mkdir(filepath.Join(dir, "home"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s := &realServer{t: t, dir: dir, tee: &lines{}, model: model}
+	s := &realServer{t: t, dir: dir, tee: filepath.Join(dir, "claude-lines"), model: model}
 	var cancel context.CancelFunc
 	var stopped chan struct{}
 	ids := uuid.NewV7
@@ -151,7 +143,7 @@ var (
 
 func (s *realServer) save() {
 	var out []string
-	for line := range strings.Lines(s.tee.String()) {
+	for line := range strings.Lines(s.lines()) {
 		var l struct {
 			Type    string `json:"type"`
 			Request struct {

@@ -9,11 +9,10 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/messages/send_context_changes"
+	"hark/runner"
 	"hark/runtimes"
 	"hark/sessions"
-	"hark/turns/bind_runtime_session"
 	"hark/turns/end_turn"
-	"hark/turns/report_context_window"
 	"hark/turns/start_turn"
 )
 
@@ -39,18 +38,18 @@ func (m *Manager) runTurn(w *worker) {
 		m.cannotStart(w, err)
 		return
 	}
-	w.window = m.takeWindow(started.Messages)
+	window := m.takeWindow(started.Messages)
 	m.mu.Lock()
 	w.turnStarted = true
 	m.mu.Unlock()
 	var outcome end_turn.Outcome
 	if m.stoppedBy(w) == nil {
-		outcome = m.drive(w, turnID, started)
+		outcome = m.drive(w, started, window)
 	} else {
 		outcome = end_turn.Outcome{StopReason: events.NoStopReason().String(), Usage: events.NoUsage()}
 	}
 	by := caller{core.SystemActor(), core.NoClient()}
-	switch stopper := m.stoppedBy(w); {
+	switch stopper := m.ending(w); {
 	case stopper != nil:
 		by = *stopper
 		outcome.Reason, outcome.Errors = events.TurnInterrupted, nil
@@ -99,146 +98,102 @@ func (m *Manager) inputImages(ctx context.Context, refs events.ImageList) ([]run
 	return images, nil
 }
 
-func (m *Manager) drive(w *worker, turnID events.TurnID, started start_turn.Started) end_turn.Outcome {
-	defer w.finishBash()
-	session, err := m.runtimeSession(w.ctx, w.sessionID, turnID, started.Number)
-	if err != nil {
-		return m.failed(w, err)
+// drive has the session's runner run the turn. A second runner takes over from one whose runtime takes no more turns, such
+// as one whose process stopped.
+func (m *Manager) drive(w *worker, started start_turn.Started, window core.WindowID) end_turn.Outcome {
+	var turn *runner.Turn
+	for range 2 {
+		r, err := m.sessionRunner(w.ctx, w.sessionID, w.turn, started.Number)
+		if err == nil && turn == nil {
+			turn, err = m.turnOrder(w, started, window)
+		}
+		if err != nil {
+			return failed(err.Error())
+		}
+		m.give(w, r, turn)
+		said, err := m.listen(w, r)
+		if err != nil {
+			outcome := failed(err.Error())
+			outcome.Received = m.answered(w.sessionID, w.turn)
+			return outcome
+		}
+		if !said.closed {
+			return outcomeOf(said.outcome)
+		}
+		m.replace(r)
 	}
-	input := runtimes.TurnInput{TurnID: turnID.String(), TurnNumber: started.Number}
+	return failed(runtimes.ErrClosed.Error())
+}
+
+func (m *Manager) turnOrder(w *worker, started start_turn.Started, window core.WindowID) (*runner.Turn, error) {
+	turn := &runner.Turn{Input: runtimes.TurnInput{TurnID: w.turn.String(), TurnNumber: started.Number}}
+	if !window.IsNone() {
+		turn.Window = window.String()
+	}
 	for _, message := range started.Messages {
 		images, err := m.inputImages(w.ctx, message.Images)
 		if err != nil {
-			return m.failed(w, err)
+			return nil, err
 		}
-		input.Messages = append(input.Messages, runtimes.InputMessage{
+		turn.Input.Messages = append(turn.Input.Messages, runtimes.InputMessage{
 			MessageID: message.MessageID.String(),
 			From:      message.From.String(),
 			Text:      message.Text.String(),
 			Images:    images,
 		})
 	}
-	input.Missed = m.missedTurns(w, started.Lost, input.Messages)
-	stream, err := session.Turn(w.ctx, input)
-	if errors.Is(err, runtimes.ErrClosed) {
-		if session, err = m.reopen(w.ctx, w.sessionID, session, turnID, started.Number); err == nil {
-			stream, err = session.Turn(w.ctx, input)
-		}
-	}
-	if err != nil {
-		return m.failed(w, err)
-	}
-	m.turnRunning(w, session)
-	text := newCoalescer(m, w, turnID)
-	var sum, last runtimes.Usage
-	var result *runtimes.Event
-	received := false
-	for stream != nil {
-		var event runtimes.Event
-		var open bool
+	turn.Input.Missed = m.missedTurns(w, started.Lost, turn.Input.Messages)
+	return turn, nil
+}
+
+// listen waits for the runner's word on the turn. Once the worker is to stop, the runner is told to, and killed if it
+// doesn't.
+func (m *Manager) listen(w *worker, r *liveRunner) (said, error) {
+	stopped := w.ctx.Done()
+	for {
 		select {
-		case event, open = <-stream:
-			if !open {
-				stream = nil
-				continue
+		case s := <-w.said:
+			return s, nil
+		case <-r.exited:
+			select {
+			case s := <-w.said:
+				return s, nil
+			default:
 			}
-		case <-text.timer.C:
-			text.due()
-			continue
-		case call := <-w.calls:
-			received = true
-			id, err := m.requestCall(w, call.call)
-			call.started <- callStarted{id, err}
-			continue
-		}
-		switch event.Type {
-		case runtimes.TextDelta, runtimes.MessageCompleted:
-			received = true
-		case runtimes.TurnResult:
-			received = received || event.Received
-		}
-		switch event.Type {
-		case runtimes.TextDelta:
-			text.delta(event)
-		case runtimes.BlockEnded:
-			text.blockEnded(event.CallID)
-		case runtimes.MessageCompleted:
-			if u, ok := text.completed(event); ok {
-				sum, last = sum.Plus(u), u
-			}
-		case runtimes.SessionBound:
-			m.nowOn(session, event.RuntimeSessionID)
-			if err := m.bind(w, turnID, event); err != nil && !refused(err) {
-				text.errs = append(text.errs, "recording the runtime session failed: "+err.Error())
-			}
-		case runtimes.ContextWindow:
-			// Only a client's gauge reads it, so failing to record it doesn't fail the turn.
-			if err := m.reportContextWindow(w, turnID, event); err != nil && !refused(err) {
-				m.cfg.Log.Warn("recording the context window failed", "session", w.sessionID, "turn", turnID, "err", err)
-			}
-		case runtimes.RateLimit:
-			// Only a client's status bar reads them, so a report hark can't read doesn't fail the turn.
-			if err := m.publishRateLimits(w.sessionID, event.RateLimits); err != nil {
-				m.cfg.Log.Warn("reading the rate limits failed", "session", w.sessionID, "turn", turnID, "err", err)
-			}
-		case runtimes.TurnResult:
-			result = &event
+			return said{}, fmt.Errorf("the process that ran the turn died: %w", cmp.Or(r.err, errors.New("it exited")))
+		case <-stopped:
+			stopped = nil
+			m.end(r)
 		}
 	}
-	w.finishBash()
-	text.flushAll()
-	errs := text.errs
+}
+
+func outcomeOf(o runner.Outcome) end_turn.Outcome {
 	outcome := end_turn.Outcome{
-		Reason:        events.TurnCompleted,
-		StopReason:    events.NoStopReason().String(),
-		ContextTokens: contextTokens(last),
-		Received:      received,
+		Reason:               events.TurnCompleted,
+		Errors:               o.Errors,
+		StopReason:           o.StopReason,
+		ContextTokens:        o.ContextTokens,
+		RuntimeCostUSD:       o.RuntimeCostUSD,
+		TurnCostUSD:          o.TurnCostUSD,
+		RuntimeAPIDurationMs: o.RuntimeAPIDurationMs,
+		Received:             o.Received,
 	}
-	if result == nil {
-		result = &runtimes.Event{}
-		errs = append(errs, "the runtime ended the turn without a result")
-	} else if result.StopReason != "" {
-		outcome.StopReason = result.StopReason
-	}
-	errs = append(errs, result.Errors...)
-	outcome.RuntimeCostUSD = result.RuntimeCostUSD
-	outcome.TurnCostUSD = result.TurnCostUSD
-	outcome.RuntimeAPIDurationMs = result.RuntimeAPIDurationMs
-	if outcome.Usage, err = usage(sum); err != nil {
-		errs = append(errs, err.Error())
+	var err error
+	if outcome.Usage, err = usage(o.Usage); err != nil {
+		outcome.Errors = append(outcome.Errors, err.Error())
 		outcome.Usage = events.NoUsage()
 	}
-	if len(errs) > 0 {
+	if len(outcome.Errors) > 0 {
 		outcome.Reason = events.TurnFailed
 	}
-	outcome.Errors = errs
 	return outcome
 }
 
-func (m *Manager) bind(w *worker, turnID events.TurnID, event runtimes.Event) error {
-	command, err := bind_runtime_session.Parse(w.sessionID, turnID, event.RuntimeSessionID, event.Start, cmp.Or(event.CopyOf, "none"))
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
-	defer cancel()
-	return bind_runtime_session.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
-}
-
-func (m *Manager) reportContextWindow(w *worker, turnID events.TurnID, event runtimes.Event) error {
-	command, err := report_context_window.Parse(w.sessionID, turnID, event.Model, event.ContextWindow)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(w.ctx), endTimeout)
-	defer cancel()
-	return report_context_window.Handle(ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
-}
-
-func (m *Manager) failed(w *worker, err error) end_turn.Outcome {
+func failed(why string) end_turn.Outcome {
 	return end_turn.Outcome{
 		Reason:     events.TurnFailed,
-		Errors:     []string{err.Error()},
+		Errors:     []string{why},
 		StopReason: events.NoStopReason().String(),
 		Usage:      events.NoUsage(),
 	}
@@ -275,8 +230,4 @@ func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end
 
 func usage(u runtimes.Usage) (events.Usage, error) {
 	return events.NewUsage(u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheCreationTokens)
-}
-
-func contextTokens(u runtimes.Usage) int64 {
-	return u.InputTokens + u.CacheReadTokens + u.CacheCreationTokens
 }

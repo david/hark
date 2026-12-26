@@ -45,6 +45,9 @@ type SessionSpec struct {
 	SystemPrompt string         `json:"systemPrompt"`
 	Options      jsontext.Value `json:"options"`
 	Resume       Resume         `json:"resume"`
+	// Started, if set, is called with the process group of each process that the runtime starts for the session,
+	// before the runtime waits for it.
+	Started func(group int) `json:"-"`
 }
 
 // Resume is what a runtime needs to continue a session: the runtime session to resume, or "none", and hark's history

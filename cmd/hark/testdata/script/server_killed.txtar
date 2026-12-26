@@ -1,0 +1,54 @@
+# A server that is killed takes the sessions' processes, their claude and
+# their running commands with it. The next one ends their turns.
+env CLAUDE_CONFIG_DIR=$WORK/claude-config
+claude-script hang
+! exec hark server run --config hark.toml --db $WORK/hark.db &killed&
+ready $WORK/hark.sock
+exec sh -c 'hark session new --runtime scripted --script script.txt | jq -r .sessionId > scripted'
+exec sh -c 'hark session new | jq -r .sessionId > claude'
+exec sh -c 'for s in $(cat scripted claude); do hark message send --session $s go; done'
+exec sh there.sh command.pid
+exec sh there.sh .fake-claude/log/1/pid
+exec sh runners.sh
+stdout '^2$'
+kill -KILL killed
+wait killed
+exec sh gone.sh
+exec hark server run --config hark.toml --db $WORK/hark.db &again&
+ready $WORK/hark.sock
+exec sh ended.sh
+stdout -count=2 '^\["the server stopped during the turn"\]$'
+kill -INT again
+wait again
+
+-- hark.toml --
+-- script.txt --
+bash {"command":"echo $$ > command.pid; while true; do sleep 0.1; done","description":"Run until it is killed"}
+reply never
+-- there.sh --
+for i in $(seq 3000); do test -s $1 && exit 0; sleep 0.01; done
+exit 1
+-- runners.sh --
+# The processes that run the sessions, added to pids, and how many there are.
+claude=$(sed -n 's/^PPid:\t//p' /proc/$(cat .fake-claude/log/1/pid)/status)
+exec=$(sed -n 's/^PPid:\t//p' /proc/$(cat command.pid)/status)
+command=$(sed -n 's/^PPid:\t//p' /proc/$exec/status)
+cat .fake-claude/log/1/pid command.pid > pids
+printf '%s\n' $claude $exec $command >> pids
+cat /proc/$claude/comm /proc/$command/comm | grep -c '^hark-runner$'
+-- gone.sh --
+for i in $(seq 300); do
+  left=
+  for p in $(cat pids); do kill -0 $p 2>/dev/null && left="$left $p"; done
+  test -z "$left" && exit 0
+  sleep 0.1
+done
+echo "still running:$left" >&2
+exit 1
+-- ended.sh --
+for s in $(cat scripted claude); do
+  for i in $(seq 600); do
+    hark events $s --type turn-ended | jq -c .data.errors | grep . && break
+    sleep 0.05
+  done
+done

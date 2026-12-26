@@ -12,6 +12,7 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/executor"
+	"hark/runner"
 	"hark/runs/end_run"
 	"hark/runs/start_run"
 )
@@ -174,7 +175,7 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		if err != nil {
 			return end_run.Outcome{Error: "the command could not be started: " + err.Error()}
 		}
-		env, middleware = tools{m: m, session: asker, token: token, spawner: spawner}.env(), m.cfg.Middleware
+		env, middleware = runner.SessionEnv(env, asker.String(), token, parentOf(spawner)), m.cfg.Middleware
 	}
 	env = append(env, "HARK_RUN_ID="+r.id.String())
 	if m.cfg.ConfigFile != "" {
@@ -191,7 +192,13 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		Env:       env,
 		MaxOutput: m.cfg.MaxOutput,
 		// The user's commands are kept under no session, so only the server's end stops what they leave running.
-		Started: func(pgid int) { m.addGroup(asker, pgid) },
+		Started: func(pgid int) {
+			if group := m.openGroup(asker, pgid); group != nil {
+				m.mu.Lock()
+				defer m.mu.Unlock()
+				m.addGroup(asker, group)
+			}
+		},
 	}.Run(ctx, request)
 	if ctx.Err() != nil && response == executor.Interrupted {
 		return stopped()

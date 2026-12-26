@@ -14,14 +14,8 @@ import (
 
 const noRuntimeSession = "none"
 
-// openSession is a runtime's open session, and the runtime session it is on, empty until that is known.
-type openSession struct {
-	runtimes.Session
-	on string
-}
-
-// runtimeSession returns the session's open runtime session, or opens it. One that waits to take over takes the open
-// one's place here, before the turn reaches the runtime, so a turn never changes context midway.
+// sessionRunner returns the session's runner, or launches one on the runtime session that the turn starts from. A runtime
+// session that waits to take over takes the open one's place here, before the turn reaches the runtime, so a turn never changes context midway.
 //
 // A runtime session that a fork's history has too is never written to again: the original's next turn and the fork's
 // first each start on a copy of it, so each has exactly the conversation up to the fork. This reads the forks after the
@@ -29,7 +23,7 @@ type openSession struct {
 //
 // A turn that goes back to the current one, as no turn on a later one was surely received, starts on a copy too: that
 // records a binding, without which the later one would be taken for the one the turn ran on.
-func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn events.TurnID, number int) (*openSession, error) {
+func (m *Manager) sessionRunner(ctx context.Context, id events.SessionID, turn events.TurnID, number int) (*liveRunner, error) {
 	spec, err := m.sessionSpec(ctx, id)
 	if err != nil {
 		return nil, err
@@ -54,32 +48,15 @@ func (m *Manager) runtimeSession(ctx context.Context, id events.SessionID, turn 
 			resume.Start = events.StartedCopy.String()
 		}
 	}
-	open, err := m.takeOpen(ctx, id, *resume)
-	if open != nil || err != nil {
-		return open, err
+	current, err := m.takeCurrent(ctx, id, *resume)
+	if current != nil || err != nil {
+		return current, err
 	}
 	resume.Before = number
 	if resume.Checkpoint, err = Checkpoint(ctx, m.cfg.Store, id, turn); err != nil {
 		return nil, err
 	}
-	m.mu.Lock()
-	token := m.tokens.issue(id)
-	m.mu.Unlock()
-	session, err := spec.runtime.Open(m.ctx, spec.SessionSpec, tools{m: m, session: id, cwd: spec.Cwd, token: token, spawner: spec.spawner})
-	if err != nil {
-		m.mu.Lock()
-		m.tokens.drop(token)
-		m.mu.Unlock()
-		return nil, err
-	}
-	open = &openSession{Session: session}
-	if !resume.Copy && resume.RuntimeSessionID != noRuntimeSession {
-		open.on = resume.RuntimeSessionID
-	}
-	m.mu.Lock()
-	m.sessions[id] = open
-	m.mu.Unlock()
-	return open, nil
+	return m.launch(id, spec)
 }
 
 const handedOverNote = `<conversation-replaced>
@@ -100,70 +77,56 @@ func replacedBriefing(ctx context.Context, store *core.EventStore, session event
 	return handedOverNote + "\n\n" + turns, err
 }
 
-// takeOpen returns the session's open runtime session if the turn can go on in it. Otherwise it closes it, and waits
-// until no process is on the runtime session that the turn starts from. For a copy that includes the original's, idle
-// since the fork and of no more use to it: Claude Code may save the last reply only as it exits.
-func (m *Manager) takeOpen(ctx context.Context, id events.SessionID, resume runtimes.Resume) (*openSession, error) {
+// takeCurrent returns the session's runner if the turn can go on in it. Otherwise it stops it, and waits until no runner
+// is on the runtime session that the turn starts from. For a copy that includes the original's, idle since the fork and
+// of no more use to it: Claude Code may save the last reply only as it exits.
+func (m *Manager) takeCurrent(ctx context.Context, id events.SessionID, resume runtimes.Resume) (*liveRunner, error) {
 	m.mu.Lock()
-	open := m.sessions[id]
-	if open != nil && resume.Start == "" {
+	if r := m.current[id]; r != nil && resume.Start == "" {
+		if r.idle != nil {
+			r.idle.Stop()
+		}
 		m.mu.Unlock()
-		return open, nil
+		return r, nil
 	}
-	for other, session := range m.sessions {
-		if other == id || resume.Copy && session.on == resume.RuntimeSessionID {
-			m.closeOpen(other)
+	for other, r := range m.current {
+		if other == id || resume.Copy && r.on == resume.RuntimeSessionID {
+			m.stopRunner(other)
 		}
 	}
-	exited := m.exiting[resume.RuntimeSessionID]
-	m.mu.Unlock()
-	if exited == nil {
-		return nil, nil
+	var leaving []*liveRunner
+	for _, r := range m.runners {
+		if r.on == resume.RuntimeSessionID && m.current[r.session] != r {
+			leaving = append(leaving, r)
+		}
 	}
-	select {
-	case <-exited:
-	case <-time.After(m.cfg.ExitTimeout):
-		m.cfg.Log.Warn("a turn starts though the process before it is still on its runtime session", "session", id, "runtimeSession", resume.RuntimeSessionID)
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	m.mu.Unlock()
+	timeout := time.After(m.cfg.ExitTimeout)
+	for _, r := range leaving {
+		select {
+		case <-r.exited:
+		case <-timeout:
+			m.cfg.Log.Warn("a turn starts though the process before it is still on its runtime session", "session", id, "runtimeSession", resume.RuntimeSessionID)
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	return nil, nil
 }
 
-// closeOpen closes the session's open runtime session, if any, in the background. It needs mu held.
-func (m *Manager) closeOpen(id events.SessionID) {
-	session := m.sessions[id]
-	if session == nil {
-		return
-	}
-	delete(m.sessions, id)
-	done := make(chan struct{})
-	if session.on != "" {
-		m.exiting[session.on] = done
-	}
-	m.wg.Go(func() {
-		if err := session.Close(); err != nil {
-			m.cfg.Log.Error("closing a runtime session failed", "session", id, "err", err)
-		}
-		m.mu.Lock()
-		if m.exiting[session.on] == done {
-			delete(m.exiting, session.on)
-		}
-		m.mu.Unlock()
-		close(done)
-	})
-}
-
-// nowOn records which runtime session an open session turned out to be on.
-func (m *Manager) nowOn(session *openSession, runtimeSession string) {
+// replace makes way for another runner after one that takes no more turns and leaves by itself.
+func (m *Manager) replace(r *liveRunner) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	session.on = runtimeSession
+	if m.current[r.session] == r {
+		delete(m.current, r.session)
+	}
 }
 
 type sessionSpec struct {
 	runtimes.SessionSpec
-	runtime runtimes.Runtime
+	runtime events.RuntimeName
 	spawner events.Spawner
 	bound   sessions.Binding
 	// sharedTo is the last position that another session's history has too: the fork point of a fork, or of the latest
@@ -202,7 +165,8 @@ func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (session
 		return sessionSpec{}, err
 	}
 	spec.sharedTo = max(spec.sharedTo, created.ForkedFrom.Position())
-	if spec.runtime = m.cfg.Runtimes[created.Runtime]; spec.runtime == nil {
+	spec.runtime = created.Runtime
+	if _, ok := m.cfg.Runtimes[spec.runtime]; !ok {
 		return sessionSpec{}, errors.New("this server has no runtime " + created.Runtime.String())
 	}
 	options := map[string]string{}

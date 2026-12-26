@@ -122,6 +122,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		DefaultModel:     defaultModel,
 		DefaultEffort:    defaultEffort,
 		Claude:           claudecode.FromSettings(loaded),
+		IdleTimeout:      loaded.Claude.IdleTimeout,
 		BasePrompt:       basePrompt(),
 		ConfigFile:       configPath,
 		SystemPromptFile: filepath.Join(filepath.Dir(configPath), config.SystemPromptName),

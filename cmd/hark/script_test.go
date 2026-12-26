@@ -143,6 +143,7 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	log, err := os.OpenFile(filepath.Join(ts.Getenv("WORK"), ".server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	ts.Check(err)
 	cfg.Log = slog.New(slog.NewTextHandler(log, nil))
+	cfg.RunnerLog = log
 	if s.effort != "" {
 		cfg.DefaultEffort, _ = events.ParseEffort(s.effort)
 	}
@@ -157,7 +158,7 @@ func (s *testServer) start(ts *testscript.TestScript) {
 		cfg.Claude.Path = settings.Claude.Path
 	}
 	cfg.Claude.Env = append(settings.Claude.Env, "FAKE_CLAUDE_DIR="+ts.Getenv("FAKE_CLAUDE_DIR"))
-	cfg.Claude.IdleTimeout = settings.Claude.IdleTimeout
+	cfg.IdleTimeout = settings.Claude.IdleTimeout
 	cfg.Claude.ConfigDir = settings.Claude.ConfigDir
 	if cfg.Claude.ConfigDir == "" {
 		cfg.Claude.ConfigDir = filepath.Join(ts.Getenv("FAKE_CLAUDE_DIR"), "claude-config")
