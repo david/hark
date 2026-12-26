@@ -82,7 +82,8 @@ happens. The MCP client connections are planned.
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
-| Runners: what they and the server send each other, a turn as the runner runs it, starting one | `runner`, `runner/process`; the server's side is in `loop` |
+| What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
+| Runners: a turn as the runner runs it, starting one | `runner`, `runner/process`; the server's side is in `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
@@ -284,7 +285,8 @@ storage. The details of defining events are in the `event-modeling` skill.
   try something, leaves the original's processes alone.
 - A process that another server started is named by its boot, PID and start time,
   never by a PID alone, so that hark never signals one that isn't its own.
-- What a server and a runner say to each other only ever grows: see decisions.md.
+- What a server and a runner say to each other only ever grows. The rules are in
+  the documentation of `runner/protocol`, which uses only the standard library.
 
 ### Account safety
 
@@ -349,9 +351,10 @@ live`).
   the last position of the log that they share.
 - A **runner** is the process, `hark runner`, that holds one session's runtime and
   runs its commands. The server starts it for a turn and stops it once the session
-  has been idle for a while. An **order** is what the server sends it, a **record**
-  what it sends back. The next server **adopts** the runners that the last one left:
-  each finishes its turn there and then ends.
+  has been idle for a while. Its **start** is what it is given on its stdin, an
+  **order** what the server sends it from then on, a **record** what it sends back.
+  The next server **adopts** the runners that the last one left: each finishes its
+  turn there and then ends.
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
   for a turn to run on, or for `hark-claude-compact` to compact and hand over
   (a **compacted copy**).

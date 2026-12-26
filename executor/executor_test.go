@@ -111,6 +111,19 @@ func TestAChainsResponseIsDecodedStrictly(t *testing.T) {
 	}
 }
 
+// The runner of a turn from before an update runs the new hark mw exec, and both read strictly. So neither the request, as
+// also the next test has it, nor the response can get another field.
+func TestHarkExecReadsAndWritesTheSameJSONForever(t *testing.T) {
+	var got strings.Builder
+	request := `{"command":"printf \"$A\"; cat >&2; exit 3","description":"d","env":{"A":"a"},"stdin":"i","session":"s"}`
+	if err := Serve(strings.NewReader(request), &got, 100, ""); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"exitCode":3,"stdout":"a","stderr":"i"}` + "\n"; got.String() != want {
+		t.Errorf("got %s, want %s", got.String(), want)
+	}
+}
+
 func TestAChainGetsTheRequestOnStdin(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "request.json")
 	chain(`cat > `+file+`; echo '{"exitCode":0,"stdout":"","stderr":""}'`).Run(t.Context(), Request{Command: "c", Description: "d", Env: map[string]string{"A": "a"}, Stdin: "i", Session: "s"})

@@ -164,15 +164,18 @@ by accident.
   may have run.
 - **What a server and its runners say may only grow**, as after an update a server
   talks to runners of the version before, and `hark mw exec` is already the new
-  one for the commands of a running turn. Never change: the paths
-  `/runners/{id}/orders?turn=` and `/runners/{id}/records`, the secret as a Bearer
-  token, 401 for a runner nobody knows, `welcome` as the first order; `seq`, and
-  that a record is sent again until it is answered; what an order or a record
-  type, or one of their fields, means; the arguments of `hark mw exec` and its
-  JSON. A runner ignores an order it doesn't know; a server answers a record it
-  doesn't know with `failed`. `runner/protocol/conversations` has what each
-  version that changed something said, and tests have today's server and today's
-  runner go through each again.
+  one for the commands of a running turn. The rules, with what may never change,
+  are the documentation of the package `runner/protocol` (`go doc
+  ./runner/protocol`): a runner written elsewhere has to keep them too.
+  `runner/protocol/conversations` has what each version that changed something
+  said, and tests have today's server and today's runner go through each again.
+- A runner that doesn't know its server's version of the protocol still connects,
+  and fails its first turn with an error that says which side to update. If it
+  only exited, the turn would say that a process died, and the reason would be in
+  the server's log. The turn's messages are given again with the next one. A
+  runner refuses settings that it can't read in the same way, and names their place
+  but never their value: the error is in the session's log for good, and the
+  value may be a secret.
 - Going back to an older hark: one that doesn't know the database's newest
   migration refuses to start and changes nothing. Runners go on without it for
   an hour, so starting the newer one again loses nothing. For good, the way back is
