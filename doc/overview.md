@@ -320,7 +320,10 @@ the network. It covers:
 4. middleware tests;
 5. the Claude Code adapter against a fake `claude` (`harktest/fakeclaude`);
    a server in a test starts real runners, from the test's own binary, but
-   `loop`'s unit tests run them in-process;
+   `loop`'s unit tests run them in-process. `restarts_test.go` in `cmd/hark` kills
+   and restarts a server at random moments, and compares the logs with those of
+   one left alone; `HARK_RESTARTS=500 go test ./cmd/hark -run Restarts -timeout
+   60m` does so for longer;
 6. the TUI, with teatest.
 
 Opt-in: a local model (`go test -tags local`) and live Claude (`go test -tags

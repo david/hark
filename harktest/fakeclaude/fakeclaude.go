@@ -1,7 +1,7 @@
 // Package fakeclaude is a fake claude for tests. It replays lines a real claude wrote, from $FAKE_CLAUDE_DIR/script.jsonl,
 // and records what each process received under $FAKE_CLAUDE_DIR/log/<n>. A session's transcript keeps every prompt it
 // got and every reply, so a copy's shows what the copy contains. With $FAKE_CLAUDE_SAVE_LATE it saves the replies only as
-// it exits.
+// it exits. When two processes are on one session at once, which claude can't have, it says so in $FAKE_CLAUDE_DIR/shared.
 package fakeclaude
 
 import (
@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"uuid"
 )
@@ -113,6 +114,12 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		os.WriteFile(filepath.Join(projects, f.sessionID+".jsonl"), []byte("{}\n"), 0o600)
 	}
 	f.transcript = filepath.Join(projects, f.sessionID+".jsonl")
+	if held, err := os.OpenFile(f.transcript+".lock", os.O_CREATE|os.O_RDWR|syscall.O_CLOEXEC, 0o600); err == nil {
+		defer held.Close()
+		if syscall.Flock(int(held.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			os.WriteFile(filepath.Join(dir, "shared"), []byte(f.sessionID+"\n"), 0o600)
+		}
+	}
 	defer func() { f.keep(f.unsaved...) }()
 	defer f.saveTotals(filepath.Join(projects, f.sessionID+".totals"))
 	go f.read(stdin)
