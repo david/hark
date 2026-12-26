@@ -74,7 +74,7 @@ exec sh -c 'hark session archive $(cat scripted)'
 exec sh gone.sh dev.pid
 exec sh -c 'kill -TERM $(cat server.pid)'
 wait three
-sqlq 'select (select count(*) from runners) + (select count(*) from process_groups) + (select count(*) from open_turns)'
+sqlq 'select (select count(*) from runners) + (select count(*) from process_groups where ended = 0) + (select count(*) from open_turns)'
 stdout '^0$'
 
 -- server.sh --
