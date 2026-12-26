@@ -1,0 +1,363 @@
+# Exactly what claude is given for a session's first turn, for one after a
+# restart, for a fork's first turn and for a compaction: its path, arguments,
+# environment and all that it is sent, from a server whose own environment is
+# known. What follows given.sh is a recording. If claude gets anything else, the
+# sessions that exist miss their prompt cache, and pay for their whole
+# conversations again. So don't update it to make this pass: find what changed.
+claude-script reply reply_resumed reply_resumed compact_manual
+exec mkdir -p w home
+exec touch w/compact-go
+exec sh make-config.sh
+exec chmod +x bin/claude
+
+exec sh serve.sh &one&
+ready $WORK/hark.sock
+exec sh -c 'hark session new --cwd $WORK/w --model sonnet --effort high --system system | jq -r .sessionId > id'
+exec sh say.sh id one
+kill -INT one
+wait one
+exec sh serve.sh &two&
+ready $WORK/hark.sock
+exec sh say.sh id two
+exec sh -c 'hark session fork $(cat id) | jq -r .sessionId > fork'
+exec sh say.sh fork three
+exec sh compact.sh
+kill -INT two
+wait two
+
+exec sh given.sh 1
+cmp stdout first
+exec sh given.sh 2
+cmp stdout resumed
+exec sh given.sh 3
+cmp stdout forked
+exec sh given.sh 4
+cmp stdout compacted
+
+# The defaults: no settings, and the model's own effort.
+exec sh -c 'rm -r fake/log fake/cursor settings/hark.toml && touch settings/hark.toml'
+exec sh serve.sh &defaults&
+ready $WORK/hark.sock
+exec sh -c 'hark session new --cwd $WORK/w --system system | jq -r .sessionId > id'
+exec sh say.sh id one
+kill -INT defaults
+wait defaults
+exec sh given.sh 1
+cmp stdout default
+
+-- settings/system-prompt.md --
+A prompt of its own, as hark's changes with its commands.
+-- system --
+Answer "briefly", é.
+-- make-config.sh --
+cat > settings/hark.toml <<END
+[server]
+extra-path = ["$WORK/extra"]
+[bash]
+max-output = "40KiB"
+[claude]
+path = "$WORK/bin/claude"
+config-dir = "$WORK/claude-config"
+[claude.env]
+ZED = "z z"
+ANTHROPIC_BASE_URL = "http://localhost:1"
+FROM_THE_SERVER = "changed"
+CLAUDE_CODE_SIMPLE = "asked for"
+END
+mv .fake-claude fake
+echo $HARK_BIN/claude > fake/program
+-- serve.sh --
+# The server's environment has nothing of the machine's.
+exec env -i HOME=$WORK/home PATH=$WORK/bin:$HARK_BIN:/usr/bin:/bin FAKE_CLAUDE_DIR=$WORK/fake GORACE=atexit_sleep_ms=0 \
+  FROM_THE_SERVER=1 LANG=C.UTF-8 PWD=/x OLDPWD=/y SHLVL=3 _=/z HARK_CLIENT=c HARK_SESSION_ID=s HARK_SESSION_TOKEN=t \
+  CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_EFFORT_LEVEL=max MCP_TOOL_TIMEOUT=5 CLAUDE_CODE_ENTRYPOINT=cli \
+  $HARK_BIN/hark server run --config $WORK/settings/hark.toml --socket $HARK_SERVER --db $WORK/hark.db
+-- say.sh --
+# say.sh SESSION TEXT sends a message, and waits until its turn has ended.
+id=$(cat $1)
+n=$(hark events $id --type turn-ended | wc -l)
+hark message send --session $id "$2" > sent.json
+for i in $(seq 600); do
+  test $(hark events $id --type turn-ended | wc -l) -gt $n && exit 0
+  sleep 0.05
+done
+exit 1
+-- compact.sh --
+hark run --session $(cat id) --after turn-ended -- hark-claude-compact $(cat id) > run.json
+for i in $(seq 600); do
+  hark events $(cat id) --type run-ended > ended.json
+  test -s ended.json && exec grep '"exitCode":0' ended.json
+  sleep 0.05
+done
+exit 1
+-- bin/claude --
+#!/bin/sh
+# It writes down how it was started, then goes on as the fake claude.
+{
+  echo "$0"
+  for arg; do echo "arg $arg"; done
+  echo "cwd $(readlink /proc/$$/cwd)"
+  tr '\0' '\n' < /proc/$$/environ | LC_ALL=C sort | sed 's/^/env /'
+} > $FAKE_CLAUDE_DIR/start
+n=$(ls $FAKE_CLAUDE_DIR/log 2> /dev/null | wc -l)
+mv $FAKE_CLAUDE_DIR/start $FAKE_CLAUDE_DIR/start.$((n + 1))
+exec "$(cat $FAKE_CLAUDE_DIR/program)" "$@"
+-- given.sh --
+# given.sh N prints what the Nth claude was given. What differs from one run of
+# this test to the next is replaced, and the prompt comes after the answers to
+# claude's own requests, which it crosses on its way.
+{
+  cat fake/start.$1
+  grep -v '"type":"user"' fake/log/$1/stdin.jsonl | sed 's/^/sent /'
+  grep '"type":"user"' fake/log/$1/stdin.jsonl | sed 's/^/sent /'
+} | sed -E "s|$HARK_BIN|BIN|g; s|$WORK|WORK|g; s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/UUID/g"
+-- first --
+WORK/bin/claude
+arg -p
+arg --input-format
+arg stream-json
+arg --output-format
+arg stream-json
+arg --verbose
+arg --include-partial-messages
+arg --model
+arg sonnet
+arg --tools=
+arg --allowedTools
+arg mcp__hark__bash
+arg --strict-mcp-config
+arg --setting-sources=
+arg --settings
+arg {"disableAllHooks":true}
+arg --permission-mode
+arg dontAsk
+arg --thinking=adaptive
+arg --thinking-display
+arg summarized
+arg --effort
+arg high
+arg --session-id
+arg UUID
+cwd WORK/w
+env ANTHROPIC_BASE_URL=http://localhost:1
+env CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+env CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
+env CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
+env CLAUDE_CODE_SIMPLE=asked for
+env CLAUDE_CONFIG_DIR=WORK/claude-config
+env DISABLE_AUTO_COMPACT=1
+env ENABLE_TOOL_SEARCH=false
+env FAKE_CLAUDE_DIR=WORK/fake
+env FROM_THE_SERVER=changed
+env GORACE=atexit_sleep_ms=0
+env HOME=WORK/home
+env LANG=C.UTF-8
+env MAX_MCP_OUTPUT_TOKENS=1540096
+env PATH=WORK/bin:BIN:/usr/bin:/bin:WORK/extra
+env ZED=z z
+sent {"request":{"sdkMcpServerConfigs":{"hark":{"timeout":2147483647}},"sdkMcpServers":["hark"],"skills":[],"subtype":"initialize","systemPrompt":["A prompt of its own, as hark's changes with its commands.\n\nAnswer \"briefly\", é.\n"]},"request_id":"hark-1","type":"control_request"}
+sent {"response":{"request_id":"fake-1","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"hark","version":"1"}}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-2","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-3","response":{"mcp_response":{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"bash","description":"Run a shell command with bash. The result is {exitCode, stdout, stderr}.","inputSchema":{"type":"object","additionalProperties":false,"required":["command","description"],"properties":{"command":{"type":"string"},"description":{"type":"string","description":"What the command does, in a few words, in the imperative. For rg \"some string\" src: Search for \"some string\""},"env":{"type":"object","additionalProperties":{"type":"string"}},"stdin":{"type":"string"}}},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true,"anthropic/maxResultSizeChars":1540096}}]}}},"subtype":"success"},"type":"control_response"}
+sent {"type":"user","uuid":"UUID","session_id":"","message":{"role":"user","content":[{"type":"text","text":"one"}]},"parent_tool_use_id":null,"client_composed":true}
+-- resumed --
+WORK/bin/claude
+arg -p
+arg --input-format
+arg stream-json
+arg --output-format
+arg stream-json
+arg --verbose
+arg --include-partial-messages
+arg --model
+arg sonnet
+arg --tools=
+arg --allowedTools
+arg mcp__hark__bash
+arg --strict-mcp-config
+arg --setting-sources=
+arg --settings
+arg {"disableAllHooks":true}
+arg --permission-mode
+arg dontAsk
+arg --thinking=adaptive
+arg --thinking-display
+arg summarized
+arg --effort
+arg high
+arg --resume
+arg UUID
+cwd WORK/w
+env ANTHROPIC_BASE_URL=http://localhost:1
+env CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+env CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
+env CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
+env CLAUDE_CODE_SIMPLE=asked for
+env CLAUDE_CONFIG_DIR=WORK/claude-config
+env DISABLE_AUTO_COMPACT=1
+env ENABLE_TOOL_SEARCH=false
+env FAKE_CLAUDE_DIR=WORK/fake
+env FROM_THE_SERVER=changed
+env GORACE=atexit_sleep_ms=0
+env HOME=WORK/home
+env LANG=C.UTF-8
+env MAX_MCP_OUTPUT_TOKENS=1540096
+env PATH=WORK/bin:BIN:/usr/bin:/bin:WORK/extra
+env ZED=z z
+sent {"request":{"sdkMcpServerConfigs":{"hark":{"timeout":2147483647}},"sdkMcpServers":["hark"],"skills":[],"subtype":"initialize","systemPrompt":["A prompt of its own, as hark's changes with its commands.\n\nAnswer \"briefly\", é.\n"]},"request_id":"hark-1","type":"control_request"}
+sent {"response":{"request_id":"fake-1","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"hark","version":"1"}}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-2","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-3","response":{"mcp_response":{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"bash","description":"Run a shell command with bash. The result is {exitCode, stdout, stderr}.","inputSchema":{"type":"object","additionalProperties":false,"required":["command","description"],"properties":{"command":{"type":"string"},"description":{"type":"string","description":"What the command does, in a few words, in the imperative. For rg \"some string\" src: Search for \"some string\""},"env":{"type":"object","additionalProperties":{"type":"string"}},"stdin":{"type":"string"}}},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true,"anthropic/maxResultSizeChars":1540096}}]}}},"subtype":"success"},"type":"control_response"}
+sent {"type":"user","uuid":"UUID","session_id":"","message":{"role":"user","content":[{"type":"text","text":"two"}]},"parent_tool_use_id":null,"client_composed":true}
+-- forked --
+WORK/bin/claude
+arg -p
+arg --input-format
+arg stream-json
+arg --output-format
+arg stream-json
+arg --verbose
+arg --include-partial-messages
+arg --model
+arg sonnet
+arg --tools=
+arg --allowedTools
+arg mcp__hark__bash
+arg --strict-mcp-config
+arg --setting-sources=
+arg --settings
+arg {"disableAllHooks":true}
+arg --permission-mode
+arg dontAsk
+arg --thinking=adaptive
+arg --thinking-display
+arg summarized
+arg --effort
+arg high
+arg --resume
+arg UUID
+arg --fork-session
+arg --session-id
+arg UUID
+cwd WORK/w
+env ANTHROPIC_BASE_URL=http://localhost:1
+env CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+env CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
+env CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
+env CLAUDE_CODE_SIMPLE=asked for
+env CLAUDE_CONFIG_DIR=WORK/claude-config
+env DISABLE_AUTO_COMPACT=1
+env ENABLE_TOOL_SEARCH=false
+env FAKE_CLAUDE_DIR=WORK/fake
+env FROM_THE_SERVER=changed
+env GORACE=atexit_sleep_ms=0
+env HOME=WORK/home
+env LANG=C.UTF-8
+env MAX_MCP_OUTPUT_TOKENS=1540096
+env PATH=WORK/bin:BIN:/usr/bin:/bin:WORK/extra
+env ZED=z z
+sent {"request":{"sdkMcpServerConfigs":{"hark":{"timeout":2147483647}},"sdkMcpServers":["hark"],"skills":[],"subtype":"initialize","systemPrompt":["A prompt of its own, as hark's changes with its commands.\n\nAnswer \"briefly\", é.\n"]},"request_id":"hark-1","type":"control_request"}
+sent {"response":{"request_id":"fake-1","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"hark","version":"1"}}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-2","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-3","response":{"mcp_response":{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"bash","description":"Run a shell command with bash. The result is {exitCode, stdout, stderr}.","inputSchema":{"type":"object","additionalProperties":false,"required":["command","description"],"properties":{"command":{"type":"string"},"description":{"type":"string","description":"What the command does, in a few words, in the imperative. For rg \"some string\" src: Search for \"some string\""},"env":{"type":"object","additionalProperties":{"type":"string"}},"stdin":{"type":"string"}}},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true,"anthropic/maxResultSizeChars":1540096}}]}}},"subtype":"success"},"type":"control_response"}
+sent {"type":"user","uuid":"UUID","session_id":"","message":{"role":"user","content":[{"type":"text","text":"<session-forked>\nYou are hark session UUID, a fork of session UUID. The first 2 turns of this conversation happened there; any later ones are yours.\nYou and session UUID go on separately: neither sees what the other does since the fork.\nIts subagents, branches, worktrees and running commands are its own, not yours.\nYou share its files on disk, so edits by one of you change them for both.\nNo session created you: the user reads your replies.\nThis replaces what you were told before about your session ID and who created you.\n</session-forked>"},{"type":"text","text":"three"}]},"parent_tool_use_id":null,"client_composed":true}
+-- compacted --
+WORK/bin/claude
+arg -p
+arg --input-format
+arg stream-json
+arg --output-format
+arg stream-json
+arg --verbose
+arg --include-partial-messages
+arg --model
+arg sonnet
+arg --tools=
+arg --allowedTools
+arg mcp__hark__bash
+arg --strict-mcp-config
+arg --setting-sources=
+arg --settings
+arg {"disableAllHooks":true}
+arg --permission-mode
+arg dontAsk
+arg --thinking=adaptive
+arg --thinking-display
+arg summarized
+arg --effort
+arg high
+arg --resume
+arg UUID
+arg --fork-session
+arg --session-id
+arg UUID
+cwd WORK/w
+env ANTHROPIC_BASE_URL=http://localhost:1
+env CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+env CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
+env CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
+env CLAUDE_CODE_SIMPLE=asked for
+env CLAUDE_CONFIG_DIR=WORK/claude-config
+env DISABLE_AUTO_COMPACT=1
+env ENABLE_TOOL_SEARCH=false
+env FAKE_CLAUDE_DIR=WORK/fake
+env FROM_THE_SERVER=changed
+env GORACE=atexit_sleep_ms=0
+env HOME=WORK/home
+env LANG=C.UTF-8
+env MAX_MCP_OUTPUT_TOKENS=1540096
+env PATH=WORK/bin:BIN:/usr/bin:/bin:WORK/extra
+env ZED=z z
+sent {"request":{"sdkMcpServerConfigs":{"hark":{"timeout":2147483647}},"sdkMcpServers":["hark"],"skills":[],"subtype":"initialize","systemPrompt":["A prompt of its own, as hark's changes with its commands.\n\nAnswer \"briefly\", é.\n"]},"request_id":"hark-1","type":"control_request"}
+sent {"response":{"request_id":"fake-1","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"hark","version":"1"}}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-2","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-3","response":{"mcp_response":{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"bash","description":"Run a shell command with bash. The result is {exitCode, stdout, stderr}.","inputSchema":{"type":"object","additionalProperties":false,"required":["command","description"],"properties":{"command":{"type":"string"},"description":{"type":"string","description":"What the command does, in a few words, in the imperative. For rg \"some string\" src: Search for \"some string\""},"env":{"type":"object","additionalProperties":{"type":"string"}},"stdin":{"type":"string"}}},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true,"anthropic/maxResultSizeChars":1540096}}]}}},"subtype":"success"},"type":"control_response"}
+sent {"type":"user","session_id":"","message":{"role":"user","content":[{"type":"text","text":"/compact"}]},"parent_tool_use_id":null,"client_composed":false}
+-- default --
+WORK/bin/claude
+arg -p
+arg --input-format
+arg stream-json
+arg --output-format
+arg stream-json
+arg --verbose
+arg --include-partial-messages
+arg --model
+arg opus
+arg --tools=
+arg --allowedTools
+arg mcp__hark__bash
+arg --strict-mcp-config
+arg --setting-sources=
+arg --settings
+arg {"disableAllHooks":true}
+arg --permission-mode
+arg dontAsk
+arg --thinking=adaptive
+arg --thinking-display
+arg summarized
+arg --session-id
+arg UUID
+cwd WORK/w
+env CLAUDE_CODE_DISABLE_ADVISOR_TOOL=1
+env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1
+env CLAUDE_CODE_DISABLE_CLAUDE_MDS=1
+env CLAUDE_CODE_ENABLE_AWAY_SUMMARY=0
+env DISABLE_AUTO_COMPACT=1
+env ENABLE_TOOL_SEARCH=false
+env FAKE_CLAUDE_DIR=WORK/fake
+env FROM_THE_SERVER=1
+env GORACE=atexit_sleep_ms=0
+env HOME=WORK/home
+env LANG=C.UTF-8
+env MAX_MCP_OUTPUT_TOKENS=1417216
+env PATH=WORK/bin:BIN:/usr/bin:/bin
+sent {"request":{"sdkMcpServerConfigs":{"hark":{"timeout":2147483647}},"sdkMcpServers":["hark"],"skills":[],"subtype":"initialize","systemPrompt":["A prompt of its own, as hark's changes with its commands.\n\nAnswer \"briefly\", é.\n"]},"request_id":"hark-1","type":"control_request"}
+sent {"response":{"request_id":"fake-1","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{"capabilities":{"tools":{}},"protocolVersion":"2025-11-25","serverInfo":{"name":"hark","version":"1"}}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-2","response":{"mcp_response":{"jsonrpc":"2.0","id":0,"result":{}}},"subtype":"success"},"type":"control_response"}
+sent {"response":{"request_id":"fake-3","response":{"mcp_response":{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"bash","description":"Run a shell command with bash. The result is {exitCode, stdout, stderr}.","inputSchema":{"type":"object","additionalProperties":false,"required":["command","description"],"properties":{"command":{"type":"string"},"description":{"type":"string","description":"What the command does, in a few words, in the imperative. For rg \"some string\" src: Search for \"some string\""},"env":{"type":"object","additionalProperties":{"type":"string"}},"stdin":{"type":"string"}}},"annotations":{"readOnlyHint":false},"_meta":{"anthropic/alwaysLoad":true,"anthropic/maxResultSizeChars":1417216}}]}}},"subtype":"success"},"type":"control_response"}
+sent {"type":"user","uuid":"UUID","session_id":"","message":{"role":"user","content":[{"type":"text","text":"one"}]},"parent_tool_use_id":null,"client_composed":true}
