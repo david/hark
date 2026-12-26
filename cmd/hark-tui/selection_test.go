@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -172,5 +173,44 @@ func TestACopyDropsARepliesMarginAndACodeBlocksIndent(t *testing.T) {
 	}
 	if !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
+	}
+}
+
+func TestASelectionAtTheTopRowsOfAScrolledViewCopiesWhatItCovers(t *testing.T) {
+	m, copied := answered(t, numbered("ask", 5))
+	m.scrollTo(m.ends[0] + 10)
+	x, y := find(t, m, "reply ")
+	if y != 0 {
+		t.Fatalf("set up: the reply begins in row %d", y)
+	}
+	var top int
+	if _, err := fmt.Sscanf(strings.Split(ansi.Strip(m.view.View()), "\n")[0][x:], "reply %d.", &top); err != nil {
+		t.Fatal(err)
+	}
+	line := func(n int) string { return fmt.Sprintf("reply %d.", top+n) }
+
+	drag(t, m, x, 1, x+len(line(2))-1, 2)
+	copySelected(t, m)
+	multiClick(t, m, x, 0, 2)
+	copySelected(t, m)
+	if want := []string{line(1) + "\n" + line(2), "reply"}; !slices.Equal(*copied, want) {
+		t.Errorf("copied %q, want %q", *copied, want)
+	}
+
+	*copied = nil
+	offset := m.view.YOffset()
+	m.clicks = clicks{}
+	m.Update(tea.MouseClickMsg{X: x + len(line(2)), Y: 2, Button: tea.MouseLeft})
+	m.Update(tea.MouseMotionMsg{X: x, Y: 0, Button: tea.MouseLeft})
+	m.Update(dragTick(m.dragTicks))
+	_, cmd := m.Update(tea.MouseReleaseMsg{X: x, Y: 0, Button: tea.MouseLeft})
+	perform(t, m, cmd)
+	if got := offset - m.view.YOffset(); got != 2 {
+		t.Fatalf("held at the top, it scrolled %d rows, want 2", got)
+	}
+	copySelected(t, m)
+	want := []string{fmt.Sprintf("reply %d.\nreply %d.\n%s\n%s\n%s", top-2, top-1, line(0), line(1), line(2))}
+	if !slices.Equal(*copied, want) {
+		t.Errorf("dragged past the top, copied %q, want %q", *copied, want)
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"image/color"
 	"slices"
 	"strings"
@@ -333,5 +334,49 @@ func TestTheFirstMessageOfANewSessionKeepsItsBandWhenItArrives(t *testing.T) {
 		if len(m.pending) != 0 || len(arrived) != len(sending) || !slices.Equal(words(arrived), words(sending)) {
 			t.Errorf("sending %q, arrived %q", words(sending), words(arrived))
 		}
+	}
+}
+
+func numbered(name string, n int) string {
+	lines := make([]string, n)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("%s %d.", name, i+1)
+	}
+	return strings.Join(lines, "\n")
+}
+
+// answered is a window with 20 rows of conversation, showing a message and its reply of 40 lines.
+func answered(t *testing.T, message string) (*model, *[]string) {
+	t.Helper()
+	m, copied := copying(t, 40)
+	m.Update(tea.WindowSizeMsg{Width: 40, Height: 24})
+	if m.view.Height() != 20 {
+		t.Fatalf("set up: %d rows of conversation", m.view.Height())
+	}
+	m.events(fromYou(1, "m1", message), appendedTo(2, "a1", numbered("reply", 40)))
+	return m, copied
+}
+
+func appendedTo(position int64, id, text string) client.Event {
+	e := (&events{}).add("assistant-text-appended.v1", fmt.Sprintf(`{"messageId":%q,"text":%q}`, id, text)).list[0]
+	e.Position = position
+	return e
+}
+
+func (m *model) scrollTo(offset int) {
+	m.view.SetYOffset(offset)
+	m.atEnd = false
+	m.stale = true
+}
+
+func TestYourMessageScrollsOffWithTheReply(t *testing.T) {
+	m, _ := answered(t, "the question")
+	screen := ansi.Strip(m.View().Content)
+	if first, _, _ := strings.Cut(screen, "\n"); !strings.Contains(first, "reply ") || strings.Contains(screen, "the question") {
+		t.Errorf("at the end:\n%s", screen)
+	}
+	m.scrollTo(m.ends[0] + 10)
+	if first, _, _ := strings.Cut(ansi.Strip(m.View().Content), "\n"); !strings.Contains(first, "reply ") {
+		t.Errorf("scrolled back, the top row is %q", first)
 	}
 }

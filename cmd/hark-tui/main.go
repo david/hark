@@ -49,9 +49,7 @@ Keys:
                                 the input box's top edge (in a very short
                                 window, the status bar) says how many lines
                                 are below, in amber once something new
-                                arrives; your message that the replies on
-                                screen answer stays at the top, cut to two
-                                lines, unless the window is short
+                                arrives
   End (empty input), Ctrl-End   go back to the end, and follow it again
   drag with the mouse           select text; at the top or bottom edge it
                                 scrolls; most terminals still select natively

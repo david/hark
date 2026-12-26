@@ -22,9 +22,6 @@ type selection struct {
 	dragging bool
 	// multi is a multi-click still held down, which moving the mouse further than a jitter turns into a drag.
 	multi, moved bool
-	// stuck is a drag that began on what sticks at the top, and selects only from that message, whatever sticks later.
-	// Any other selects only from what is below, so no drag copies the text hidden between the two.
-	stuck bool
 	// up is whether the drag goes up from its anchor.
 	up bool
 	// resume is whether the view goes back to following the end once the selection is gone.
@@ -69,13 +66,6 @@ const dragEvery = 50 * time.Millisecond
 type copiedMsg struct{ err error }
 
 func (m *model) point(x, y int) point {
-	if s := m.stuck(); y >= 0 && y < s.covered() {
-		if y == s.covered()-1 {
-			// Its bottom edge is the end of the text above it: the line drawn there comes after rows that don't show.
-			return point{s.line(y - 1), m.width}
-		}
-		return point{s.line(y), max(0, x)}
-	}
 	return point{m.view.YOffset() + y, max(0, x)}
 }
 
@@ -110,7 +100,7 @@ func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 	p, now, last := m.point(msg.X, msg.Y), m.now(), m.clicks
-	m.sel = selection{dragging: true, resume: m.atEnd, stuck: msg.Y < m.stuck().covered(), anchor: p, x: msg.X, y: msg.Y}
+	m.sel = selection{dragging: true, resume: m.atEnd, anchor: p, x: msg.X, y: msg.Y}
 	m.atEnd = false
 	if last.n == 0 || now.Sub(last.at) >= clickEvery || !near(p, last.p) {
 		m.clicks = clicks{1, now, p}
@@ -185,8 +175,7 @@ func (m *model) copy(text string) tea.Cmd {
 	})
 }
 
-// The view has nothing above its top row, so that row, or all that sticks there, is the top edge; held at an edge, the
-// drag keeps scrolling.
+// The view has nothing above its top row, so that row is the top edge; held at an edge, the drag keeps scrolling.
 func (m *model) drag(x, y int) tea.Cmd {
 	if !m.sel.moved && near(m.point(x, y), m.sel.anchor) {
 		m.sel.x, m.sel.y = x, y
@@ -198,12 +187,9 @@ func (m *model) drag(x, y int) tea.Cmd {
 	m.moved()
 	was := m.sel.edge
 	m.sel.edge = 0
-	s := m.stuck()
 	switch {
-	case m.sel.stuck:
-		y = max(0, y)
-	case y < max(1, s.covered()):
-		m.sel.edge, y = -1, max(0, y)
+	case y <= 0:
+		m.sel.edge, y = -1, 0
 	case y >= m.view.Height():
 		m.sel.edge, y = 1, m.view.Height()-1
 	}
@@ -221,13 +207,9 @@ func (m *model) moved() {
 	m.sel.moved, m.sel.multi, m.clicks, m.menu = true, false, clicks{}, nil
 }
 
-// reach selects from the anchor to the mouse. A drag of what stuck keeps what it selected while its message is off the
-// screen.
+// reach selects from the anchor to the mouse.
 func (m *model) reach() {
-	head, ok := m.head()
-	if !ok {
-		return
-	}
+	head := m.point(m.sel.x, m.sel.y)
 	m.sel.up = head.before(m.sel.anchor)
 	switch {
 	case m.sel.words:
@@ -298,38 +280,6 @@ func (m *model) wordTowards(at, goal point) []piece {
 func ends(pieces []piece) (point, point) {
 	first, last := pieces[0], pieces[len(pieces)-1]
 	return point{first.line, first.left}, point{last.line, max(last.left, last.right-1)}
-}
-
-// head is the point the mouse has dragged to, on the side of what sticks that the drag began on, if that shows.
-func (m *model) head() (point, bool) {
-	s, y := m.stuck(), m.sel.y
-	if m.sel.stuck {
-		return m.headIn(s)
-	}
-	if m.sel.edge < 0 {
-		y = 0
-	}
-	return m.point(m.sel.x, max(y, s.covered())), true
-}
-
-// headIn is head for a drag that stays in the message it began on.
-func (m *model) headIn(s stuck) (point, bool) {
-	if s.holds(m.sel.anchor.line) {
-		return m.point(m.sel.x, min(m.sel.y, s.covered()-1)), true
-	}
-	i, _ := m.layout().at(m.sel.anchor.line)
-	top := m.view.YOffset() + s.covered()
-	if i < 0 || m.ends[i] <= top || m.starts[i] >= m.view.YOffset()+m.view.Height() {
-		return point{}, false
-	}
-	head := m.point(m.sel.x, min(m.sel.y, m.view.Height()-1))
-	switch {
-	case head.line < m.starts[i]:
-		head = point{m.starts[i], 0}
-	case head.line >= m.ends[i]:
-		head = point{m.ends[i] - 1, m.width}
-	}
-	return head, true
 }
 
 func (m *model) tick() tea.Cmd {

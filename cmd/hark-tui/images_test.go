@@ -904,3 +904,29 @@ func TestACopySkipsWrappedPicturesAsItDoesOne(t *testing.T) {
 		t.Errorf("copied %q, want the same text with one picture and with wrapped ones", texts)
 	}
 }
+
+func TestAThumbnailIsCutOffAtTheViewsTop(t *testing.T) {
+	data := picture(t, 300, 300, color.White)
+	m := testModel(t, stored(data))
+	m.events(sentPictures(1, "m1", "look", data), appendedTo(2, "a1", numbered("line", 40)))
+	m.atEnd = false
+	m.view.GotoTop()
+	m.fetch()
+	m.load()
+	shown := m.View().Images
+	if len(shown) != 1 {
+		t.Fatalf("set up: %d pictures", len(shown))
+	}
+	top, rows := shown[0].Y, shown[0].Height
+	for offset := range top + rows + 1 {
+		m.scrollTo(offset)
+		got := m.View().Images
+		if offset == top+rows {
+			if len(got) != 0 {
+				t.Errorf("at %d, scrolled past it, %d pictures show", offset, len(got))
+			}
+		} else if len(got) != 1 || got[0].Y != top-offset || got[0].Height != rows || *got[0].Clip != image.Rect(0, 0, m.width, m.view.Height()) {
+			t.Errorf("at %d, got %+v", offset, got)
+		}
+	}
+}

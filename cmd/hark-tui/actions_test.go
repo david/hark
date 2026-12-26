@@ -359,3 +359,68 @@ func TestEveryMenusKeysRunActions(t *testing.T) {
 		}
 	}
 }
+
+func TestSelectedTextHoldsStillWhileTheTurnGoesOn(t *testing.T) {
+	for name, c := range map[string]struct {
+		text, want string
+		clicks     int
+		scrolled   bool
+	}{
+		"a word of the reply":        {"reply", "reply", 2, false},
+		"a line of the reply":        {"reply 38.", "reply 38.", 1, false},
+		"the message, scrolled back": {"ask 2.", "ask 2.", 1, true},
+		"a line, scrolled up":        {"reply 14.", "reply 14.", 1, true},
+	} {
+		for _, key := range []string{"c", "q", "esc"} {
+			when := fmt.Sprintf("%s, %s", name, key)
+			m, copied := answered(t, numbered("ask", 5))
+			f := &feeder{m: m, e: events{position: 2}}
+			f.add("turn-started.v1", `{"messageIds":["m0"]}`)
+			if c.text == "ask 2." {
+				m.scrollTo(0)
+			} else if c.scrolled {
+				m.scrollTo(m.ends[0] + 10)
+			}
+			x, y := find(t, m, c.text)
+			if c.clicks > 1 {
+				multiClick(t, m, x, y, c.clicks)
+			} else {
+				drag(t, m, x, y, x+len(c.text)-1, y)
+			}
+			checkMenu(t, m, when, true)
+			offset, before := m.view.YOffset(), strings.Split(m.View().Content, "\n")[:y+1]
+			if !strings.Contains(before[y], "\x1b[7m"+c.want+"\x1b[") {
+				t.Fatalf("%s: %q isn't highlighted in %q", when, c.want, before[y])
+			}
+			held := func(step string) {
+				t.Helper()
+				checkMenu(t, m, when+", "+step, true)
+				if after := strings.Split(m.View().Content, "\n")[:y+1]; !slices.Equal(after, before) {
+					t.Errorf("%s, %s: the screen changed to\n%q\nfrom\n%q", when, step, after, before)
+				}
+			}
+			f.text("a1", late)
+			held("the reply grew")
+			f.end("completed")
+			held("the turn ended")
+			m.events(fromYou(100, "m9", "the next question"))
+			f.e.position = 100
+			f.add("turn-started.v1", `{"messageIds":["m9"]}`)
+			f.text("a9", strings.ReplaceAll(numbered("next line", 40), "\n", `\n`))
+			held("the next message was answered")
+
+			press := tea.KeyPressMsg{Code: rune(key[0]), Text: key}
+			if key == "esc" {
+				press = tea.KeyPressMsg{Code: tea.KeyEscape}
+			}
+			_, cmd := m.Update(press)
+			perform(t, m, cmd)
+			if key == "c" && !slices.Equal(*copied, []string{c.want}) || key == "q" && m.input.Value() != "> "+c.want+"\n\n" {
+				t.Errorf("%s: copied %q, and the input holds %q", when, *copied, m.input.Value())
+			}
+			if len(highlighted(m)) != 0 || m.atEnd == c.scrolled || c.scrolled && m.view.YOffset() != offset {
+				t.Errorf("%s: cleared, highlighted %q, at the end: %v, scrolled %d", when, highlighted(m), m.atEnd, m.view.YOffset()-offset)
+			}
+		}
+	}
+}

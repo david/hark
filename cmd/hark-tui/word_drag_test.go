@@ -199,7 +199,8 @@ func TestADragByWordsHeldAtAnEdgeKeepsWholeWords(t *testing.T) {
 	m, _ := selecting(t, 40, nil)
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 14})
 	m.events(appended(1, strings.TrimSpace(strings.Repeat("alpha beta gamma\n", 60))))
-	m.scrollTo(30)
+	m.view.SetYOffset(30)
+	m.atEnd = false
 	m.View()
 	height := m.view.Height()
 	for name, c := range map[string]struct {
@@ -224,28 +225,6 @@ func TestADragByWordsHeldAtAnEdgeKeepsWholeWords(t *testing.T) {
 			t.Errorf("%s, then the wheel: selected %q", name, m.sel.text)
 		}
 		letGo(m)
-	}
-}
-
-func TestADragByWordsOnAStuckMessageStaysOnIt(t *testing.T) {
-	m, _ := answered(t, numbered("ask", 5))
-	m.scrollTo(m.ends[0] + 10)
-	x, y := findOnScreen(t, m, "ask 1")
-	holdClick(t, m, x, y, 2)
-	checkSteps(t, m, []step{{x, y + 1, "ask 1.\nask"}, {12, 9, "ask 1.\nask 2"}, {x, y, "ask"}})
-	letGo(m)
-	m.clicks = clicks{}
-	holdClick(t, m, x, y, 4)
-	all := numbered("ask", 5)
-	checkSelected(t, m, "four clicks", all)
-	checkSteps(t, m, []step{{12, 9, all}, {x + 4, y + 1, all}})
-	letGo(m)
-
-	x, y = findOnScreen(t, m, "line 15")
-	holdClick(t, m, x, y, 2)
-	moveTo(m, 1, 1)
-	if text := m.sel.text; strings.Contains(text, "ask") || !strings.HasPrefix(text, "reply 1 line 13.") || !strings.HasSuffix(text, "reply 1 line") {
-		t.Errorf("from the reply up onto the message: selected %q", text)
 	}
 }
 
@@ -350,7 +329,7 @@ func TestADragByWordsNeverCutsAWord(t *testing.T) {
 					t.Fatalf("%q ends within a word", m.sel.text)
 				}
 			}
-			head, _ := m.head()
+			head := m.point(m.sel.x, m.sel.y)
 			if word := m.clicked(head, 2); word != nil {
 				if start, end := ends(word); start.before(first) || last.before(end) {
 					t.Fatalf("%q lacks %q, under the mouse", m.sel.text, textOf(word))

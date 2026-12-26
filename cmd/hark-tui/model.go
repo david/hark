@@ -131,12 +131,10 @@ type model struct {
 	menu       menu
 	configured menu
 	lines      []string
-	painting   []string
 	parts      []any
 	partRows   [][]row
 	starts     []int
 	ends       []int
-	sticky     []sticky
 	above      int
 	below      int
 	painted    painted
@@ -248,7 +246,7 @@ func (m *model) attach() tea.Cmd {
 	m.holdNotice("")
 	m.workers, m.sessions = m.tally.count(m.session.SessionID)
 	m.sel, m.menu, m.clicks, m.atEnd, m.seen, m.still = selection{}, nil, clicks{}, true, 0, ""
-	m.lines, m.painting, m.parts, m.partRows, m.starts, m.ends, m.sticky, m.placed, m.above = nil, nil, nil, nil, nil, nil, nil, nil, 0
+	m.lines, m.parts, m.partRows, m.starts, m.ends, m.placed, m.above = nil, nil, nil, nil, nil, nil, 0
 	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
 	m.view.SetContent("")
 	return m.follow()
@@ -368,11 +366,11 @@ func (m *model) key(msg tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		return m.interrupt()
 	case "pgup":
-		m.pageUp()
+		m.view.PageUp()
 		m.atEnd = m.view.AtBottom()
 		return nil
 	case "pgdown":
-		m.pageDown()
+		m.view.PageDown()
 		m.atEnd = m.view.AtBottom()
 		return nil
 	case "ctrl+end":
@@ -712,7 +710,7 @@ func (m *model) redraw() {
 	if m.width == 0 {
 		return
 	}
-	alert, covered := len(m.alertRows()), m.stuck().covered()
+	alert := len(m.alertRows())
 	// The input never takes the conversation's last row, so a short terminal keeps its status bar on screen. SetWidth is
 	// what makes the textarea fit its height to a new limit. It is one column short of the window: the box keeps a
 	// grey margin on the right, like the bands.
@@ -729,7 +727,7 @@ func (m *model) redraw() {
 	}
 	at, rebuilt := m.view.YOffset()-m.above, m.changed()
 	if rebuilt {
-		at = m.move(m.view.YOffset(), was, covered)
+		at = m.move(m.view.YOffset(), was)
 	}
 	if m.atEnd || !m.sel.active() {
 		m.pad(0)
@@ -748,10 +746,10 @@ func (m *model) redraw() {
 }
 
 // move rebuilds the content, and says which of its lines the view should begin at, so that a selection stays where it
-// was on the screen, or else the entry at the top, below what sticks there.
-func (m *model) move(offset, height, covered int) int {
+// was on the screen, or else the entry at the top.
+func (m *model) move(offset, height int) int {
 	at := offset - m.above
-	top, within, gap := m.top(offset + covered)
+	top, within, gap := m.top()
 	var c *carrier
 	var grips []point
 	if m.sel.active() || m.clicks.n > 0 && m.now().Sub(m.clicks.at) < clickEvery {
@@ -777,9 +775,9 @@ func (m *model) move(offset, height, covered int) int {
 	case i < 0:
 		return at
 	case gap:
-		return m.nextStart(i) - 1 - covered
+		return m.nextStart(i) - 1
 	}
-	return min(m.starts[i]+within, m.ends[i]-1) - covered
+	return min(m.starts[i]+within, m.ends[i]-1)
 }
 
 func (m *model) layout() layout { return layout{m.parts, m.partRows, m.starts, m.above} }
@@ -804,7 +802,7 @@ func (m *model) changed() bool {
 
 func (m *model) rebuild() {
 	var b strings.Builder
-	m.parts, m.partRows, m.starts, m.ends, m.sticky, m.placed = m.parts[:0], m.partRows[:0], m.starts[:0], m.ends[:0], m.sticky[:0], m.placed[:0]
+	m.parts, m.partRows, m.starts, m.ends, m.placed = m.parts[:0], m.partRows[:0], m.starts[:0], m.ends[:0], m.placed[:0]
 	m.above = 0
 	line := 0
 	m.each(func(part any) {
@@ -845,9 +843,6 @@ func (m *model) rebuild() {
 			}
 		}
 		m.starts = append(m.starts, line)
-		if sticks(part) {
-			m.sticky = append(m.sticky, sticky{len(m.parts) - 1, m.textRows(part, len(rows))})
-		}
 		if it, ok := part.(*conversation.Item); ok {
 			if row, boxes, ok := m.styles.thumbsAt(it, text, m.width); ok {
 				for i, image := range it.Images {
@@ -870,15 +865,16 @@ func (m *model) paint(rebuilt bool) {
 	if !rebuilt && now.above == m.painted.above && now.below == m.painted.below && slices.Equal(now.pieces, m.painted.pieces) {
 		return
 	}
-	m.painted, m.painting = now, m.highlight(m.lines)
-	if content := strings.Join(m.painting, "\n") + strings.Repeat("\n", m.below); content != m.content {
+	m.painted = now
+	if content := strings.Join(m.highlight(m.lines), "\n") + strings.Repeat("\n", m.below); content != m.content {
 		m.content = content
 		m.view.SetContent(content)
 	}
 }
 
 // Rewrapping changes line numbers, so a view scrolled up holds on to the entry at its top, and the line within it.
-func (m *model) top(offset int) (part any, within int, gap bool) {
+func (m *model) top() (part any, within int, gap bool) {
+	offset := m.view.YOffset()
 	if len(m.parts) == 0 {
 		return nil, 0, false
 	}
@@ -1001,7 +997,7 @@ func (m *model) spinRows(view string) string {
 	}
 	rows := strings.Split(view, "\n")
 	for _, line := range spinners {
-		if row, ok := m.screenRow(line); ok && row < len(rows) {
+		if row := line - m.view.YOffset(); row >= 0 && row < min(m.view.Height(), len(rows)) {
 			rows[row] = strings.Replace(rows[row], workingFrames[0], frame, 1)
 		}
 	}
@@ -1048,7 +1044,7 @@ func (m *model) View() tea.View {
 		// A tick changes only the spinner's cells, so the rest of the screen is drawn once, with the first frame, and
 		// kept until something else happens.
 		if m.stale || m.still == "" {
-			rows := []string{m.conversation()}
+			rows := []string{m.view.View()}
 			for _, row := range m.alertRows() {
 				rows = append(rows, colored.failed(row))
 			}

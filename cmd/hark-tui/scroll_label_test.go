@@ -57,8 +57,7 @@ func TestScrollingUpLabelsTheLinesBelowWithoutMovingTheConversation(t *testing.T
 	if got := m.edgeLabel(t); got != "↓ 1 more line · End" {
 		t.Errorf("one line up, the label is %q", got)
 	}
-	// The top rows may hold the message that sticks there.
-	if m.view.Height() != height || !slices.Equal(after[5:height], before[4:height-1]) {
+	if m.view.Height() != height || !slices.Equal(after[1:height], before[:height-1]) {
 		t.Errorf("the conversation moved by other than the line scrolled:\n%s\nwas\n%s", ansi.Strip(strings.Join(after, "\n")), ansi.Strip(strings.Join(before, "\n")))
 	}
 	row := m.edgeRow(t)
