@@ -197,28 +197,38 @@ func (c *carrier) point(p point) (point, bool) {
 	return point{start + t.new[near].line, max(0, t.new[near].col+p.col-t.old[near].col)}, true
 }
 
-// carry keeps the selection, and the place of the clicks so far, on their text in a new build of the content. A drag
-// goes on from the end of its text that it began at, as what is around that may be gone or have grown, or from its
-// anchor when it has no text or the text changed.
-func (m *model) carry(c *carrier) {
+// pieces is where the text of all the pieces is now, or nothing when any of it reads differently.
+func (c *carrier) pieces(was []piece) []piece {
 	var moved []piece
-	for _, p := range m.sel.pieces {
+	for _, p := range was {
 		now := c.piece(p)
 		if now == nil {
-			moved = nil
-			break
+			return nil
 		}
 		moved = append(moved, now...)
+	}
+	return moved
+}
+
+// carry keeps the selection, and the place of the clicks so far, on their text in a new build of the content. A drag
+// goes on from what its multi-click took, or from the end of its text that it began at, as what is around that may be
+// gone or have grown, or from its anchor when it has no text or the text changed.
+func (m *model) carry(c *carrier) {
+	moved := c.pieces(m.sel.pieces)
+	if m.sel.base.pieces = c.pieces(m.sel.base.pieces); !m.sel.base.shown() {
+		m.sel.base = taken{}
 	}
 	if len(m.sel.pieces) > 0 && moved == nil {
 		m.sel.text, m.menu = "", nil
 	}
 	m.sel.pieces = moved
 	switch {
+	case m.sel.dragging && m.sel.moved && m.sel.base.shown():
+		m.sel.anchor, _ = ends(m.sel.base.pieces)
 	case m.sel.dragging && m.sel.moved && moved != nil:
-		m.sel.anchor = point{moved[0].line, moved[0].left}
-		if last := moved[len(moved)-1]; m.sel.up {
-			m.sel.anchor = point{last.line, max(last.left, last.right-1)}
+		first, last := ends(moved)
+		if m.sel.anchor = first; m.sel.up {
+			m.sel.anchor = last
 		}
 	case m.sel.dragging:
 		anchor, ok := c.point(m.sel.anchor)
@@ -263,9 +273,11 @@ func (m *model) pad(at int) {
 		for i := range m.placed {
 			m.placed[i].line += by
 		}
-		m.sel.pieces = slices.Clone(m.sel.pieces)
-		for i := range m.sel.pieces {
-			m.sel.pieces[i].line += by
+		for _, t := range []*taken{&m.sel.taken, &m.sel.base} {
+			t.pieces = slices.Clone(t.pieces)
+			for i := range t.pieces {
+				t.pieces[i].line += by
+			}
 		}
 		m.sel.anchor.line += by
 		m.clicks.p.line += by

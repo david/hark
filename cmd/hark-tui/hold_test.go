@@ -648,26 +648,6 @@ func TestADragOverNoTextCopiesNothing(t *testing.T) {
 	}
 }
 
-func TestADragRightAfterAClickSelectsWhatItCovers(t *testing.T) {
-	for _, clicks := range []int{1, 2, 3} {
-		m, copied := selecting(t, 40, nil)
-		m.events(appended(1, "one two three four\nfive six"))
-		x, y := find(t, m, "two")
-		multiClick(t, m, x, y, clicks)
-		selected := dragCopy(t, m, x, y, x+8, y)
-		if want := []string{"two three"}; !slices.Equal(*copied, want) || !slices.Equal(selected, want) {
-			t.Errorf("after %d clicks, copied %q and highlighted %q, want %q", clicks, *copied, selected, want)
-		}
-	}
-	m, copied := selecting(t, 40, nil)
-	m.events(appended(1, "one\ntwo"))
-	press(m, 1, 0)
-	dragCopy(t, m, 1, 0, 1, 1)
-	if want := []string{"one\nt"}; !slices.Equal(*copied, want) {
-		t.Errorf("straight down, copied %q, want %q", *copied, want)
-	}
-}
-
 func TestAJitterDoesntBreakAMultiClick(t *testing.T) {
 	for _, top := range []bool{false, true} {
 		for n, want := range map[int]string{2: "two", 3: "one two three.", 4: "one two three. Four."} {

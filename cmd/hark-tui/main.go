@@ -66,7 +66,8 @@ Keys:
   double-click                  select a word, path or URL
   triple-click                  the sentence; in code or output, the line
   quadruple-click               the paragraph, list item, table cell or code
-                                block
+                                block; after any of these, dragging with the
+                                button still down adds whole words
   Ctrl-C, Ctrl-D                quit; the session keeps running
 
 Settings are in $XDG_CONFIG_HOME/hark/tui.toml, else ~/.config/hark/tui.toml,

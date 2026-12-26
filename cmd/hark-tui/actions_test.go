@@ -91,22 +91,14 @@ func TestTheMenuStaysThroughEveryPressOfAMultiClick(t *testing.T) {
 }
 
 func TestAHeldMultiClickLeavesNoMenuWithoutASelection(t *testing.T) {
-	for name, lose := range map[string]func(m *model, f *feeder, x, y int){
-		"dragged on over no text": func(m *model, _ *feeder, x, y int) {
-			m.Update(tea.MouseMotionMsg{X: x + 5, Y: y, Button: tea.MouseLeft})
-			m.Update(tea.MouseMotionMsg{X: x, Y: y, Button: tea.MouseLeft})
-		},
-		"its text changing": func(_ *model, f *feeder, _, _ int) { f.text("a1", "** now") },
-	} {
-		m, _, f := talking(t, 20, 16, nil)
-		f.text("a1", "say **alpha")
-		x, y := find(t, m, "say")
-		multiClick(t, m, x, y, 2)
-		m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
-		checkMenu(t, m, name+", held", true)
-		lose(m, f, x, y)
-		checkMenu(t, m, name, false)
-	}
+	m, _, f := talking(t, 20, 16, nil)
+	f.text("a1", "say **alpha")
+	x, y := find(t, m, "say")
+	multiClick(t, m, x, y, 2)
+	m.Update(tea.MouseClickMsg{X: x, Y: y, Button: tea.MouseLeft})
+	checkMenu(t, m, "held", true)
+	f.text("a1", "** now")
+	checkMenu(t, m, "its text changing", false)
 }
 
 func TestAMenusKeysHaveAColourOfTheirOwn(t *testing.T) {

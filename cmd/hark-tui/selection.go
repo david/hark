@@ -31,11 +31,18 @@ type selection struct {
 	resume     bool
 	anchor     point
 	x, y, edge int
-	pieces     []piece
-	text       string
+	taken
+	// words is a drag from a multi-click, which adds whole words to base, what the multi-click took.
+	words bool
+	base  taken
 }
 
-func (s selection) shown() bool { return len(s.pieces) > 0 }
+type taken struct {
+	pieces []piece
+	text   string
+}
+
+func (t taken) shown() bool { return len(t.pieces) > 0 }
 
 func (s selection) active() bool { return s.dragging || s.shown() }
 
@@ -110,8 +117,9 @@ func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
 		return nil
 	}
 	m.clicks = clicks{last.n + 1, now, last.p}
-	m.sel.multi = true
+	m.sel.multi, m.sel.words = true, true
 	m.take(m.clicked(last.p, last.n+1))
+	m.sel.base = m.sel.taken
 	return m.run("show-selection-menu")
 }
 
@@ -220,12 +228,76 @@ func (m *model) reach() {
 	if !ok {
 		return
 	}
-	if head == m.sel.anchor {
+	m.sel.up = head.before(m.sel.anchor)
+	switch {
+	case m.sel.words:
+		m.reachWords(head)
+	case head == m.sel.anchor:
 		m.take(nil)
+	default:
+		m.take(m.between(m.sel.anchor, head))
+	}
+}
+
+// reachWords selects what the multi-click took and the words from there to the mouse. If it took nothing, as on a
+// space, the words begin at the one nearest the anchor.
+func (m *model) reachWords(head point) {
+	m.sel.taken = m.sel.base
+	if !m.sel.shown() {
+		m.take(m.wordTowards(m.sel.anchor, head))
+	}
+	if !m.sel.shown() {
 		return
 	}
-	m.sel.up = head.before(m.sel.anchor)
-	m.take(m.between(m.sel.anchor, head))
+	from, to := ends(m.sel.pieces)
+	first, last := from, to
+	switch {
+	case head.before(from):
+		if word := m.wordTowards(head, from); word != nil {
+			first, _ = ends(word)
+		}
+	case to.before(head):
+		if word := m.wordTowards(head, to); word != nil {
+			_, last = ends(word)
+		}
+	}
+	if first.before(from) || to.before(last) {
+		m.take(m.between(first, last))
+	}
+}
+
+// wordTowards is the first word on the way from one point to the other.
+func (m *model) wordTowards(at, goal point) []piece {
+	from, to, back := at, goal, goal.before(at)
+	if back {
+		from, to = goal, at
+	}
+	first, last := max(m.above, from.line), min(to.line, len(m.lines)-1)
+	for i := range last - first + 1 {
+		line := first + i
+		if back {
+			line = last - i
+		}
+		cells := m.cellsBetween(line, from, to)
+		if back {
+			slices.Reverse(cells)
+		}
+		for _, c := range cells {
+			if strings.TrimSpace(c.text) == "" {
+				continue
+			}
+			if word := m.clicked(point{line, c.col}, 2); word != nil {
+				return word
+			}
+		}
+	}
+	return nil
+}
+
+// ends are the first and last points of the pieces.
+func ends(pieces []piece) (point, point) {
+	first, last := pieces[0], pieces[len(pieces)-1]
+	return point{first.line, first.left}, point{last.line, max(last.left, last.right-1)}
 }
 
 // head is the point the mouse has dragged to, on the side of what sticks that the drag began on, if that shows.
@@ -295,14 +367,7 @@ func (m *model) between(from, to point) []piece {
 		if r.kind == hiddenRow {
 			continue
 		}
-		left, right := r.left, math.MaxInt
-		if i == from.line {
-			left = max(left, from.col)
-		}
-		if i == to.line {
-			right = to.col + 1
-		}
-		cells := slices.DeleteFunc(r.cells(i, r.left), func(c cell) bool { return !c.within(left, right) })
+		cells := m.cellsBetween(i, from, to)
 		for len(cells) > 0 && strings.Trim(cells[len(cells)-1].text, " \t\r") == "" {
 			cells = cells[:len(cells)-1]
 		}
@@ -326,6 +391,19 @@ func (m *model) between(from, to point) []piece {
 		}
 	}
 	return out[:end]
+}
+
+// cellsBetween is the part of a line's text between two points.
+func (m *model) cellsBetween(line int, from, to point) []cell {
+	r := m.rowAt(line)
+	left, right := r.left, math.MaxInt
+	if line == from.line {
+		left = max(left, from.col)
+	}
+	if line == to.line {
+		right = to.col + 1
+	}
+	return slices.DeleteFunc(r.cells(line, r.left), func(c cell) bool { return !c.within(left, right) })
 }
 
 func (m *model) rowAt(line int) row {
