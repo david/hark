@@ -3,7 +3,10 @@ package client_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,9 +150,10 @@ func follow(t *testing.T, c *client.Client, path string) *followed {
 			return nil
 		}, func(state client.State, err error) {
 			f.mu.Lock()
-			if state == client.Live {
+			switch state {
+			case client.Live:
 				f.states = append(f.states, "live")
-			} else {
+			case client.Reconnecting:
 				f.states = append(f.states, "reconnecting: "+err.Error())
 			}
 			f.mu.Unlock()
@@ -352,6 +356,36 @@ func TestHeadIsTheLastPositionAfterSince(t *testing.T) {
 	for since, want := range map[int64]int64{0: last, positions[1]: last, last: last} {
 		if head, err := c.Head(t.Context(), "/sessions/"+id+"/events", since); err != nil || head != want {
 			t.Errorf("Head since %d = %d, %v; want %d", since, head, err, want)
+		}
+	}
+}
+
+func TestFollowSaysWhenTheEventsTheServerHadAreOver(t *testing.T) {
+	for name, comment := range map[string]string{"a server that says so": ": caught up\n\n", "an older server": ": keepalive\n\n"} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			event := func(n int) string {
+				return fmt.Sprintf("id: %d\nevent: x\ndata: {\"position\":%d,\"type\":\"x\"}\n\n", n, n)
+			}
+			fmt.Fprint(w, event(1)+comment+event(2)+": keepalive\n\n"+event(3))
+		}))
+		c, err := client.New(srv.URL, "", "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		stop := errors.New("stop")
+		err = c.Follow(t.Context(), "/events", 0, func(e client.Event) error {
+			got = append(got, fmt.Sprint(e.Position))
+			if e.Position == 3 {
+				return stop
+			}
+			return nil
+		}, func(state client.State, _ error) {
+			got = append(got, map[client.State]string{client.Live: "live", client.CaughtUp: "caught up", client.Reconnecting: "reconnecting"}[state])
+		})
+		srv.Close()
+		if want := []string{"live", "1", "caught up", "2", "3"}; !errors.Is(err, stop) || !slices.Equal(got, want) {
+			t.Errorf("%s: got %q and %v, want %q", name, got, err, want)
 		}
 	}
 }

@@ -125,6 +125,7 @@ type model struct {
 	noticeID   int
 	noticeFor  time.Duration
 	atEnd      bool
+	replies    replies
 	sel        selection
 	dragTicks  int
 	clicks     clicks
@@ -157,6 +158,19 @@ type model struct {
 type drawn struct {
 	revision, width, titles int
 	cell                    cellSize
+}
+
+// replies is what a view that follows the end must know to stop at the first line of a long reply.
+type replies struct {
+	// caughtUp is whether the session's history has arrived, and opened whether it was drawn, which never stops the view.
+	caughtUp, opened bool
+	// growing is the index of the last item drawn, the only one of them that can still get more text.
+	growing int
+	// passed is the latest reply that stopped the view, was too long for it while it didn't follow the end, or was being
+	// written when a message was sent. It doesn't stop the view again.
+	passed *conversation.Item
+	// held is the reply the view stopped at, until it is finished: if it then fits, the view follows the end again.
+	held *conversation.Item
 }
 
 // painted is what the view's content holds beyond the lines.
@@ -246,6 +260,7 @@ func (m *model) attach() tea.Cmd {
 	m.holdNotice("")
 	m.workers, m.sessions = m.tally.count(m.session.SessionID)
 	m.sel, m.menu, m.clicks, m.atEnd, m.seen, m.still = selection{}, nil, clicks{}, true, 0, ""
+	m.replies = replies{}
 	m.lines, m.parts, m.partRows, m.starts, m.ends, m.placed, m.above = nil, nil, nil, nil, nil, nil, 0
 	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
 	m.view.SetContent("")
@@ -405,6 +420,10 @@ func (m *model) submit() tea.Cmd {
 	m.input.Reset()
 	m.draft = nil
 	m.atEnd = true
+	// The message goes below the reply being written, which would otherwise stop the view before the message shows.
+	if items := m.conv.Items(); len(items) > 0 {
+		m.replies.passed = items[len(items)-1]
+	}
 	return m.send(text, images)
 }
 
@@ -444,6 +463,8 @@ func (m *model) created(msg createdMsg) tea.Cmd {
 	}
 	m.setSession(msg.session)
 	follow := m.attach()
+	// Its first reply can be there before the stream has caught up, and is no history.
+	m.replies.opened = true
 	m.queue = slices.Clone(m.pending)
 	return tea.Batch(follow, m.deliver(m.queue[0]))
 }
@@ -633,6 +654,7 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 			}
 		}
 	}
+	m.replies.caughtUp = m.replies.caughtUp || msg.caughtUp
 	// The status bar says nothing while the stream is live, and "offline" while it retries.
 	switch msg.state {
 	case client.Live:
@@ -710,6 +732,7 @@ func (m *model) redraw() {
 	if m.width == 0 {
 		return
 	}
+	following := m.atEnd && !m.sel.active()
 	alert := len(m.alertRows())
 	// The input never takes the conversation's last row, so a short terminal keeps its status bar on screen. SetWidth is
 	// what makes the textarea fit its height to a new limit. It is one column short of the window: the box keeps a
@@ -725,6 +748,7 @@ func (m *model) redraw() {
 	if !m.sel.active() {
 		m.view.SetYOffset(m.view.YOffset())
 	}
+	top, _, gap := m.top()
 	at, rebuilt := m.view.YOffset()-m.above, m.changed()
 	if rebuilt {
 		at = m.move(m.view.YOffset(), was)
@@ -739,10 +763,83 @@ func (m *model) redraw() {
 		m.paint(rebuilt)
 		m.view.SetYOffset(at + m.above)
 	}
+	if m.goesOn(at, following) {
+		m.atEnd, following = true, true
+	}
+	// A reply that comes in above the view, as over long queued messages, doesn't move it back. One that takes the place
+	// of the Working… row at its top isn't above it.
+	if _, ok := top.(working); ok && !gap {
+		at = 0
+	}
+	opened := m.replies.opened
+	if it, start := m.tooLong(); it != nil && following && opened && start >= at {
+		m.view.SetYOffset(start)
+		m.atEnd, m.replies.held = false, it
+	}
+	m.replies.opened = opened || m.replies.caughtUp
 	if m.atEnd {
 		m.view.GotoBottom()
 		m.seen = m.conv.Revision()
 	}
+}
+
+// writing says whether the reply can still get more text.
+func (m *model) writing(it *conversation.Item) bool {
+	items := m.conv.Items()
+	return m.conv.Status() == conversation.Running && len(items) > 0 && items[len(items)-1] == it
+}
+
+// goesOn lets go of the held reply once it is finished, or the view is at the end, and says whether the view, which
+// begins at a line, now follows the end again: when it is still where it stopped and the finished reply fits.
+func (m *model) goesOn(at int, following bool) bool {
+	it := m.replies.held
+	switch {
+	case it == nil || m.sel.active():
+		return false
+	case m.atEnd:
+		if !following {
+			// The end came to the view, not the view to the end, so the reply may stop it again.
+			m.replies.passed = nil
+		}
+		m.replies.held = nil
+		return false
+	case m.writing(it):
+		return false
+	}
+	m.replies.held = nil
+	i := slices.Index(m.parts, any(it))
+	return i >= 0 && at == m.starts[i] && m.ends[i]-m.starts[i] <= m.view.Height()
+}
+
+// tooLong is the first reply since the last draw whose first line following the end would take off the screen, and that
+// line. A finished one must be taller than the view by itself; one being written counts with the rows below it, or its
+// first line would leave the screen and come back. It is asked at every draw, also when the view doesn't follow the end,
+// so that going back there never stops at a reply that is long already. Replies finished before the last draw are left
+// out, as a resize can make those taller too.
+func (m *model) tooLong() (long *conversation.Item, start int) {
+	items := m.conv.Items()
+	for _, it := range items[min(m.replies.growing, len(items)):] {
+		if it.Kind != conversation.AssistantText || it == m.replies.passed {
+			continue
+		}
+		i := slices.Index(m.parts, any(it))
+		if i < 0 {
+			continue
+		}
+		end := m.ends[i]
+		if m.writing(it) {
+			end = len(m.lines)
+		}
+		if end-m.starts[i] <= m.view.Height() {
+			continue
+		}
+		if long == nil {
+			long, start = it, m.starts[i]
+		}
+		m.replies.passed = it
+	}
+	m.replies.growing = max(0, len(items)-1)
+	return long, start
 }
 
 // move rebuilds the content, and says which of its lines the view should begin at, so that a selection stays where it

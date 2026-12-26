@@ -50,7 +50,13 @@ Keys:
                                 window, the status bar) says how many lines
                                 are below, in amber once something new
                                 arrives
-  End (empty input), Ctrl-End   go back to the end, and follow it again
+                                at the end, the view follows new text, but
+                                stops once a reply's first line is at the top,
+                                so that you can read it from its start; it goes
+                                on when the reply is finished, if all of it
+                                fits the view
+  End (empty input), Ctrl-End   go back to the end, and follow it again; the
+                                same reply doesn't stop the view twice
   drag with the mouse           select text; at the top or bottom edge it
                                 scrolls; most terminals still select natively
                                 with Shift held down

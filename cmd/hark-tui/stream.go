@@ -17,8 +17,10 @@ type feed struct {
 type streamMsg struct {
 	events []client.Event
 	state  client.State
-	ended  bool
-	err    error
+	// caughtUp is whether the events that the server already had are over with these.
+	caughtUp bool
+	ended    bool
+	err      error
 }
 
 const batchLimit = 1000
@@ -51,6 +53,10 @@ func (f *feed) run(a api, path string) {
 	err := a.Follow(f.ctx, path, 0, func(e client.Event) error {
 		return send(streamMsg{events: []client.Event{e}})
 	}, func(state client.State, err error) {
+		if state == client.CaughtUp {
+			send(streamMsg{caughtUp: true})
+			return
+		}
 		send(streamMsg{state: state, err: err})
 	})
 	if f.ctx.Err() == nil {
@@ -66,10 +72,11 @@ func (f *feed) next() tea.Msg {
 	case <-f.ctx.Done():
 		return nil
 	}
-	for !msg.ended && len(msg.events) < batchLimit {
+	for !msg.ended && !msg.caughtUp && len(msg.events) < batchLimit {
 		select {
 		case more := <-f.stream:
 			msg.events = append(msg.events, more.events...)
+			msg.caughtUp = more.caughtUp
 			if more.state != 0 || more.ended {
 				msg.state, msg.ended, msg.err = more.state, more.ended, more.err
 			}

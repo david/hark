@@ -116,7 +116,7 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem
 	}
 	ticker := time.NewTicker(keepalive)
 	defer ticker.Stop()
-	position := since
+	position, caughtUp := since, false
 	for {
 		changed := a.store.Changed()
 		batch, last, err := a.store.Read(r.Context(), query, position, batchSize)
@@ -142,6 +142,14 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem
 		}
 		if !follow {
 			return nil
+		}
+		if !caughtUp {
+			caughtUp = true
+			// A client can't otherwise tell the events there were from new ones.
+			if _, err := fmt.Fprint(w, ": caught up\n\n"); err != nil {
+				return nil
+			}
+			flusher.Flush()
 		}
 		var unstored core.StoredEvent
 		select {

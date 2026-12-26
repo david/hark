@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -25,6 +26,36 @@ func TestAFollowerCatchesUpThenReceivesNewEventsLive(t *testing.T) {
 	srv.expectFrame(t, frames, "2")
 	srv.createSession(t)
 	srv.expectFrame(t, frames, "3")
+}
+
+func TestAFollowerIsToldOnceItHasTheEventsThereWere(t *testing.T) {
+	srv := startServer(t)
+	srv.createSession(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://hark/events?follow=1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := srv.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var got []string
+	scanner := bufio.NewScanner(resp.Body)
+	for len(got) < 4 && scanner.Scan() {
+		line := scanner.Text()
+		if strings.HasPrefix(line, "id: ") || strings.HasPrefix(line, ":") {
+			got = append(got, line)
+		}
+		if line == ": caught up" {
+			srv.createSession(t)
+		}
+	}
+	if want := []string{"id: 1", "id: 2", ": caught up", "id: 3"}; !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 func TestAFollowerResumesAfterLastEventID(t *testing.T) {

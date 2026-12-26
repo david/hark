@@ -41,6 +41,9 @@ type State int
 const (
 	Live State = iota + 1
 	Reconnecting
+	// CaughtUp follows each Live once the events that the server already had are passed on. A server from before it said
+	// so is taken to have caught up at its first keepalive.
+	CaughtUp
 )
 
 type callbackError struct{ err error }
@@ -57,6 +60,8 @@ func (c *Client) Follow(ctx context.Context, path string, since int64, onEvent f
 			onState(Live, nil)
 		}, func() {
 			delay = minBackoff
+		}, func() {
+			onState(CaughtUp, nil)
 		}, func(e Event) error {
 			if !e.Transient() && e.Position <= last {
 				return nil
@@ -91,7 +96,7 @@ func (c *Client) Follow(ctx context.Context, path string, since int64, onEvent f
 
 // A stream that opens and fails at once, or with an error frame, mustn't reset the backoff: only an event or a
 // keepalive shows it works.
-func (c *Client) followOnce(ctx context.Context, path string, after int64, live, working func(), onEvent func(Event) error) error {
+func (c *Client) followOnce(ctx context.Context, path string, after int64, live, working, caughtUp func(), onEvent func(Event) error) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	errIdle := fmt.Errorf("nothing from the server for %s", c.idle)
@@ -110,10 +115,15 @@ func (c *Client) followOnce(ctx context.Context, path string, after int64, live,
 		return fmt.Errorf("server answered %s", resp.Status)
 	}
 	live()
+	caught := false
 	err = readFrames(resp.Body, func(line string) {
 		idle.Reset(c.idle)
 		if strings.HasPrefix(line, ":") {
 			working()
+			if !caught {
+				caught = true
+				caughtUp()
+			}
 		}
 	}, func(frame Frame) error {
 		working()
