@@ -98,19 +98,17 @@ func newSecret() string {
 // launch starts the session's runner, which becomes the one that its turns are given to.
 func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionSpec) (*liveRunner, error) {
 	start := protocol.Start{
-		ID:         uuid.NewV7().String(),
-		Secret:     newSecret(),
-		Socket:     m.cfg.Socket,
-		Runtime:    spec.runtime.String(),
-		Settings:   m.cfg.Runtimes[spec.runtime],
-		Session:    spec.Session,
-		Parent:     parentOf(spec.spawner),
-		HarkPath:   m.cfg.HarkPath,
-		Middleware: m.cfg.Middleware,
-		MaxOutput:  m.cfg.MaxOutput,
-		SpillDir:   m.spillDir(id),
-		TextFlush:  m.cfg.TextFlush,
-		Patience:   m.cfg.Patience,
+		Contact:     protocol.Contact{Protocol: protocol.Version, ID: uuid.NewV7().String(), Secret: newSecret(), Socket: m.cfg.Socket},
+		Runtime:     spec.runtime.String(),
+		Settings:    m.cfg.Runtimes[spec.runtime],
+		Session:     spec.Session,
+		Parent:      parentOf(spec.spawner),
+		HarkPath:    m.cfg.HarkPath,
+		Middleware:  m.cfg.Middleware,
+		MaxOutput:   m.cfg.MaxOutput,
+		SpillDir:    m.spillDir(id),
+		TextFlushMs: milliseconds(m.cfg.TextFlush),
+		PatienceMs:  milliseconds(m.cfg.Patience),
 	}
 	r := newLiveRunner(start.ID, id)
 	r.secret = sha256.Sum256([]byte(start.Secret))
@@ -138,6 +136,11 @@ func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionS
 	m.current[id] = r
 	m.processes.Go(func() { m.watch(r) })
 	return r, nil
+}
+
+// milliseconds rounds up, as 0 has a meaning of its own.
+func milliseconds(d time.Duration) int64 {
+	return int64((d + time.Millisecond - 1) / time.Millisecond)
 }
 
 func parentOf(spawner events.Spawner) string {

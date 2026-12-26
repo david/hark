@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -30,6 +31,8 @@ import (
 	"hark/harktest"
 	"hark/harktest/fakeclaude"
 	"hark/harktest/servertest"
+	"hark/runner/process"
+	"hark/runner/protocol"
 	"hark/server"
 )
 
@@ -37,7 +40,28 @@ var update = flag.Bool("update", false, "update the testscript files from the ac
 
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": main, "claude": fakeclaude.Main, "hark-claude-compact": claudecompact.Main})
+	testscript.Main(m, map[string]func(){"hark": harkMain, "claude": fakeclaude.Main, "hark-claude-compact": claudecompact.Main})
+}
+
+// harkMain is hark, but as a runner it takes the server's protocol from the file $WORK/server-protocol, if there is one: a
+// real server only starts runners of its own build.
+func harkMain() {
+	if version, err := os.ReadFile(filepath.Join(os.Getenv("WORK"), "server-protocol")); err == nil && slices.Equal(os.Args[1:], []string{process.Command}) {
+		start, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		r, w, err := os.Pipe()
+		if err != nil {
+			panic(err)
+		}
+		os.Stdin = r
+		go func() {
+			w.Write(bytes.Replace(start, []byte(fmt.Sprintf(`"protocol":%d`, protocol.Version)), []byte(`"protocol":`+strings.TrimSpace(string(version))), 1))
+			w.Close()
+		}()
+	}
+	main()
 }
 
 func TestScript(t *testing.T) {

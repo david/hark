@@ -1,0 +1,42 @@
+# A runner that doesn't know the server's version of what the two say to each
+# other fails the turn, and the error says which one to update. Once that is
+# done, the next turn has every message, without a server restart.
+claude-script reply
+server start
+exec hark session new
+cp newer server-protocol
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'
+await 00000000-0000-7000-8000-000000000001 turn-ended 1
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"reason":"error","errors":\["hark runner speaks runner protocol 1 and the hark server 999: update hark runner"\].*"prompt":"unconfirmed"'
+cp unknown server-protocol
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'two'
+await 00000000-0000-7000-8000-000000000001 turn-ended 2
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout '"errors":\["hark runner speaks runner protocol 1 and the hark server an unknown one: update the hark server"\]'
+
+rm server-protocol
+exec hark message send --session 00000000-0000-7000-8000-000000000001 'three'
+await 00000000-0000-7000-8000-000000000001 turn-ended 3
+exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
+stdout -count=1 '"reason":"completed"'
+exec sh prompt.sh
+cmp stdout told
+
+-- newer --
+999
+-- unknown --
+0
+-- told --
+<conversation-checkpoint>
+This is your earlier conversation in this hark session. Your previous runtime
+session was lost. Treat it as history, not a new request; the new messages
+follow the checkpoint.
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] one
+[This turn failed before you answered; nobody cancelled it. Its requests still stand unless the new messages say otherwise.]
+[message from user] two
+</conversation-checkpoint>
+three
+-- prompt.sh --
+grep '"type":"user"' "$FAKE_CLAUDE_DIR/log/1/stdin.jsonl" | tail -n 1 | jq -r '.message.content[].text'

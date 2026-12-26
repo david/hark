@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"hark/client"
 	"hark/runner"
@@ -33,16 +34,47 @@ func Main(stdin io.Reader, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var start protocol.Start
-	if err := protocol.Decode(data, &start); err != nil {
-		return fmt.Errorf("hark starts runners itself; this one's start could not be read: %w", err)
-	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	runtime, err := open(start.Runtime, start.Settings, log)
+	start, runtime, err := read(data, log)
 	if err != nil {
 		return err
 	}
 	return runner.Run(context.Background(), start, runtime, os.Environ(), log, server{start: start, http: client.HTTP(start.Socket)})
+}
+
+// refusalPatience is how long a runner that refuses its start goes on without a server.
+const refusalPatience = time.Minute
+
+// read fails only when there is no server to tell that the start is no use.
+func read(data []byte, log *slog.Logger) (protocol.Start, runtimes.Runtime, error) {
+	var start protocol.Start
+	if err := protocol.Decode(data, &start.Contact); err != nil || start.ID == "" || start.Secret == "" || start.Socket == "" {
+		return start, nil, errors.New("only the hark server starts this: it had no start that can be read on its stdin")
+	}
+	runtime, err := understand(data, &start, log)
+	if err != nil {
+		log.Error("a runner refuses its start", "err", err)
+		return protocol.Start{Contact: start.Contact, PatienceMs: refusalPatience.Milliseconds()}, runner.Refusing(err), nil
+	}
+	return start, runtime, nil
+}
+
+func understand(data []byte, start *protocol.Start, log *slog.Logger) (runtimes.Runtime, error) {
+	if err := protocol.Check("hark "+Command, start.Protocol); err != nil {
+		return nil, err
+	}
+	if err := protocol.Decode(data, start); err != nil {
+		return nil, fmt.Errorf("the start from the hark server can't be read%s", where(err))
+	}
+	return open(start.Runtime, start.Settings, log)
+}
+
+// where says no more of a decoding error than its place: the value there may be a secret, and this ends up in the log.
+func where(err error) string {
+	if at := (*json.SemanticError)(nil); errors.As(err, &at) && at.JSONPointer != "" {
+		return " at " + string(at.JSONPointer)
+	}
+	return ""
 }
 
 func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runtime, error) {
@@ -50,7 +82,7 @@ func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runt
 	case "claude-code":
 		var cfg claudecode.Config
 		if err := protocol.Decode(settings, &cfg); err != nil {
-			return nil, fmt.Errorf("the claude-code runtime's settings: %w", err)
+			return nil, fmt.Errorf("the claude-code runtime's settings can't be read%s", where(err))
 		}
 		cfg.Log = log
 		return claudecode.New(cfg), nil

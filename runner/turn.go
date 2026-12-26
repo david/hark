@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"hark/events"
 	"hark/runner/protocol"
@@ -171,7 +172,7 @@ func (r *runner) drive(t *turn) (protocol.Outcome, error) {
 		return protocol.Outcome{}, err
 	}
 	t.nowRunning(r.session)
-	text := newCoalescer(t, r.start.TextFlush)
+	text := newCoalescer(t, time.Duration(r.start.TextFlushMs)*time.Millisecond)
 	var result *runtimes.Event
 	for stream != nil {
 		var event runtimes.Event

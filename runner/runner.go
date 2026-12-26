@@ -69,7 +69,7 @@ func Run(ctx context.Context, start protocol.Start, runtime runtimes.Runtime, en
 		server:   server,
 		log:      log,
 		leave:    leave,
-		patience: start.Patience,
+		patience: time.Duration(start.PatienceMs) * time.Millisecond,
 		outbox:   outbox{filled: make(chan struct{}, 1)},
 	}
 	turns := make(chan *turn, 1)
@@ -268,6 +268,16 @@ func (r *runner) sendOne(record protocol.Record) error {
 			return err
 		}
 	}
+}
+
+// Refusing is the runtime of a runner that can't do its work. Its first turn fails with err, which is how the user gets to
+// know, and the server gives that turn's messages again to the next runner.
+func Refusing(err error) runtimes.Runtime { return refusing{err} }
+
+type refusing struct{ err error }
+
+func (r refusing) Open(context.Context, protocol.Session, runtimes.Host) (runtimes.Session, error) {
+	return nil, r.err
 }
 
 // open opens the runtime session with the first turn, so that what goes wrong is that turn's error.

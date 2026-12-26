@@ -130,14 +130,6 @@ func TestWhatARunnerSendsSurvivesTheWireWhateverBytesItHolds(t *testing.T) {
 	if err := protocol.Decode(data, &got); err != nil || got.Outcome.Errors[0] != "bo\uFFFDom" {
 		t.Errorf("got %+v, %v", got, err)
 	}
-	data, err = protocol.Encode(protocol.Start{TextFlush: 150 * time.Millisecond})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var start protocol.Start
-	if err := protocol.Decode(data, &start); err != nil || start.TextFlush != 150*time.Millisecond {
-		t.Errorf("got %+v, %v", start, err)
-	}
 }
 
 // slowToInterrupt has a turn that ends by itself while an interrupt of it is still on its way.

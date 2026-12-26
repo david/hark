@@ -1,15 +1,10 @@
 package protocol
 
-import (
-	"encoding/json/jsontext"
-	"time"
-)
+import "encoding/json/jsontext"
 
 // Start is all a runner is given when it starts. It holds secrets, so it is never in arguments, logs or the environment.
 type Start struct {
-	ID     string `json:"id"`
-	Secret string `json:"secret"`
-	Socket string `json:"socket"`
+	Contact
 
 	// Settings are the runtime's own.
 	Runtime  string         `json:"runtime"`
@@ -18,15 +13,25 @@ type Start struct {
 
 	// Token and Parent are what the session's commands get as HARK_SESSION_TOKEN and HARK_PARENT_ID, the last empty
 	// when no session spawned it.
-	Token      string        `json:"token"`
-	Parent     string        `json:"parent"`
-	HarkPath   string        `json:"harkPath"`
-	Middleware []Middleware  `json:"middleware"`
-	MaxOutput  int64         `json:"maxOutput"`
-	SpillDir   string        `json:"spillDir"`
-	TextFlush  time.Duration `json:"textFlush"`
-	// Patience is how long the runner goes on without a server.
-	Patience time.Duration `json:"patience"`
+	Token      string       `json:"token"`
+	Parent     string       `json:"parent"`
+	HarkPath   string       `json:"harkPath"`
+	Middleware []Middleware `json:"middleware"`
+	MaxOutput  int64        `json:"maxOutput"`
+	SpillDir   string       `json:"spillDir"`
+	// TextFlushMs is how long the runner may gather a reply's text before it sends it.
+	TextFlushMs int64 `json:"textFlushMs"`
+	// PatienceMs is how long the runner goes on without a server.
+	PatienceMs int64 `json:"patienceMs"`
+}
+
+// Contact is the part of a Start that is the same in every version of the protocol, Protocol being the server's. So a
+// runner that doesn't know that version can still tell the server so.
+type Contact struct {
+	Protocol int    `json:"protocol"`
+	ID       string `json:"id"`
+	Secret   string `json:"secret"`
+	Socket   string `json:"socket"`
 }
 
 // Session is the session that a runner is for. Options are the runtime's own.
