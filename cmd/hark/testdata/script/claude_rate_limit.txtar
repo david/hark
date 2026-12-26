@@ -19,10 +19,10 @@ stdout '"reason":"error","errors":\["Claude Code subscription limit reached \(fi
 # A follower gets the latest report at once, then each new one, from any
 # session, with every window Claude Code listed. They have no position, whatever
 # position it follows from. One that follows a session gets only its reports.
-exec sh -c 'exec hark events --all --follow --since 1 --type rate-limit-observed > all.out' &all&
-exec sh -c 'exec hark events --all --follow > every.out' &every&
-exec sh -c 'exec hark events '$S' --follow > first.out' &first&
-exec sh -c 'exec hark events --all --follow --type turn-started > turns.out' &turns&
+! exec sh -c 'exec hark events --all --follow --since 1 --type rate-limit-observed > all.out' &all&
+! exec sh -c 'exec hark events --all --follow > every.out' &every&
+! exec sh -c 'exec hark events '$S' --follow > first.out' &first&
+! exec sh -c 'exec hark events --all --follow --type turn-started > turns.out' &turns&
 exec sh -c 'until [ "$(cat all.out every.out first.out | grep -c rate-limit-observed)" = 3 ]; do sleep 0.01; done'
 exec hark message send --session $T hi
 await $T turn-ended
@@ -48,11 +48,15 @@ exec hark events $S --type rate-limit-observed
 sqlq 'select count(*) from events where type like ''rate-limit%'''
 stdout '^0$'
 
-# After a restart there is none until the next report.
+# After a restart there is none until the next report. Those that follow go on.
 server restart
+kill all
 wait all
+kill every
 wait every
+kill first
 wait first
+kill turns
 wait turns
 exec sed 's/,"recordedAt".*//' all.out
 cmp stdout reports
@@ -61,10 +65,11 @@ stdout '^3$'
 exec grep -c rate-limit-observed first.out
 stdout '^1$'
 ! grep rate-limit turns.out
-exec sh -c 'exec hark events --all --follow --type rate-limit-observed,session-killed > after.out' &after&
+! exec sh -c 'exec hark events --all --follow --type rate-limit-observed,session-killed > after.out' &after&
 exec hark session kill $S
 exec sh -c 'until grep -q session-killed after.out; do sleep 0.01; done'
 server stop
+kill after
 wait after
 ! grep rate-limit after.out
 

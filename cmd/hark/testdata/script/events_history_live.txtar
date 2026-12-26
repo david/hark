@@ -8,14 +8,16 @@ exec hark session new
 exec hark message send --session $S hi
 await $S turn-ended
 exec sh -c 'hark session fork $S | jq -r .sessionId > fork'
-exec sh -c 'exec hark events $(cat fork) --history --follow > history.out' &history&
-exec sh -c 'exec hark events $(cat fork) --follow > own.out' &own&
+! exec sh -c 'exec hark events $(cat fork) --history --follow > history.out' &history&
+! exec sh -c 'exec hark events $(cat fork) --follow > own.out' &own&
 exec sh -c 'until grep -q forkedFrom.*$S history.out && grep -q forkedFrom.*$S own.out; do sleep 0.01; done'
 exec sh -c 'hark message send --session $(cat fork) hi'
 exec sh -c 'until [ "$(cat history.out own.out | grep -c rate-limit-observed)" = 2 ]; do sleep 0.01; done'
 exec sh -c 'until [ "$(grep -c turn-ended history.out)" = 2 ] && grep -q turn-ended own.out; do sleep 0.01; done'
 server stop
+kill history
 wait history
+kill own
 wait own
 exec sh -c 'grep -h rate-limit-observed history.out own.out | jq -r "[.data.sessionId, .position] | tojson" | sed "s/$(cat fork)/fork/"'
 cmp stdout reports

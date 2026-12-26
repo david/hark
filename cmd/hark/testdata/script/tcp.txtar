@@ -61,12 +61,12 @@ env HARK_CLIENT=
 exec hark events 00000000-0000-7000-8000-000000000001 --type message-received
 stdout '"text":"hi","images":\[\]\},"metadata":\{"actor":"user","client":"ui"\}'
 
-# events --follow streams over TCP until the server stops. A restart listens on
-# a new port.
-exec sh -c 'exec hark events 00000000-0000-7000-8000-000000000001 --follow > follow.out' &follow&
+# events --follow streams over TCP. A restart listens on a new port.
+! exec sh -c 'exec hark events 00000000-0000-7000-8000-000000000001 --follow > follow.out' &follow&
 exec hark message send --session 00000000-0000-7000-8000-000000000001 again
 exec sh -c 'until [ "$(grep -c turn-ended follow.out)" -ge 2 ]; do sleep 0.01; done'
 server restart
+kill follow
 wait follow
 env HARK_SERVER=$HARK_TCP
 exec hark session list

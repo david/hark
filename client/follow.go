@@ -25,6 +25,8 @@ type Event struct {
 	Data       jsontext.Value `json:"data"`
 	Metadata   jsontext.Value `json:"metadata"`
 	RecordedAt string         `json:"recordedAt"`
+	// Raw is the event as the server sent it.
+	Raw string `json:"-"`
 }
 
 func (e Event) Name() string {
@@ -119,6 +121,7 @@ func (c *Client) followOnce(ctx context.Context, path string, after int64, live,
 		if err := json.Unmarshal([]byte(frame.Data), &event); err != nil {
 			return callbackError{fmt.Errorf("event %s %s: %w", frame.Event, frame.ID, err)}
 		}
+		event.Raw = frame.Data
 		return onEvent(event)
 	})
 	return idleOr(ctx, err)

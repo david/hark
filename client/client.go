@@ -116,6 +116,23 @@ func dialer(network, address string, dial Dial) *http.Client {
 }
 
 func (c *Client) Call(ctx context.Context, method, path string, body any) ([]byte, error) {
+	for began := time.Now(); ; {
+		resp, err := c.request(ctx, method, path, body)
+		if err != nil {
+			return nil, err
+		}
+		answer, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err == nil || !c.goesOn(method, began) {
+			return answer, err
+		}
+		if err := c.pause(ctx, minPause); err != nil {
+			return nil, err
+		}
+	}
+}
+
+func (c *Client) request(ctx context.Context, method, path string, body any) (*http.Response, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -131,12 +148,7 @@ func (c *Client) Call(ctx context.Context, method, path string, body any) ([]byt
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := c.send(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	return io.ReadAll(resp.Body)
+	return c.send(req)
 }
 
 func (c *Client) send(req *http.Request) (*http.Response, error) {
@@ -155,10 +167,15 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	if c.tcp && c.serverToken != "" {
 		req.Header.Set("Authorization", "Bearer "+c.serverToken)
 	}
-	resp, err := c.http.Do(req)
-	var opErr *net.OpError
-	if errors.As(err, &opErr) && opErr.Op == "dial" {
+	resp, err := c.do(req)
+	if unreached(err) && c.sessionToken != "" {
+		return nil, fmt.Errorf("no hark server at %s: none came back within %d seconds, and starting one is up to the user", c.server, int(sessionPatience.Seconds()))
+	}
+	if unreached(err) {
 		return nil, fmt.Errorf("no hark server at %s (start one with: hark server run)", c.server)
+	}
+	if err != nil && req.Method != http.MethodGet && req.Context().Err() == nil {
+		return nil, fmt.Errorf("the connection to the hark server broke, so this may have been done or not; look before you try again: %w", err)
 	}
 	if err != nil {
 		return nil, err
@@ -176,6 +193,42 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
+// sessionPatience is how long an agent's command waits for a server: its turn goes on while that restarts.
+const sessionPatience = time.Minute
+
+const minPause = 20 * time.Millisecond
+
+// goesOn says whether a request whose connection broke is made again: in a session, if it only reads.
+func (c *Client) goesOn(method string, began time.Time) bool {
+	return c.sessionToken != "" && method == http.MethodGet && time.Since(began) < sessionPatience
+}
+
+// do sends the request, in a session again and again while there is no server to get it.
+func (c *Client) do(req *http.Request) (*http.Response, error) {
+	began, delay := time.Now(), minPause
+	for {
+		resp, err := c.http.Do(req)
+		again := c.goesOn(req.Method, began) || c.sessionToken != "" && unreached(err) && time.Since(began) < sessionPatience
+		if err == nil || !again {
+			return resp, err
+		}
+		if err := c.pause(req.Context(), delay); err != nil {
+			return nil, err
+		}
+		delay = min(2*delay, time.Second)
+		if req.GetBody != nil {
+			if req.Body, err = req.GetBody(); err != nil {
+				return nil, err
+			}
+		}
+	}
+}
+
+func unreached(err error) bool {
+	var opErr *net.OpError
+	return errors.As(err, &opErr) && opErr.Op == "dial"
+}
+
 type StatusError struct {
 	Code    int
 	Message string
@@ -190,12 +243,42 @@ type Frame struct {
 }
 
 func (c *Client) Stream(ctx context.Context, path string, frame func(Frame) error) error {
-	resp, err := c.open(ctx, path, 0)
-	if err != nil {
-		return err
+	last := int64(0)
+	for began := time.Now(); ; {
+		resp, err := c.open(ctx, path, last)
+		if err != nil {
+			return err
+		}
+		body := &broken{r: resp.Body}
+		err = readFrames(body, func(string) {}, func(f Frame) error {
+			if err := frame(f); err != nil {
+				return err
+			}
+			if id, err := strconv.ParseInt(f.ID, 10, 64); err == nil {
+				last, began = id, time.Now()
+			}
+			return nil
+		})
+		resp.Body.Close()
+		if err == nil || err != body.err || !c.goesOn(http.MethodGet, began) {
+			return err
+		}
+		if err := c.pause(ctx, minPause); err != nil {
+			return err
+		}
 	}
-	defer resp.Body.Close()
-	return readFrames(resp.Body, func(string) {}, frame)
+}
+
+// broken tells a connection that broke from what else can go wrong with a stream.
+type broken struct {
+	r   io.Reader
+	err error
+}
+
+func (b *broken) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.err = err
+	return n, err
 }
 
 func (c *Client) open(ctx context.Context, path string, after int64) (*http.Response, error) {
