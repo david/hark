@@ -1,0 +1,76 @@
+# session list and session show say when a session's latest turn ended, however it
+# ended: the time that its turn-ended event has. It is "none" before that, and a
+# running turn leaves it as it is.
+env S=00000000-0000-7000-8000-000000000001
+env OTHER=00000000-0000-7000-8000-000000000002
+server start
+exec hark session new --runtime scripted --script turns.txt
+exec hark session new --runtime scripted --script turns.txt
+exec sh both.sh $S
+stdout '^none$'
+
+exec hark message send --session $S one
+await $S turn-ended
+exec sh both.sh $S
+cp stdout first
+exec sh recorded.sh $S
+stdout '^2026-01-01T00:00:[0-9][0-9]\.000Z$'
+cmp stdout first
+
+exec hark message send --session $S two
+await $S turn-ended 2
+exec sh both.sh $S
+cp stdout second
+! cmp second first
+exec sh recorded.sh $S
+cmp stdout second
+
+# In the middle of a turn it is still when the one before ended.
+exec hark message send --session $S three
+await $S tool-call-requested
+exec sh -c 'hark session show $S | jq -r .status'
+stdout '^running$'
+exec sh both.sh $S
+cmp stdout second
+
+# An interrupted turn has ended too.
+exec hark session interrupt $S
+await $S turn-ended 3
+exec sh both.sh $S
+cp stdout third
+! cmp third second
+exec sh recorded.sh $S
+cmp stdout third
+
+# A fork counts only its own turns, and nothing here touched the other session.
+exec sh -c 'hark session fork $S | jq -r .sessionId > fork'
+exec sh -c 'sh both.sh $(cat fork)'
+stdout '^none$'
+exec sh both.sh $OTHER
+stdout '^none$'
+
+# The order that the help gives: the latest first, those without a turn last.
+exec hark message send --session $OTHER one
+await $OTHER turn-ended
+exec sh -c 'hark session list | jq -r "sort_by(.lastTurnEndedAt | select(. != \"none\") // \"\") | reverse | .[].sessionId"'
+cp stdout order
+exec sh -c 'printf "%s\n" $OTHER $S $(cat fork) | cmp - order'
+
+server restart
+exec sh both.sh $S
+cmp stdout third
+
+-- both.sh --
+# What show and list say, once when they agree.
+{
+  hark session show $1 | jq -r .lastTurnEndedAt
+  hark session list | jq -r --arg id $1 '.[] | select(.sessionId == $id).lastTurnEndedAt'
+} | uniq
+-- recorded.sh --
+hark events $1 --type turn-ended | tail -n 1 | jq -r .recordedAt
+-- turns.txt --
+reply one
+---
+reply two
+---
+bash {"command":"sleep 60","description":"Wait"}

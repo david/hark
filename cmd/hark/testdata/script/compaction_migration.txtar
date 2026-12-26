@@ -42,6 +42,12 @@ server start
 exec sh -c 'hark events --all > all.jsonl; for s in $S1 $F1 $S2 $S3 $S4; do hark session show $s | jq -c "[.sessionId, .totals.turns, .totals.costUsd, .totals.usage.cacheReadTokens, .context.used]"; done'
 cmp stdout shown
 
+# When each session's latest turn ended is there for turns from before too.
+exec sh -c 'hark session list --all --children | jq -c ".[] | [.sessionId, .lastTurnEndedAt]"'
+cmp stdout turn-ends
+exec sh -c 'for s in $S1 $F1 $S2 $S3 $S4; do hark session show $s | jq -c "[.sessionId, .lastTurnEndedAt]"; done'
+cmp stdout turn-ends
+
 # One that waited for the next turn still takes over, told what happened beside
 # the compaction, and in a fork made since on a copy of it.
 exec sh say.sh $F1 'to the fork'
@@ -90,6 +96,12 @@ exit 1
 ["00000000-0000-7000-8000-000000000012",2,0.02363725,32779,1604]
 ["00000000-0000-7000-8000-000000000022",1,0.0209866,653,1145]
 ["00000000-0000-7000-8000-000000000027",2,0.02193605,31973,"replaced"]
+-- turn-ends --
+["00000000-0000-7000-8000-000000000001","2026-01-01T00:00:22.000Z"]
+["00000000-0000-7000-8000-000000000011","none"]
+["00000000-0000-7000-8000-000000000012","2026-01-01T00:00:46.000Z"]
+["00000000-0000-7000-8000-000000000022","2026-01-01T00:00:57.000Z"]
+["00000000-0000-7000-8000-000000000027","2026-01-01T00:01:17.000Z"]
 -- rewritten --
 11 client:compaction-requested {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{}}
 12 client:compaction-started {"sessionId":"00000000-0000-7000-8000-000000000001","payload":{"coversTo":10}}

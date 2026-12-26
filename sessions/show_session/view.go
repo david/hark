@@ -11,19 +11,20 @@ import (
 )
 
 type Session struct {
-	SessionID    events.SessionID     `json:"sessionId"`
-	Title        *events.SessionTitle `json:"title"`
-	Runtime      events.RuntimeName   `json:"runtime"`
-	Model        events.ModelName     `json:"model"`
-	Effort       events.Effort        `json:"effort"`
-	Cwd          events.Dir           `json:"cwd"`
-	SystemPrompt events.SystemPrompt  `json:"systemPrompt"`
-	SpawnedBy    events.Spawner       `json:"spawnedBy"`
-	ForkedFrom   events.ForkPoint     `json:"forkedFrom"`
-	Status       sessions.Status      `json:"status"`
-	Archived     bool                 `json:"archived"`
-	CreatedAt    string               `json:"createdAt"`
-	Pending      []Pending            `json:"pending"`
+	SessionID       events.SessionID     `json:"sessionId"`
+	Title           *events.SessionTitle `json:"title"`
+	Runtime         events.RuntimeName   `json:"runtime"`
+	Model           events.ModelName     `json:"model"`
+	Effort          events.Effort        `json:"effort"`
+	Cwd             events.Dir           `json:"cwd"`
+	SystemPrompt    events.SystemPrompt  `json:"systemPrompt"`
+	SpawnedBy       events.Spawner       `json:"spawnedBy"`
+	ForkedFrom      events.ForkPoint     `json:"forkedFrom"`
+	Status          sessions.Status      `json:"status"`
+	Archived        bool                 `json:"archived"`
+	CreatedAt       string               `json:"createdAt"`
+	LastTurnEndedAt string               `json:"lastTurnEndedAt"`
+	Pending         []Pending            `json:"pending"`
 	// RuntimeSession comes from the whole history: until its first turn, a fork's is the original's.
 	RuntimeSession sessions.RuntimeSession `json:"runtimeSession"`
 	Context        sessions.ContextSize    `json:"context"`
@@ -65,18 +66,19 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 	err = core.Load(ctx, store, core.NewFact(&session, []core.Tag{id.Tag()},
 		core.OnRecorded(func(_ *Session, e events.SessionCreated, recordedAt string) *Session {
 			return &Session{
-				SessionID:    e.SessionID,
-				Runtime:      e.Runtime,
-				Model:        e.Model,
-				Effort:       e.Effort,
-				Cwd:          e.Cwd,
-				SystemPrompt: e.SystemPrompt,
-				SpawnedBy:    e.SpawnedBy,
-				ForkedFrom:   e.ForkedFrom,
-				CreatedAt:    recordedAt,
-				Pending:      []Pending{},
-				Context:      inherited,
-				Totals:       Totals{Usage: events.NoUsage()},
+				SessionID:       e.SessionID,
+				Runtime:         e.Runtime,
+				Model:           e.Model,
+				Effort:          e.Effort,
+				Cwd:             e.Cwd,
+				SystemPrompt:    e.SystemPrompt,
+				SpawnedBy:       e.SpawnedBy,
+				ForkedFrom:      e.ForkedFrom,
+				CreatedAt:       recordedAt,
+				LastTurnEndedAt: "none",
+				Pending:         []Pending{},
+				Context:         inherited,
+				Totals:          Totals{Usage: events.NoUsage()},
 			}
 		}),
 		core.On(func(s *Session, e events.SessionTitled) *Session {
@@ -100,10 +102,11 @@ func Show(ctx context.Context, store *core.EventStore, id events.SessionID) (Ses
 			}
 			return s
 		}),
-		core.On(func(s *Session, e events.TurnEnded) *Session {
+		core.OnRecorded(func(s *Session, e events.TurnEnded, recordedAt string) *Session {
 			if s != nil {
 				s.Status = s.Status.TurnEnded()
 				s.Context = s.Context.TurnEnded(e)
+				s.LastTurnEndedAt = recordedAt
 				s.Totals.Turns++
 				s.Totals.CostUSD = math.Round((s.Totals.CostUSD+e.CostUSD.Float())*1e10) / 1e10
 			}

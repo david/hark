@@ -11,20 +11,21 @@ import (
 )
 
 type Session struct {
-	SessionID  events.SessionID     `json:"sessionId"`
-	Title      *events.SessionTitle `json:"title"`
-	Runtime    events.RuntimeName   `json:"runtime"`
-	Model      events.ModelName     `json:"model"`
-	Effort     events.Effort        `json:"effort"`
-	Cwd        events.Dir           `json:"cwd"`
-	SpawnedBy  events.Spawner       `json:"spawnedBy"`
-	ForkedFrom events.ForkPoint     `json:"forkedFrom"`
-	Status     sessions.Status      `json:"status"`
-	Archived   bool                 `json:"archived"`
-	CreatedAt  string               `json:"createdAt"`
-	Waiting    int                  `json:"waiting"`
-	Context    sessions.ContextSize `json:"context"`
-	Position   int64                `json:"position"`
+	SessionID       events.SessionID     `json:"sessionId"`
+	Title           *events.SessionTitle `json:"title"`
+	Runtime         events.RuntimeName   `json:"runtime"`
+	Model           events.ModelName     `json:"model"`
+	Effort          events.Effort        `json:"effort"`
+	Cwd             events.Dir           `json:"cwd"`
+	SpawnedBy       events.Spawner       `json:"spawnedBy"`
+	ForkedFrom      events.ForkPoint     `json:"forkedFrom"`
+	Status          sessions.Status      `json:"status"`
+	Archived        bool                 `json:"archived"`
+	CreatedAt       string               `json:"createdAt"`
+	LastTurnEndedAt string               `json:"lastTurnEndedAt"`
+	Waiting         int                  `json:"waiting"`
+	Context         sessions.ContextSize `json:"context"`
+	Position        int64                `json:"position"`
 }
 
 type Filter int
@@ -63,15 +64,16 @@ func List(ctx context.Context, store *core.EventStore, q Query) ([]Session, erro
 				at(list, original, func(s *Session) { inherited = s.Context })
 			}
 			return append(list, Session{
-				Context:    inherited,
-				SessionID:  e.SessionID,
-				Runtime:    e.Runtime,
-				Model:      e.Model,
-				Effort:     e.Effort,
-				Cwd:        e.Cwd,
-				SpawnedBy:  e.SpawnedBy,
-				ForkedFrom: e.ForkedFrom,
-				CreatedAt:  recordedAt,
+				Context:         inherited,
+				SessionID:       e.SessionID,
+				Runtime:         e.Runtime,
+				Model:           e.Model,
+				Effort:          e.Effort,
+				Cwd:             e.Cwd,
+				SpawnedBy:       e.SpawnedBy,
+				ForkedFrom:      e.ForkedFrom,
+				CreatedAt:       recordedAt,
+				LastTurnEndedAt: "none",
 			})
 		}),
 		core.On(func(list []Session, e events.SessionTitled) []Session {
@@ -92,8 +94,11 @@ func List(ctx context.Context, store *core.EventStore, q Query) ([]Session, erro
 			})
 			return status(list, e.SessionID, sessions.Status.TurnStarted)
 		}),
-		core.On(func(list []Session, e events.TurnEnded) []Session {
-			list = at(list, e.SessionID, func(s *Session) { s.Context = s.Context.TurnEnded(e) })
+		core.OnRecorded(func(list []Session, e events.TurnEnded, recordedAt string) []Session {
+			list = at(list, e.SessionID, func(s *Session) {
+				s.Context = s.Context.TurnEnded(e)
+				s.LastTurnEndedAt = recordedAt
+			})
 			return status(list, e.SessionID, sessions.Status.TurnEnded)
 		}),
 		core.On(func(list []Session, e events.ContextWindowReported) []Session {
