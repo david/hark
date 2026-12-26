@@ -38,7 +38,7 @@ by accident.
   machine and never edited, so an update can simply replace them. What differs
   between machines is a setting in `hark.toml`, which belongs to the user and
   survives updates. Each program reads and checks only its own table (the
-  server's are all but `[compactor]` and `[titler]`), so a mistake in one
+  server's are all but `[claude]`, `[compactor]` and `[titler]`), so a mistake in one
   doesn't stop the others. But each refuses a table that no program knows: a
   misspelt one would silently leave its program on the defaults. The units
   retry after a mistake too, never excluding exit status 2
@@ -129,9 +129,32 @@ by accident.
   costs a few MB of memory for each active session, and some 10 ms at its first
   turn.
 - The runner calls the server, on its usual socket, never the other way round:
-  there is no other socket to find, clean up or protect. It is started from
-  `/proc/self/exe`, the program the server itself runs, even once an update has
-  replaced its file, so the two always understand each other.
+  there is no other socket to find, clean up or protect.
+- The server starts a program for a runtime and knows no more of it than its name.
+  So a runtime can come from another project, and what is particular to Claude Code
+  can't get into the server unnoticed. The price: the two may be of different
+  versions, which only the rules of `runner/protocol` and its recorded
+  conversations guard. The scripted runtime stays in `hark`, which the server
+  starts from `/proc/self/exe`, so most tests need no other program.
+- That program is looked for in the directory of `hark` alone, never on `PATH`. A
+  server that is only tried out, in a test or from a worktree, would otherwise find
+  the installed one, and run on the account it is signed in to. It is looked for
+  at each start of a runner, in the directory that `hark` was started from: an
+  update may have replaced or deleted the running server's own file.
+- `hark-claude` reads the `[claude]` table itself, each time it starts `claude`. The
+  server neither knows these settings nor passes them on, so what is secret in them
+  is only where `claude` is started. It can't check them either, so a mistake fails the turns,
+  whose error names the setting but never its value, as it stays in the log. Once
+  it is fixed, the next message works.
+- A `hark.toml` that the server read when it started has to be there when `claude`
+  is started, for a turn or a compaction, or that fails. The defaults could mean
+  another account, and a conversation that isn't found there and is paid for again,
+  with nothing to show it. So the server passes on the file's path only when there
+  was a file. One that is missing or empty is looked at again a moment later, as an
+  editor may be saving it.
+- `idle-timeout` is in `[server]` all the same: the server decides when a session
+  was idle for long enough, for every runtime. In `[claude]`, where it once was, it
+  is an error, as ignoring it would go unnoticed.
 - A restart, or a crash, leaves the turns running; a stop ends them. They are two
   signals, since a server can't tell why it is asked to leave: SIGUSR1, which the
   unit sends for `systemctl restart`, and SIGTERM. A stop has to leave nothing
@@ -234,12 +257,14 @@ by accident.
   stays: its ID, title and log, and only what the model receives changes.
 - The copy must be launched exactly as the session's turns are, or it misses
   their prompt cache and pays for the whole conversation again, which can be
-  dollars. So the program launches it with the server's own code
-  (`claude.Copy`), and with the server's settings, whose file `HARK_CONFIG`
-  names. A test compares the arguments, the environment and the `initialize`
-  request of both byte for byte. The settings are read from the file, never sent
-  by the server: `[claude] env` may hold secrets, and a run's output is in the
-  log. For the same reason the program doesn't repeat what is wrong with the file.
+  dollars. So the program launches it with the code of `hark-claude`
+  (`claude.Copy`) and from the same settings, whose file `HARK_CONFIG` names.
+  The server gives it only its own `max-output`, on which `claude`'s limits
+  depend, as `HARK_MAX_OUTPUT`. A test compares the arguments, the environment
+  and the `initialize` request of both byte for byte. Another holds what they
+  are to a recording made before `hark-claude` was a program of its own. Never
+  update that one to make it pass: every session that exists would miss its
+  prompt cache.
 - Only one compaction of a session runs at a time: the program reads the
   session's runs, and goes on only if none asked for before it is still open. The
   log orders them, so two that start at once agree, with no lock.

@@ -55,7 +55,7 @@ each command's `--help`, which is complete. Planned work is in GitHub issues
           │  starts one per session, sends it orders
           │  ▲  records of what happens, on the socket
           ▼  │
- ┌──────────── hark runner (one per session) ─────────┐
+ ┌──────────── hark-claude (one per session) ─────────┐
  │ Runtime: Claude Code (one `claude`),               │
  │   bash served to it over its control channel (MCP) │
  │ bash: middleware chain → hark mw exec              │
@@ -66,12 +66,14 @@ The server serves plain HTTP on a Unix socket, and optionally on TCP. Each
 command is a handler that parses the request, decides on the events from the
 facts it read, and appends them. The event store is SQLite; after each commit
 the server broadcasts the new events in-process, to SSE streams and to the
-process manager. Transient events go straight to the SSE streams. The process manager
-has a session's turns run by its runner, a process of its own, which opens the
-session's runtime, Claude Code. That runs the agent loop and calls hark's one
-tool, `bash`. The runner runs each call through the middleware chain, with
-`hark mw exec` innermost, and sends the server a record of everything that
-happens. The MCP client connections are planned.
+process manager. Transient events go straight to the SSE streams. The process
+manager has a session's turns run by its runner, a process of its own. Which
+program that is follows from the session's runtime: for Claude Code it is
+`hark-claude`, about which the server knows only its name. That starts
+`claude`, which runs the agent loop and calls hark's one tool, `bash`. The
+runner runs each call through the middleware chain, with `hark mw exec`
+innermost, and sends the server a record of everything that happens. The MCP
+client connections are planned.
 
 | Area | Where |
 |---|---|
@@ -84,7 +86,8 @@ happens. The MCP client connections are planned.
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
 | What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
 | What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `runner`; the server's side is in `loop`, and it starts one in `server` |
-| The runtimes of `hark runner` | `runtimes`, `claude`, `runtimes/scripted` |
+| `hark-claude`, the runner of sessions on Claude Code: its settings, how it launches `claude` | `claude`, `cmd/hark-claude` |
+| The scripted runtime, for tests, which is in `hark` itself (`hark runner`) | `runtimes/scripted` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run`, the environment of commands | `runner/bash` |
 | The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
@@ -99,7 +102,8 @@ happens. The MCP client connections are planned.
 | `hark-compactor`, a policy that compacts sessions | `cmd/hark-compactor` |
 | `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `claude/compact`, `cmd/hark-claude-compact` |
 | The release archives, their licences, and the installer in them, `install.sh` | `release` |
-| Test helpers: fake `claude`, servers, stores | `harktest` |
+| Test helpers: servers, stores | `harktest` |
+| Test helpers: the fake `claude`, and a `hark-claude` that finds no other | `claude/claudetest` |
 
 ### Language and binary
 
@@ -109,13 +113,19 @@ happens. The MCP client connections are planned.
   The TUI is a separate binary, `hark-tui`, run as `hark tui`. A test
   checks that `hark`'s dependencies include neither. `hark-worktree`, run as
   `hark worktree`, is another separate binary, and so are `hark-schedule`,
-  `hark-titler`, `hark-compactor` and `hark-claude-compact`.
+  `hark-titler`, `hark-compactor`, `hark-claude` and `hark-claude-compact`.
 - Clients of hark (`hark tui`, and later a phone app) build on `client` and
   `client/conversation`, which use only the standard library: no server code
   and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
   `hark-compactor` only `client` and `settings`, and `hark-worktree` nothing at all.
-  `hark-claude-compact` also uses `config` and `claude`, to launch
-  `claude` with the server's own code. `cmd/hark/boundaries_test.go` holds these rules.
+  The server's code is in the `hark` binary, but the commands that call it use only
+  `client` and `events`.
+- The server knows nothing of Claude Code: `server`, `loop` and `config` don't
+  mention it, and `hark` links none of `claude`. Its name is in
+  `cmd/hark/server_run.go` alone. `hark-claude` and `hark-claude-compact` use only
+  `runner`, `client` and `settings` of hark, and `runner` uses only the standard
+  library, so each can move to a project of its own.
+- `cmd/hark/boundaries_test.go` holds these rules.
 
 ## Invariants
 
@@ -350,12 +360,13 @@ live`).
 - A **fork** is a hark session made from another one's history, with
   `hark session fork`; the other one is its **original**, and the **fork point**
   the last position of the log that they share.
-- A **runner** is the process, `hark runner`, that holds one session's runtime and
-  runs its commands. The server starts it for a turn and stops it once the session
-  has been idle for a while. Its **start** is what it is given on its stdin, an
-  **order** what the server sends it from then on, a **record** what it sends back.
-  The next server **adopts** the runners that the last one left: each finishes its
-  turn there and then ends.
+- A **runner** is the process that holds one session's runtime and runs its
+  commands: `hark-claude`, or `hark runner` for the scripted runtime. The
+  server starts it for a turn and stops it once the session has been idle for
+  a while. Its **start** is what it is given on its stdin, an **order** what
+  the server sends it from then on, a **record** what it sends back. The next
+  server **adopts** the runners that the last one left: each finishes its turn
+  there and then ends.
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
   for a turn to run on, or for `hark-claude-compact` to compact and hand over
   (a **compacted copy**).
