@@ -12,7 +12,8 @@ import (
 type step struct {
 	kind string
 	text string
-	call runtimes.BashCall
+	// calls run at the same time.
+	calls []runtimes.BashCall
 }
 
 type turn []step
@@ -66,7 +67,7 @@ func parse(script string) ([]turn, error) {
 func parseStep(line string) (step, error) {
 	kind, arg, _ := strings.Cut(line, " ")
 	switch kind {
-	case "reply", "fail":
+	case "reply", "stream", "fail":
 		if strings.TrimSpace(arg) == "" {
 			return step{}, fmt.Errorf("%s needs text", kind)
 		}
@@ -77,18 +78,26 @@ func parseStep(line string) (step, error) {
 		}
 		return step{kind: kind}, nil
 	case "bash":
-		var call runtimes.BashCall
-		if err := json.Unmarshal([]byte(arg), &call, json.RejectUnknownMembers(true)); err != nil {
-			return step{}, fmt.Errorf("bash needs {\"command\",\"description\",\"env\",\"stdin\"}: %w", err)
+		if !strings.HasPrefix(arg, "[") {
+			arg = "[" + arg + "]"
 		}
-		if strings.TrimSpace(call.Command) == "" {
+		var calls []runtimes.BashCall
+		if err := json.Unmarshal([]byte(arg), &calls, json.RejectUnknownMembers(true)); err != nil {
+			return step{}, fmt.Errorf("bash needs {\"command\",\"description\",\"env\",\"stdin\"}, or an array of them: %w", err)
+		}
+		if len(calls) == 0 {
 			return step{}, errors.New("bash needs a command")
 		}
-		if strings.TrimSpace(call.Description) == "" {
-			return step{}, errors.New("bash needs a description")
+		for _, call := range calls {
+			if strings.TrimSpace(call.Command) == "" {
+				return step{}, errors.New("bash needs a command")
+			}
+			if strings.TrimSpace(call.Description) == "" {
+				return step{}, errors.New("bash needs a description")
+			}
 		}
-		return step{kind: kind, call: call}, nil
+		return step{kind: kind, calls: calls}, nil
 	default:
-		return step{}, fmt.Errorf("unknown step %q (want bash, reply, reply-stdout, reply-input or fail)", kind)
+		return step{}, fmt.Errorf("unknown step %q (want bash, reply, stream, reply-stdout, reply-input or fail)", kind)
 	}
 }

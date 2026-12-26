@@ -35,7 +35,7 @@ stderr '^error: the scripted runtime needs --script$'
 ! exec hark session new --script turns.txt
 stderr '^error: --script is only for the scripted runtime, not claude-code$'
 ! exec hark session new --runtime scripted --script bad.txt
-stderr '^error: script line 2: unknown step "dance" \(want bash, reply, reply-stdout, reply-input or fail\)$'
+stderr '^error: script line 2: unknown step "dance" \(want bash, reply, stream, reply-stdout, reply-input or fail\)$'
 ! exec hark session new --runtime scripted --script empty-turn.txt
 stderr '^error: script line 3: turn 2 has no steps$'
 ! exec hark session new --runtime scripted --script no-description.txt

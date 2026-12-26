@@ -3,9 +3,11 @@ package scripted
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"hark/runtimes"
 )
@@ -13,6 +15,9 @@ import (
 type Options struct {
 	Script string `json:"script"`
 }
+
+// streamPace is the time from a word to the next in a streamed reply.
+const streamPace = 5 * time.Millisecond
 
 var (
 	fakeUsage   = runtimes.Usage{InputTokens: 100, OutputTokens: 20, CacheReadTokens: 80, CacheCreationTokens: 10}
@@ -74,10 +79,13 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, ev
 			return false
 		}
 	}
-	reply := func(text string) bool {
-		for _, event := range s.reply(text) {
+	reply := func(pieces ...string) bool {
+		for _, event := range s.reply(pieces...) {
 			if !send(event) {
 				return false
+			}
+			if len(pieces) > 1 {
+				time.Sleep(streamPace)
 			}
 		}
 		return true
@@ -96,14 +104,23 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, ev
 		}
 		switch st.kind {
 		case "bash":
-			out, err := s.tools.Bash(ctx, st.call)
-			if err != nil {
+			outs, errs := make([]runtimes.BashResult, len(st.calls)), make([]error, len(st.calls))
+			var running sync.WaitGroup
+			for i, call := range st.calls {
+				running.Go(func() { outs[i], errs[i] = s.tools.Bash(ctx, call) })
+			}
+			running.Wait()
+			if err := errors.Join(errs...); err != nil {
 				fail(err.Error())
 				return
 			}
-			stdout = out.Stdout
+			stdout = outs[len(outs)-1].Stdout
 		case "reply":
 			if !reply(st.text) {
+				return
+			}
+		case "stream":
+			if !reply(strings.SplitAfter(st.text, " ")...) {
 				return
 			}
 		case "reply-stdout":
@@ -138,15 +155,17 @@ func (s *session) totals(result runtimes.Event) runtimes.Event {
 	return result
 }
 
-func (s *session) reply(text string) []runtimes.Event {
+func (s *session) reply(pieces ...string) []runtimes.Event {
 	s.mu.Lock()
 	s.replies++
 	n := s.replies
 	s.mu.Unlock()
 	call := fmt.Sprintf("scripted-%d", n)
 	var events []runtimes.Event
-	if text != "" {
-		events = append(events, runtimes.Event{Type: runtimes.TextDelta, CallID: call, Kind: runtimes.KindText, Text: text})
+	for _, text := range pieces {
+		if text != "" {
+			events = append(events, runtimes.Event{Type: runtimes.TextDelta, CallID: call, Kind: runtimes.KindText, Text: text})
+		}
 	}
 	return append(events, runtimes.Event{
 		Type:             runtimes.MessageCompleted,

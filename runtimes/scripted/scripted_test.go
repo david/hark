@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"reflect"
+	"slices"
+	"sync"
 	"testing"
 
 	"hark/runtimes"
@@ -55,6 +57,34 @@ func TestTurnNRunsBlockNAndStreamsEachReplyWithFakeUsage(t *testing.T) {
 	result = collect(t, session, 2)[4]
 	if *result.RuntimeCostUSD != 0.04 || *result.RuntimeAPIDurationMs != 400 {
 		t.Errorf("the second run's totals are %v and %v, want running totals", *result.RuntimeCostUSD, *result.RuntimeAPIDurationMs)
+	}
+}
+
+// meeting is tools whose calls each wait for the others.
+type meeting struct{ all sync.WaitGroup }
+
+func (m *meeting) Bash(_ context.Context, call runtimes.BashCall) (runtimes.BashResult, error) {
+	m.all.Done()
+	m.all.Wait()
+	return runtimes.BashResult{Stdout: call.Command}, nil
+}
+
+func TestCallsInAnArrayRunAtTheSameTimeAndAStreamedReplyComesByWords(t *testing.T) {
+	tools := &meeting{}
+	tools.all.Add(2)
+	script := `bash [{"command":"a","description":"A"},{"command":"b","description":"B"}]` + "\nreply-stdout\nstream one two\n"
+	session, err := Runtime{}.Open(t.Context(), runtimes.SessionSpec{Options: []byte(`{"script":` + quote(script) + `}`)}, tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var texts []string
+	for _, event := range collect(t, session, 1) {
+		if event.Type == runtimes.TextDelta {
+			texts = append(texts, event.Text)
+		}
+	}
+	if want := []string{"b", "one ", "two"}; !slices.Equal(texts, want) {
+		t.Errorf("got %q, want %q", texts, want)
 	}
 }
 
