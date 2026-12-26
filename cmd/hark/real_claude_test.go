@@ -22,7 +22,6 @@ import (
 
 	"hark/client"
 	"hark/events"
-	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/server"
 )
@@ -101,7 +100,7 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 	s := &realServer{t: t, dir: dir, tee: &lines{}, model: model}
 	var cancel context.CancelFunc
 	var stopped chan struct{}
-	ids := harktest.IDs()
+	ids := uuid.NewV7
 	start := func() {
 		cfg := servertest.Config(dir, ids, time.Now)
 		cfg.DefaultModel = mustModel(t, model)
@@ -111,8 +110,6 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 			t.Fatal(err)
 		}
 		cfg.Claude.Env = env
-		// Claude keeps the transcripts of earlier runs, so an ID that repeats would find theirs.
-		cfg.Claude.NewID = uuid.NewV4
 		cfg.Claude.InterruptGrace = 0
 		cfg.Claude.Tee = s.tee
 		var ctx context.Context

@@ -6,36 +6,36 @@ exec hark session new --runtime scripted --script parent.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000001 spawn
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec cat n.json
-stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000005"\}$'
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000004"\}$'
 
 # N is listed at the top level, not as P's child.
-exec hark session show 00000000-0000-7000-8000-000000000005
+exec hark session show 00000000-0000-7000-8000-000000000004
 stdout '"spawnedBy":"none"'
 exec hark session list --spawned-by 00000000-0000-7000-8000-000000000001
 stdout '^\[\]$'
 
 # session-created has no spawnedBy tag, and P is its actor.
-exec hark events 00000000-0000-7000-8000-000000000005 --type session-created
-stdout '"tags":\["session:00000000-0000-7000-8000-000000000005"\]'
+exec hark events 00000000-0000-7000-8000-000000000004 --type session-created
+stdout '"tags":\["session:00000000-0000-7000-8000-000000000004"\]'
 stdout '"spawnedBy":"none"'
 stdout '"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001","client":"none"\}'
 
 # N's bash gets no HARK_PARENT_ID.
-exec hark message send --session 00000000-0000-7000-8000-000000000005 work
-await 00000000-0000-7000-8000-000000000005 turn-ended
-exec cat parent-00000000-0000-7000-8000-000000000005
+exec hark message send --session 00000000-0000-7000-8000-000000000004 work
+await 00000000-0000-7000-8000-000000000004 turn-ended
+exec cat parent-00000000-0000-7000-8000-000000000004
 stdout '^unset$'
 
 # Killing P doesn't kill N.
 exec hark session kill 00000000-0000-7000-8000-000000000001
 stdout '"killed":\["00000000-0000-7000-8000-000000000001"\]'
-exec hark session show 00000000-0000-7000-8000-000000000005
+exec hark session show 00000000-0000-7000-8000-000000000004
 stdout '"status":"idle"'
 
 # From a terminal, --no-parent changes nothing: there's no spawner anyway.
 exec hark session new --no-parent --runtime scripted --script child.txt
-stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000011"\}$'
-exec hark events 00000000-0000-7000-8000-000000000011 --type session-created
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000007"\}$'
+exec hark events 00000000-0000-7000-8000-000000000007 --type session-created
 stdout '"spawnedBy":"none"'
 stdout '"metadata":\{"actor":"user","client":"none"\}'
 

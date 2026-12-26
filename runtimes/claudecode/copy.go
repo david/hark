@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"uuid"
 
 	"hark/runtimes"
 )
@@ -28,7 +29,7 @@ func (r *Runtime) Copy(ctx context.Context, spec runtimes.SessionSpec) (*Copy, e
 	if !r.hasTranscript(original) {
 		return nil, errors.New("Claude Code has no transcript of the session to copy")
 	}
-	c := &Copy{s: &session{rt: r, spec: spec, tools: noTools{}}, id: r.cfg.NewID().String()}
+	c := &Copy{s: &session{rt: r, spec: spec, tools: noTools{}}, id: uuid.NewV7().String()}
 	p, err := c.s.startProc(ctx, start{sessionID: c.id, forkOf: original})
 	if err != nil {
 		return nil, err

@@ -42,7 +42,7 @@ exec hark session show 00000000-0000-7000-8000-000000000002
 stdout 'EXTRA'
 ! stdout 'EDITED'
 exec hark session new --cwd proj
-exec hark session show 00000000-0000-7000-8000-000000000010
+exec hark session show 00000000-0000-7000-8000-000000000008
 stdout '"systemPrompt":"EDITED'
 
 # A file that redefines a block and has no text of its own renders the default with it.
@@ -50,13 +50,13 @@ cp skills.md system-prompt.md
 exec hark context --cwd proj
 stdout 'verbatim.\\n\\nNEW SKILLS"'
 exec hark session new --system extra.md
-exec hark session show 00000000-0000-7000-8000-000000000011
+exec hark session show 00000000-0000-7000-8000-000000000009
 stdout 'NEW SKILLS'
 
 # --system is outside the template: it comes last, even when the file never uses default.
 cp plain.md system-prompt.md
 exec hark session new --system extra.md --cwd proj
-exec hark session show 00000000-0000-7000-8000-000000000012
+exec hark session show 00000000-0000-7000-8000-000000000010
 stdout '"systemPrompt":"Just this.\\n\\nSystem text.\\n"'
 
 # A broken template refuses the session and context, naming file and line; nothing is created.

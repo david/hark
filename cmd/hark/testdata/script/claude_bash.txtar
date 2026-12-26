@@ -30,9 +30,9 @@ stdout '"text":"invalid bash input: description is blank"\}\],"isError":true'
 
 # A middleware that refuses is the result Claude gets, and the one recorded.
 exec hark session new
-exec hark message send --session 00000000-0000-7000-8000-000000000017 'Run `echo hi` with the bash tool, then reply done.'
-await 00000000-0000-7000-8000-000000000017 turn-ended
-exec hark events 00000000-0000-7000-8000-000000000017 --type tool-call-completed
+exec hark message send --session 00000000-0000-7000-8000-000000000008 'Run `echo hi` with the bash tool, then reply done.'
+await 00000000-0000-7000-8000-000000000008 turn-ended
+exec hark events 00000000-0000-7000-8000-000000000008 --type tool-call-completed
 stdout '"exitCode":1,"stdout":"","stderr":"denied"'
 exec cat $FAKE_CLAUDE_DIR/log/2/stdin.jsonl
 stdout 'stderr\\":\\"denied'
@@ -41,4 +41,4 @@ stdout 'stderr\\":\\"denied'
 [stream]
 text-flush = "1h"
 [bash]
-middleware = [{ sh = 'case "$HARK_SESSION_ID" in *17) echo "{\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"denied\"}" ;; *) exec "$@" ;; esac' }]
+middleware = [{ sh = 'case "$HARK_SESSION_ID" in *08) echo "{\"exitCode\":1,\"stdout\":\"\",\"stderr\":\"denied\"}" ;; *) exec "$@" ;; esac' }]

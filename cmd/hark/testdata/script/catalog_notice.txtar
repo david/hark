@@ -29,10 +29,10 @@ stdout '"text":"user: three\\nsystem: Your skill catalog changed \(load a skill 
 
 # A past session whose recorded descriptions are unknown hears only of skills
 # added or removed, never of a change it can't compare.
-env P=00000000-0000-7000-8000-000000000014
+env P=00000000-0000-7000-8000-000000000010
 exec hark session new --runtime scripted --script past.txt --cwd proj
 server stop
-sql 'update events set data = cast(json_set(cast(data as text), ''$.skills[0].description'', ''unknown'', ''$.skills[1].description'', ''unknown'') as blob) where type = ''context-loaded.v1'' and json_extract(cast(data as text), ''$.sessionId'') = ''00000000-0000-7000-8000-000000000014'''
+sql 'update events set data = cast(json_set(cast(data as text), ''$.skills[0].description'', ''unknown'', ''$.skills[1].description'', ''unknown'') as blob) where type = ''context-loaded.v1'' and json_extract(cast(data as text), ''$.sessionId'') = ''00000000-0000-7000-8000-000000000010'''
 server start
 cp notes-4.md proj/.agents/skills/notes/SKILL.md
 mkdir proj/.agents/skills/deploy

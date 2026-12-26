@@ -17,8 +17,8 @@ exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-completed
 stdout '"stdout":"File '$WORK'/proj/.agents/skills/review/SKILL.md:\\n\\n---\\nname: review\\ndescription: Review code.\\n---\\n\\n# Review\\n\\nRead scripts/check.sh.\\n"'
 stdout '"exitCode":1,"stdout":"","stderr":"error: no skill \\"deploy\\" \(skills: review\)\\n"'
 exec hark events 00000000-0000-7000-8000-000000000001 --type tool-call-requested,skill-added,context-loaded
-stdout '"type":"tool-call-requested.v1","tags":\["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000004","turn:00000000-0000-7000-8000-000000000003"\]'
-stdout '"type":"skill-added.v1","tags":\["session:00000000-0000-7000-8000-000000000001","toolCall:00000000-0000-7000-8000-000000000004","turn:00000000-0000-7000-8000-000000000003"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"00000000-0000-7000-8000-000000000004","skill":"review","path":"'$WORK'/proj/.agents/skills/review/SKILL.md"\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001"'
+stdout '"type":"tool-call-requested.v1","tags":\["session:00000000-0000-7000-8000-000000000001","toolCall:652b1d0f-4a2e-82c9-9d63-5c208af5b133","turn:00000000-0000-7000-8000-000000000003"\]'
+stdout '"type":"skill-added.v1","tags":\["session:00000000-0000-7000-8000-000000000001","toolCall:652b1d0f-4a2e-82c9-9d63-5c208af5b133","turn:00000000-0000-7000-8000-000000000003"\],"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","turnId":"00000000-0000-7000-8000-000000000003","toolCallId":"652b1d0f-4a2e-82c9-9d63-5c208af5b133","skill":"review","path":"'$WORK'/proj/.agents/skills/review/SKILL.md"\},"metadata":\{"actor":"session:00000000-0000-7000-8000-000000000001"'
 stdout '"type":"context-loaded.v1",.*"data":\{"sessionId":"00000000-0000-7000-8000-000000000001","files":\[\{"path":"'$WORK'/proj/.agents/skills/review/SKILL.md","sha256":"71fff606e035ead9cb8be404a285271907ee310e713b44ad4a02ea611d839555"\}\],"skills":"none"\}'
 
 # A session whose frozen prompt says hark skill read gets exactly skill add,

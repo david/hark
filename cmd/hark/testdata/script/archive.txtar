@@ -2,7 +2,7 @@
 # the named session only. Nothing is deleted.
 server start
 env P=00000000-0000-7000-8000-000000000001
-env C=00000000-0000-7000-8000-000000000005
+env C=00000000-0000-7000-8000-000000000004
 
 # P spawns C.
 exec hark session new --runtime scripted --script p.txt

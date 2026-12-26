@@ -255,9 +255,6 @@ var (
 
 func (cfg Config) runtimes() map[events.RuntimeName]Runtime {
 	claude := cfg.Claude
-	if claude.NewID == nil {
-		claude.NewID = cfg.NewID
-	}
 	if claude.Log == nil {
 		claude.Log = cfg.Log
 	}

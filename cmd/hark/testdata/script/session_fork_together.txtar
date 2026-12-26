@@ -3,7 +3,7 @@
 # saves its replies only as it exits.
 claude-script reply reply reply reply reply
 env S=00000000-0000-7000-8000-000000000001
-env F=00000000-0000-7000-8000-000000000006
+env F=00000000-0000-7000-8000-000000000004
 server start
 exec hark session new
 exec hark message send --session $S first

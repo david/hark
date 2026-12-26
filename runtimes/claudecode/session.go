@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"uuid"
 
 	"hark/runtimes"
 )
@@ -295,7 +296,7 @@ func (s *session) ensureProc(ctx context.Context) (*proc, error) {
 		return nil, errors.New("claude exited before the turn reached it")
 	}
 	resume := s.spec.Resume
-	fresh := start{sessionID: s.rt.cfg.NewID().String(), bind: "new", note: resume.Note}
+	fresh := start{sessionID: uuid.NewV7().String(), bind: "new", note: resume.Note}
 	if resume.Checkpoint != "" {
 		fresh.bind, fresh.told = "checkpoint", resume.Checkpoint
 	}
@@ -304,7 +305,7 @@ func (s *session) ensureProc(ctx context.Context) (*proc, error) {
 	}
 	resumed := start{sessionID: claudeID, resume: true}
 	if resume.Copy {
-		resumed = start{sessionID: s.rt.cfg.NewID().String(), forkOf: claudeID}
+		resumed = start{sessionID: uuid.NewV7().String(), forkOf: claudeID}
 	}
 	if resume.Start != "" {
 		resumed.bind, resumed.note, resumed.told = resume.Start, resume.Note, resume.Briefing

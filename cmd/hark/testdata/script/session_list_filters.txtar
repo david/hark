@@ -36,7 +36,7 @@ stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000005"\}$'
 exec hark message send --session 00000000-0000-7000-8000-000000000005 spawn
 await 00000000-0000-7000-8000-000000000005 turn-ended
 exec cat kid.json
-stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000009"\}$'
+stdout '^\{"sessionId":"00000000-0000-7000-8000-000000000008"\}$'
 exec hark session list --cwd k
 stdout -count=1 '"sessionId"'
 stdout '"sessionId":"00000000-0000-7000-8000-000000000005"'
@@ -44,7 +44,7 @@ stdout '"sessionId":"00000000-0000-7000-8000-000000000005"'
 # --children includes the child; --cwd applies to it too.
 exec hark session list --cwd k --children
 stdout -count=2 '"sessionId"'
-stdout '"sessionId":"00000000-0000-7000-8000-000000000009"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000008"'
 exec hark session list --cwd k/kid --children
 stdout -count=1 '"sessionId"'
 exec hark session list --cwd k/kid
@@ -55,7 +55,7 @@ stdout -count=6 '"sessionId"'
 # --spawned-by lists the child, whatever the defaults, and --cwd still applies.
 exec hark session list --spawned-by 00000000-0000-7000-8000-000000000005
 stdout -count=1 '"sessionId"'
-stdout '"sessionId":"00000000-0000-7000-8000-000000000009"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000008"'
 exec hark session list --spawned-by 00000000-0000-7000-8000-000000000005 --cwd k/kid
 stdout -count=1 '"sessionId"'
 exec hark session list --spawned-by 00000000-0000-7000-8000-000000000005 --cwd a
@@ -68,7 +68,7 @@ stdout -count=1 '"sessionId"'
 stdout '"sessionId":"00000000-0000-7000-8000-000000000005"'
 exec hark session list --archived --children
 stdout -count=2 '"sessionId"'
-stdout '"sessionId":"00000000-0000-7000-8000-000000000009"'
+stdout '"sessionId":"00000000-0000-7000-8000-000000000008"'
 exec hark session list --all --children
 stdout -count=6 '"sessionId"'
 exec hark session list --all

@@ -9,9 +9,9 @@ stdout '"prompt":"unconfirmed"'
 stdout '"reason":"error","errors":\["claude not found at /nonexistent/claude \(set \[claude\] path in hark.toml\)"\]'
 
 exec hark session new --runtime scripted --script turns.txt
-exec hark message send --session 00000000-0000-7000-8000-000000000005 hi
-await 00000000-0000-7000-8000-000000000005 turn-ended
-exec hark message read --session 00000000-0000-7000-8000-000000000005 --last
+exec hark message send --session 00000000-0000-7000-8000-000000000004 hi
+await 00000000-0000-7000-8000-000000000004 turn-ended
+exec hark message read --session 00000000-0000-7000-8000-000000000004 --last
 stdout '"text":"fine"'
 
 -- hark.toml --

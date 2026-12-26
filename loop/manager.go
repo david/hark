@@ -2,6 +2,7 @@ package loop
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"slices"
 	"sync"
@@ -72,6 +73,7 @@ type worker struct {
 	tools       context.Context
 	cancelTools context.CancelFunc
 	turn        events.TurnID
+	ids         int
 	window      core.WindowID
 	calls       chan callRequest
 	idle        chan struct{}
@@ -105,6 +107,13 @@ func (w *worker) finishBash() {
 		close(w.idle)
 	})
 	w.bashCalls.Wait()
+}
+
+// newID derives the IDs of a turn's messages and commands from the turn's own and a count. Only the goroutine that
+// drives the turn may call it.
+func (w *worker) newID() uuid.UUID {
+	w.ids++
+	return events.HashedID(fmt.Sprintf("hark turn %s %d", w.turn, w.ids))
 }
 
 type caller struct {

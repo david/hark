@@ -72,7 +72,7 @@ func (t tools) Bash(ctx context.Context, call runtimes.BashCall) (runtimes.BashR
 }
 
 func (m *Manager) requestCall(w *worker, call runtimes.BashCall) (events.ToolCallID, error) {
-	id, err := events.NewToolCallID(m.cfg.NewID())
+	id, err := events.NewToolCallID(w.newID())
 	if err != nil {
 		return id, err
 	}

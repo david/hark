@@ -10,8 +10,8 @@ exec hark session new --runtime scripted --script p.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000001 spawn
 await 00000000-0000-7000-8000-000000000001 turn-ended
 env P=00000000-0000-7000-8000-000000000001
-env C=00000000-0000-7000-8000-000000000005
-env D=00000000-0000-7000-8000-000000000006
+env C=00000000-0000-7000-8000-000000000004
+env D=00000000-0000-7000-8000-000000000005
 exec hark message send --session $C work
 await $P turn-ended 2
 exec hark events $P --type message-received
@@ -53,13 +53,13 @@ exec hark events $P --type message-received
 stdout -count=1 '"from":"session:'$D'","text":"\{\\"type\\":\\"session-killed.v1\\"'
 
 -- subscribed.want --
+{"sessionId":"00000000-0000-7000-8000-000000000004","subscriber":"00000000-0000-7000-8000-000000000001","events":["turn-ended"]}
 {"sessionId":"00000000-0000-7000-8000-000000000005","subscriber":"00000000-0000-7000-8000-000000000001","events":["turn-ended"]}
-{"sessionId":"00000000-0000-7000-8000-000000000006","subscriber":"00000000-0000-7000-8000-000000000001","events":["turn-ended"]}
-{"sessionId":"00000000-0000-7000-8000-000000000006","subscriber":"00000000-0000-7000-8000-000000000001","events":["session-killed"]}
+{"sessionId":"00000000-0000-7000-8000-000000000005","subscriber":"00000000-0000-7000-8000-000000000001","events":["session-killed"]}
 -- old.want --
+{"sessionId":"00000000-0000-7000-8000-000000000004","notifies":"00000000-0000-7000-8000-000000000001","notify":["turn-ended"]}
 {"sessionId":"00000000-0000-7000-8000-000000000005","notifies":"00000000-0000-7000-8000-000000000001","notify":["turn-ended"]}
-{"sessionId":"00000000-0000-7000-8000-000000000006","notifies":"00000000-0000-7000-8000-000000000001","notify":["turn-ended"]}
-{"sessionId":"00000000-0000-7000-8000-000000000006","notifies":"00000000-0000-7000-8000-000000000001","notify":["session-killed"]}
+{"sessionId":"00000000-0000-7000-8000-000000000005","notifies":"00000000-0000-7000-8000-000000000001","notify":["session-killed"]}
 -- p.txt --
 bash {"command":"hark session new --title Child --runtime scripted --script \"$WORK/c.txt\" && hark session subscribe \"$(hark session new --title Child --runtime scripted --script \"$WORK/c.txt\" | grep -o '[0-9a-f-]\\{36\\}')\" session-killed","description":"Start two child sessions"}
 reply spawned

@@ -23,6 +23,6 @@ stderr '^error: --session is required$'
 reply first
 reply second
 -- all.json --
-[{"messageId":"00000000-0000-7000-8000-000000000002","role":"user","from":"user","text":"hi","recordedAt":"2026-01-01T00:00:01.000Z"},{"messageId":"00000000-0000-7000-8000-000000000004","role":"assistant","text":"first","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:03.000Z"},{"messageId":"00000000-0000-7000-8000-000000000005","role":"assistant","text":"second","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:05.000Z"}]
+[{"messageId":"00000000-0000-7000-8000-000000000002","role":"user","from":"user","text":"hi","recordedAt":"2026-01-01T00:00:01.000Z"},{"messageId":"652b1d0f-4a2e-82c9-9d63-5c208af5b133","role":"assistant","text":"first","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:03.000Z"},{"messageId":"68f8fc40-ac4d-8720-be8f-f5b2d101b28c","role":"assistant","text":"second","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:05.000Z"}]
 -- last.json --
-{"messageId":"00000000-0000-7000-8000-000000000005","role":"assistant","text":"second","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:05.000Z"}
+{"messageId":"68f8fc40-ac4d-8720-be8f-f5b2d101b28c","role":"assistant","text":"second","stopReason":"end_turn","recordedAt":"2026-01-01T00:00:05.000Z"}

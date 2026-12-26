@@ -2,13 +2,11 @@ package loop
 
 import (
 	"cmp"
-	"crypto/sha256"
 	"errors"
 	"maps"
 	"slices"
 	"strconv"
 	"time"
-	"uuid"
 
 	"hark/core"
 	"hark/events"
@@ -36,12 +34,7 @@ func legacyNoticeID(position int64) events.MessageID {
 }
 
 func hashedID(seed string) events.MessageID {
-	sum := sha256.Sum256([]byte(seed))
-	var id uuid.UUID
-	copy(id[:], sum[:16])
-	id[6] = id[6]&0x0f | 0x80
-	id[8] = id[8]&0x3f | 0x80
-	messageID, _ := events.NewMessageID(id)
+	messageID, _ := events.NewMessageID(events.HashedID(seed))
 	return messageID
 }
 

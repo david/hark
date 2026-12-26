@@ -4,7 +4,7 @@
 # A very long conversation is shortened.
 claude-script reply reply reply reply reply reply
 env S=00000000-0000-7000-8000-000000000001
-env L=00000000-0000-7000-8000-000000000006
+env L=00000000-0000-7000-8000-000000000004
 server start
 exec hark session new
 exec sh say.sh $S one

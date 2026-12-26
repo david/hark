@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"time"
-	"uuid"
 
 	"hark/config"
 	"hark/runtimes"
@@ -21,7 +20,6 @@ type Config struct {
 	Env       []string
 	BaseEnv   []string
 	ConfigDir string
-	NewID     func() uuid.UUID
 	// MaxOutput is hark's bash output limit; claude's own limits are set above the largest result it allows.
 	MaxOutput int64
 	Log       *slog.Logger
@@ -60,9 +58,6 @@ func New(cfg Config) *Runtime {
 	}
 	if cfg.InterruptGrace == 0 {
 		cfg.InterruptGrace = 10 * time.Second
-	}
-	if cfg.NewID == nil {
-		cfg.NewID = uuid.NewV4
 	}
 	if cfg.MaxOutput == 0 {
 		cfg.MaxOutput = config.DefaultMaxOutput

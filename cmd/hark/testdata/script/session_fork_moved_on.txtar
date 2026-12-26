@@ -4,8 +4,8 @@
 # its replies only as it exits, so the copy has to wait for that.
 claude-script reply reply reply reply reply reply reply reply reply
 env S=00000000-0000-7000-8000-000000000001
-env F=00000000-0000-7000-8000-000000000006
-env N=00000000-0000-7000-8000-000000000015
+env F=00000000-0000-7000-8000-000000000004
+env N=00000000-0000-7000-8000-000000000009
 server start
 exec hark session new
 exec hark message send --session $S first
@@ -17,7 +17,8 @@ await $S turn-ended 2
 exec sh chat.sh $S
 cmp stdout original2
 exec cat $FAKE_CLAUDE_DIR/log/2/argv
-stdout '--resume\n00000000-0000-7000-8000-000000000004\n--fork-session\n--session-id\n'
+stdout '--resume\n[0-9a-f-]{36}\n--fork-session\n--session-id\n'
+exec sh -c 'test "$(tail -n 4 $FAKE_CLAUDE_DIR/log/2/argv | head -n 1)" = "$(tail -n 1 $FAKE_CLAUDE_DIR/log/1/argv)"'
 
 # The restart comes once, not on each turn, though the fork never got a message.
 exec hark message send --session $S third

@@ -47,7 +47,7 @@ func (c *coalescer) message(call string) (events.MessageID, error) {
 	if id, ok := c.messages[call]; ok {
 		return id, nil
 	}
-	id, err := events.NewMessageID(c.m.cfg.NewID())
+	id, err := events.NewMessageID(c.w.newID())
 	if err != nil {
 		return id, err
 	}

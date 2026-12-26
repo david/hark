@@ -4,9 +4,9 @@
 # replies only as it exits, so a fork has to wait for the original's to do so.
 claude-script reply reply reply reply reply
 env S=00000000-0000-7000-8000-000000000001
-env F=00000000-0000-7000-8000-000000000006
-env G=00000000-0000-7000-8000-000000000007
-env H=00000000-0000-7000-8000-000000000008
+env F=00000000-0000-7000-8000-000000000004
+env G=00000000-0000-7000-8000-000000000005
+env H=00000000-0000-7000-8000-000000000006
 server start
 exec hark session new --title Birds --effort high
 exec hark message send --session $S 'The word is HERON.'
@@ -57,7 +57,8 @@ exec hark message send --session $F 'and now?'
 await $F turn-ended 2
 ! exists $FAKE_CLAUDE_DIR/log/5
 exec hark events $F --type runtime-session-bound
-stdout -count=1 '"start":"copy","copyOf":"00000000-0000-7000-8000-000000000004"'
+stdout -count=1 '"start":"copy"'
+exec sh -c 'test "$(hark events $F --type runtime-session-bound | jq -r .data.copyOf)" = "$(tail -n 1 $FAKE_CLAUDE_DIR/log/1/argv)"'
 
 # message read has the whole conversation, --last only a reply of its own.
 exec hark message read --session $F
