@@ -319,6 +319,8 @@ func TestATurnFailsWhenItsRunnerIsGoneOrNeverConnects(t *testing.T) {
 				s.mu.Lock()
 				process := s.runners[start.ID].process.(sleeping)
 				s.mu.Unlock()
+				s.Detach()
+				s.Manager = nil
 				process.Kill()
 				process.cmd.Process.Wait()
 			}
