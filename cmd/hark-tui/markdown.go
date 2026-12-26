@@ -309,19 +309,67 @@ func (r markdown) list(l *ast.List, width, depth int) []row {
 	return out
 }
 
+// Lip Gloss 2.1.1 decides whether to shrink before counting the vertical borders.
+// Reserve those, the unwrapped headers and the widest character in each column.
+func tableWidths(lines [][]string, width int) []int {
+	columns := len(lines[0])
+	if width > 0 && width < columns*minColumn+1 {
+		return nil
+	}
+	const padding = 2
+	widths, full := make([]int, columns), make([]int, columns)
+	for i, line := range lines {
+		for j, cell := range line {
+			size := padding
+			for text := unstyled(cell); text != ""; {
+				cluster, w := ansi.FirstGraphemeCluster(text, ansi.GraphemeWidth)
+				if cluster == "" {
+					break
+				}
+				size += w
+				widths[j] = max(widths[j], w+padding)
+				text = text[len(cluster):]
+			}
+			if i == 0 {
+				widths[j] = size
+			}
+			full[j] = max(full[j], size)
+		}
+	}
+	room, natural := width-columns-1, columns+1
+	for i, w := range widths {
+		room -= w
+		natural += full[i]
+	}
+	if width <= 0 || width >= natural {
+		return full
+	}
+	if room < 0 {
+		return nil
+	}
+	for room > 0 {
+		for i, want := range full {
+			if room > 0 && widths[i] < want {
+				widths[i]++
+				room--
+			}
+		}
+	}
+	return widths
+}
+
 func (r markdown) table(t *east.Table, width int) []row {
 	var lines [][]string
-	columns := 0
 	for row := t.FirstChild(); row != nil; row = row.NextSibling() {
 		_, isHeader := row.(*east.TableHeader)
 		var line []string
 		for cell := row.FirstChild(); cell != nil; cell = cell.NextSibling() {
-			line = append(line, strings.ReplaceAll(r.inlines(cell, r.cell(isHeader)), "\n", " "))
+			line = append(line, expandTabs(strings.ReplaceAll(r.inlines(cell, r.cell(isHeader)), "\n", " ")))
 		}
-		columns = max(columns, len(line))
 		lines = append(lines, line)
 	}
-	if width > 0 && width < columns*minColumn+1 {
+	widths := tableWidths(lines, width)
+	if widths == nil {
 		var text []string
 		for _, line := range lines {
 			text = append(text, strings.Join(line, " | "))
@@ -329,7 +377,7 @@ func (r markdown) table(t *east.Table, width int) []row {
 		return r.wrap(strings.Join(text, "\n"), width, lineRow)
 	}
 	tb := table.New().Headers(lines[0]...).Rows(lines[1:]...).StyleFunc(func(_, col int) lipgloss.Style {
-		style := lipgloss.NewStyle().Padding(0, 1)
+		style := lipgloss.NewStyle().Padding(0, 1).Width(widths[col])
 		if col < len(t.Alignments) {
 			switch t.Alignments[col] {
 			case east.AlignRight:
@@ -342,9 +390,6 @@ func (r markdown) table(t *east.Table, width int) []row {
 	})
 	if r.ansi {
 		tb.BorderStyle(r.theme.dim.style())
-	}
-	if width > 0 {
-		tb.Width(width).FitContent()
 	}
 	var out []row
 	for i, line := range strings.Split(tb.String(), "\n") {
