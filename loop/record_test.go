@@ -154,7 +154,7 @@ func (l countingLog) Handle(context.Context, slog.Record) error { l.lines.Add(1)
 func TestATurnThatCanNeverStartIsNotTriedNonstop(t *testing.T) {
 	store := storetest.NewStore(t)
 	var lines atomic.Int64
-	m := Start(t.Context(), Config{Store: store, NewID: harktest.IDs(), Now: time.Now, Log: slog.New(countingLog{slog.DiscardHandler, &lines})})
+	m := storetest.Must(Start(t.Context(), Config{Store: store, NewID: harktest.IDs(), Now: time.Now, Log: slog.New(countingLog{slog.DiscardHandler, &lines})}))
 	t.Cleanup(m.Stop)
 
 	message(t, store, 1)

@@ -3,11 +3,14 @@ package loop
 import (
 	"context"
 	"encoding/json/jsontext"
+	"errors"
 	"log/slog"
 	"os"
+	"sync"
 	"testing"
 
 	"hark/events"
+	"hark/executor"
 	"hark/harktest/storetest"
 	"hark/runner"
 	"hark/runtimes"
@@ -20,31 +23,53 @@ func startOn(t *testing.T, cfg Config, runtime runtimes.Runtime) *Manager {
 	started := make(chan struct{})
 	cfg.Runtimes = map[events.RuntimeName]jsontext.Value{storetest.Must(events.ParseRuntimeName("scripted")): jsontext.Value("{}")}
 	if cfg.Launch == nil {
-		cfg.Launch = func(start runner.Start) (Process, error) {
+		cfg.Launch = func(start runner.Start, note func(executor.ProcessID) error) (Process, error) {
 			<-started
+			if err := note(executor.ProcessID{}); err != nil {
+				return nil, err
+			}
 			ctx, kill := context.WithCancel(context.Background())
 			p := &inProcess{kill: kill, gone: make(chan struct{})}
 			go func() {
-				defer close(p.gone)
-				p.err = runner.Run(ctx, start, runtime, os.Environ(), slog.New(slog.DiscardHandler), direct{m, start})
+				p.end(runner.Run(ctx, start, runtime, os.Environ(), slog.New(slog.DiscardHandler), direct{m, start}))
 			}()
 			return p, nil
 		}
 	}
-	m = Start(t.Context(), cfg)
+	var err error
+	if m, err = Start(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
 	close(started)
-	t.Cleanup(m.Stop)
+	t.Cleanup(func() {
+		if !m.isLeaving() {
+			m.Stop()
+		}
+	})
 	return m
 }
 
 type inProcess struct {
 	kill context.CancelFunc
 	gone chan struct{}
+	once sync.Once
 	err  error
 }
 
+func (p *inProcess) end(err error) {
+	p.once.Do(func() {
+		p.err = err
+		close(p.gone)
+	})
+}
+
 func (p *inProcess) Wait() error { <-p.gone; return p.err }
-func (p *inProcess) Kill()       { p.kill() }
+
+// Kill makes it count as gone at once, as a real process is, whatever hangs in it.
+func (p *inProcess) Kill() {
+	p.end(errors.New("it crashed"))
+	p.kill()
+}
 
 // direct is the runner's server without HTTP between them.
 type direct struct {
@@ -52,8 +77,8 @@ type direct struct {
 	start runner.Start
 }
 
-func (d direct) Orders(ctx context.Context, obey func(runner.Order) error) error {
-	return d.m.Orders(ctx, d.start.ID, d.start.Secret, obey)
+func (d direct) Orders(ctx context.Context, turn string, obey func(runner.Order) error) error {
+	return d.m.Orders(ctx, d.start.ID, d.start.Secret, turn, obey)
 }
 
 func (d direct) Record(ctx context.Context, record runner.Record) error {

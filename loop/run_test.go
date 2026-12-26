@@ -6,6 +6,7 @@ import (
 
 	"hark/core"
 	"hark/events"
+	"hark/harktest"
 	"hark/harktest/storetest"
 )
 
@@ -36,10 +37,7 @@ func TestARunAskedForAsATurnIsAboutToStartWaitsForItsEnd(t *testing.T) {
 	// The second send waits for the manager's first pass to end.
 	m.wake <- struct{}{}
 	m.wake <- struct{}{}
-	w, err := m.newWorker(session)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := m.newWorker(session, storetest.Must(events.NewTurnID(harktest.IDs()())))
 	m.mu.Lock()
 	m.workers[session] = w
 	m.mu.Unlock()
@@ -71,10 +69,7 @@ func TestARunStartsBeforeTheNextTurnEvenIfTheLastOnesWorkerLeavesMidPass(t *test
 	// The second send waits for the manager's first pass to end.
 	m.wake <- struct{}{}
 	m.wake <- struct{}{}
-	w, err := m.newWorker(session)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := m.newWorker(session, storetest.Must(events.NewTurnID(harktest.IDs()())))
 	waiting, orphan := holding, holding
 	waiting.HoldNextTurn, orphan.HoldNextTurn = events.NewHold(false), events.NewHold(false)
 	orphan.RunID = storetest.Must(events.ParseRunID("00000000-0000-7000-9000-0000000000bb"))
@@ -84,7 +79,7 @@ func TestARunStartsBeforeTheNextTurnEvenIfTheLastOnesWorkerLeavesMidPass(t *test
 	m.workers[session] = w
 	message(t, store, 1)
 	storetest.Given(t, store, waiting)
-	err = core.Execute(t.Context(), store, agent.Actor(), core.NoClient(), func() ([]core.Event, error) {
+	err := core.Execute(t.Context(), store, agent.Actor(), core.NoClient(), func() ([]core.Event, error) {
 		return []core.Event{orphan, events.SessionArchived{SessionID: agent}}, nil
 	})
 	arm(func() { m.finished(w) })

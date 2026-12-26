@@ -1,0 +1,142 @@
+# Running turns go on while the server restarts (SIGUSR1), and also when it is
+# killed. Their log has everything once, as if nothing had happened.
+env CLAUDE_CONFIG_DIR=$WORK/claude-config
+claude-script wait_go reply_resumed
+exec sh server.sh &one&
+ready $WORK/hark.sock
+exec sh new.sh scripted --runtime scripted --script turns.txt
+exec sh new.sh other --runtime scripted --script other.txt
+exec sh new.sh stopped --runtime scripted --script stopped.txt
+exec sh new.sh claude
+exec sh -c 'for s in scripted stopped claude; do hark message send --session $(cat $s) go; done'
+exec sh there.sh dev.pid
+exec sh there.sh stopped.pid
+exec sh there.sh .fake-claude/log/1/pid
+exec sh type.sh claude tool-call-requested
+exec sh -c 'hark message send --session $(cat scripted) queued'
+exec sh -c 'timeout 60 hark events --all --follow --type turn-ended > followed 2>&1 & echo $! > follow.pid; sleep 0.2'
+
+# The command that waits for the server to be away sends its message then: it
+# waits, and is sent once.
+exec sh -c 'kill -USR1 $(cat server.pid)'
+wait one
+exec grep 'msg="restarting; the running turns go on"' server.log
+! exists hark.sock
+exec touch away
+exec sleep 0.3
+! exec sh server.sh &two&
+ready $WORK/hark.sock
+exec sh there.sh sent
+exec sh -c 'kill -KILL $(cat server.pid)'
+wait two
+exec touch away-again
+exec sleep 0.3
+exec sh server.sh &three&
+ready $WORK/hark.sock
+exec sh there.sh sent-again
+exec touch go
+exec sh type.sh scripted turn-ended 2
+exec sh type.sh claude turn-ended
+exec sh events.sh scripted
+cmp stdout scripted.want
+exec sh -c 'sh events.sh claude | grep -oE "^(message|turn|runtime|assistant|tool|context)-[a-z-]+"'
+cmp stdout claude.want
+exec sh type.sh other turn-ended
+exec sh -c 'hark events $(cat other) --type message-received | jq -r .data.text'
+cmp stdout other.want
+exec sh -c 'cat pids | sort | uniq -c | wc -l'
+stdout '^1$'
+
+# The next turn runs in a new process, and its claude resumes the session once
+# the old one is gone.
+exec sh -c 'hark message send --session $(cat claude) more'
+exec sh type.sh claude turn-ended 2
+exec sh -c 'grep -c -- --resume .fake-claude/log/2/argv; kill -0 $(cat .fake-claude/log/1/pid) || echo gone'
+stdout '^1\ngone$'
+
+# A turn that lived through it all is stopped by whoever asks, and the log says
+# who. A follower lived through it too.
+exec sh -c 'hark session interrupt $(cat stopped)'
+stdout '"interrupted":true'
+exec sh type.sh stopped turn-ended
+exec sh -c 'hark events $(cat stopped) --type turn-ended | jq -c "[.data.reason, .metadata.actor]"'
+stdout '^\["interrupted","user"\]$'
+exec sh gone.sh stopped.pid
+exec sh -c 'hark events --all --type turn-ended > all; for i in $(seq 100); do cmp -s all followed && break; sleep 0.05; done; kill $(cat follow.pid)'
+cmp followed all
+
+# What an agent left running still runs, until its session ends.
+exec sh -c 'kill -0 $(cat dev.pid)'
+exec sh -c 'hark session archive $(cat scripted)'
+exec sh gone.sh dev.pid
+exec sh -c 'kill -TERM $(cat server.pid)'
+wait three
+sqlq 'select (select count(*) from runners) + (select count(*) from process_groups) + (select count(*) from open_turns)'
+stdout '^0$'
+
+-- server.sh --
+echo $$ > server.pid
+exec hark server run --config hark.toml --db $WORK/hark.db 2>> server.log
+-- hark.toml --
+-- new.sh --
+name=$1; shift
+hark session new "$@" | jq -r .sessionId > $name
+-- there.sh --
+for i in $(seq 3000); do test -s $1 && exit 0; sleep 0.01; done
+exit 1
+-- gone.sh --
+for i in $(seq 300); do kill -0 $(cat $1) 2>/dev/null || exit 0; sleep 0.1; done
+exit 1
+-- type.sh --
+for i in $(seq 600); do
+  test $(hark events $(cat $1) --type $2 | grep -c .) -ge ${3:-1} && exit 0
+  sleep 0.05
+done
+hark events $(cat $1) >&2
+exit 1
+-- events.sh --
+hark events $(cat $1) | jq -r '[(.type | sub("\\.v1"; "")), (.data | .text // .stdout // .reason // empty | tostring | rtrimstr("\n"))] | join(" ") | rtrimstr(" ")' | grep -Ev '^(session-created|context-loaded|script-attached|rate-limit)'
+-- turns.txt --
+bash {"command":"sleep 600 > /dev/null 2>&1 & echo $! > dev.pid","description":"Start a dev server"}
+bash {"command":"echo $PPID >> pids; until test -e away; do sleep 0.01; done; hark message send --session $(cat other) one > sent; until test -e away-again; do sleep 0.01; done; hark message send --session $(cat other) two > sent-again; until test -e go; do sleep 0.01; done; echo $PPID >> pids; echo sent both","description":"Send messages while the server is away"}
+reply-stdout
+---
+reply-input
+-- other.txt --
+reply first
+---
+reply second
+-- stopped.txt --
+bash {"command":"echo $$ > stopped.pid; while true; do sleep 0.1; done","description":"Run until it is stopped"}
+reply never
+-- scripted.want --
+message-received go
+turn-started
+tool-call-requested
+tool-call-completed
+tool-call-requested
+message-received queued
+tool-call-completed sent both
+assistant-text-appended sent both
+assistant-message-completed
+turn-ended completed
+turn-started
+assistant-text-appended user: queued
+assistant-message-completed
+turn-ended completed
+-- claude.want --
+message-received
+turn-started
+runtime-session-bound
+assistant-thinking-appended
+tool-call-requested
+tool-call-completed
+assistant-message-completed
+assistant-thinking-appended
+assistant-text-appended
+assistant-message-completed
+context-window-reported
+turn-ended
+-- other.want --
+one
+two

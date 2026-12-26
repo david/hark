@@ -69,6 +69,12 @@ func ParseActor(raw string) (Actor, error) {
 	return Actor{}, fmt.Errorf("invalid actor %q", raw)
 }
 
+// Metadata is what ParseMetadata reads.
+func Metadata(actor Actor, client ClientLabel) (string, error) {
+	data, err := Encode(metadata{Actor: actor, Client: client})
+	return string(data), err
+}
+
 func ParseMetadata(raw []byte) (Actor, ClientLabel, error) {
 	var meta struct {
 		Actor  string `json:"actor"`

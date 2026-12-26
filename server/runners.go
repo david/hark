@@ -11,20 +11,30 @@ import (
 	"hark/runner"
 )
 
-// socketRoutes adds what the server's own runners call. They are on its machine, so TCP doesn't have them. Once stopping
-// ends only they are still served, until their turns have ended.
-func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manager *loop.Manager) http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if stopping.Err() != nil {
+// untilStopped serves the API until stopping ends. A server that is to be back soon still finishes the requests it has,
+// so that each takes effect once; only the streams end, whose clients then follow the next server.
+func untilStopped(stopping context.Context, cfg Config, api http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if stopping.Err() != nil && !restarts(stopping) {
 			writeError(w, cfg.Log, httpError{http.StatusServiceUnavailable, errors.New("the hark server is stopping")})
 			return
 		}
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
-		defer context.AfterFunc(stopping, cancel)()
+		defer context.AfterFunc(stopping, func() {
+			if !restarts(stopping) || following(r) {
+				cancel()
+			}
+		})()
 		api.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// socketRoutes adds what the runners call. They are on the server's machine, so TCP doesn't have them. A server that
+// stops still serves them until their turns have ended.
+func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manager *loop.Manager) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/", api)
 	handle := func(pattern string, h func(w http.ResponseWriter, r *http.Request, id, secret string) error) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			secret, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -40,7 +50,14 @@ func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manage
 	handle("GET /runners/{id}/orders", func(w http.ResponseWriter, r *http.Request, id, secret string) error {
 		// Each order goes out on its own, as JSON values one after the other.
 		out := http.NewResponseController(w)
-		return manager.Orders(r.Context(), id, secret, func(order runner.Order) error {
+		ctx, cancel := context.WithCancel(r.Context())
+		defer cancel()
+		defer context.AfterFunc(stopping, func() {
+			if restarts(stopping) {
+				cancel()
+			}
+		})()
+		err := manager.Orders(ctx, id, secret, r.URL.Query().Get("turn"), func(order runner.Order) error {
 			data, err := runner.Encode(order)
 			if err != nil {
 				return err
@@ -50,6 +67,10 @@ func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manage
 			}
 			return out.Flush()
 		})
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
 	})
 	handle("POST /runners/{id}/records", func(w http.ResponseWriter, r *http.Request, id, secret string) error {
 		// No limit on its size: a command's output is as long as hark.toml allows.
@@ -61,11 +82,15 @@ func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manage
 		if err := runner.Decode(data, &record); err != nil {
 			return badRequest(err)
 		}
-		if err := manager.Record(r.Context(), id, secret, record); errors.Is(err, loop.ErrUnknownRunner) {
-			return err
-		} else {
-			writeJSON(w, http.StatusOK, runner.AnswerTo(err))
+		err = manager.Record(r.Context(), id, secret, record)
+		if err != nil && !errors.As(err, &runner.Refused{}) && !errors.As(err, &runner.Failed{}) {
+			if errors.Is(err, loop.ErrUnknownRunner) {
+				return err
+			}
+			// Without an answer, the runner sends the record again.
+			return httpError{http.StatusServiceUnavailable, err}
 		}
+		writeJSON(w, http.StatusOK, runner.AnswerTo(err))
 		return nil
 	})
 	return mux

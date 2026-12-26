@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
 	"hark/runner"
@@ -16,11 +17,13 @@ func TestARunnerThatCannotStartLeavesTheSessionsOtherTokens(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	m := startOn(t, Config{
-		Store:  store,
-		NewID:  harktest.IDs(),
-		Now:    time.Now,
-		Log:    slog.New(slog.DiscardHandler),
-		Launch: func(runner.Start) (Process, error) { return nil, errors.New("no more processes") },
+		Store: store,
+		NewID: harktest.IDs(),
+		Now:   time.Now,
+		Log:   slog.New(slog.DiscardHandler),
+		Launch: func(runner.Start, func(executor.ProcessID) error) (Process, error) {
+			return nil, errors.New("no more processes")
+		},
 	}, nil)
 	m.mu.Lock()
 	token := m.tokens.issue(session)

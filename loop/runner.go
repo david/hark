@@ -36,22 +36,35 @@ type Process interface {
 // ErrUnknownRunner is for a runner that this server didn't start, or one that is gone.
 var ErrUnknownRunner = errors.New("unknown runner, or a wrong secret")
 
-// liveRunner is a runner that this server started, until its process is gone.
+// liveRunner is a runner that this server started, or the last one if it is adopted, until its process is gone.
 type liveRunner struct {
 	id      string
 	secret  [sha256.Size]byte
 	session events.SessionID
 	process Process
-	orders  orders
+	// adopted is a runner of the last server. It may be of an older version, so it gets no new turn: it finishes the one
+	// it has and is then stopped.
+	adopted bool
 	exited  chan struct{}
 	// err is why it failed, if it did, once it exited.
 	err error
 
-	// Guarded by the manager's mu. on is the runtime session it is on, empty until that is known. groups are the
-	// process groups to end if it dies, by the command's ID, or "" for the runtime's.
+	// The rest is guarded by the manager's mu. on is the runtime session it is on, empty until that is known. groups are
+	// the process groups to end if it dies, by the command's ID, or "" for the runtime's.
 	on     string
 	groups map[string]*executor.Group
 	idle   *time.Timer
+
+	// What it is told, and again whenever it connects: to run order as the turn, unless it has that already, to stop that
+	// turn, and to leave. changed is closed, and replaced, when any of it changes.
+	turn      string
+	order     *runner.Turn
+	stoppedBy *caller
+	ending    bool
+	changed   chan struct{}
+	// connected is closed once it first asked for orders, and has is the turn that it then had.
+	connected chan struct{}
+	has       string
 
 	// handling is held while a record is handled, so that they are recorded in order.
 	handling sync.Mutex
@@ -59,29 +72,21 @@ type liveRunner struct {
 	gone     bool
 }
 
-// orders is an unbounded queue, so that giving an order never waits for the runner.
-type orders struct {
-	mu      sync.Mutex
-	waiting []runner.Order
-	signal  chan struct{}
-}
-
-func (o *orders) put(order runner.Order) {
-	o.mu.Lock()
-	o.waiting = append(o.waiting, order)
-	o.mu.Unlock()
-	select {
-	case o.signal <- struct{}{}:
-	default:
+func newLiveRunner(id string, session events.SessionID) *liveRunner {
+	return &liveRunner{
+		id:        id,
+		session:   session,
+		exited:    make(chan struct{}),
+		groups:    map[string]*executor.Group{},
+		changed:   make(chan struct{}),
+		connected: make(chan struct{}),
 	}
 }
 
-func (o *orders) take() []runner.Order {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	waiting := o.waiting
-	o.waiting = nil
-	return waiting
+// tell passes on what changed in what the runner is told. It needs the manager's mu held.
+func (r *liveRunner) tell() {
+	close(r.changed)
+	r.changed = make(chan struct{})
 }
 
 func newSecret() string {
@@ -91,7 +96,7 @@ func newSecret() string {
 }
 
 // launch starts the session's runner, which becomes the one that its turns are given to.
-func (m *Manager) launch(id events.SessionID, spec sessionSpec) (*liveRunner, error) {
+func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionSpec) (*liveRunner, error) {
 	start := runner.Start{
 		ID:         uuid.NewV7().String(),
 		Secret:     newSecret(),
@@ -105,15 +110,10 @@ func (m *Manager) launch(id events.SessionID, spec sessionSpec) (*liveRunner, er
 		MaxOutput:  m.cfg.MaxOutput,
 		SpillDir:   m.spillDir(id),
 		TextFlush:  m.cfg.TextFlush,
+		Patience:   m.cfg.Patience,
 	}
-	r := &liveRunner{
-		id:      start.ID,
-		secret:  sha256.Sum256([]byte(start.Secret)),
-		session: id,
-		orders:  orders{signal: make(chan struct{}, 1)},
-		exited:  make(chan struct{}),
-		groups:  map[string]*executor.Group{},
-	}
+	r := newLiveRunner(start.ID, id)
+	r.secret = sha256.Sum256([]byte(start.Secret))
 	if resume := spec.Resume; !resume.Copy && resume.RuntimeSessionID != noRuntimeSession {
 		r.on = resume.RuntimeSessionID
 	}
@@ -121,7 +121,12 @@ func (m *Manager) launch(id events.SessionID, spec sessionSpec) (*liveRunner, er
 	start.Token = m.tokens.issue(id)
 	m.runners[r.id] = r
 	m.mu.Unlock()
-	process, err := m.cfg.Launch(start)
+	process, err := m.cfg.Launch(start, func(process executor.ProcessID) error {
+		return m.record(ctx, func(ctx context.Context) error { return m.saveRunner(ctx, r, process, start.Token) }, "recording", "runner", "session", id)
+	})
+	if err != nil {
+		m.forgetRunner(r, start.Token)
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err != nil {
@@ -145,9 +150,12 @@ func parentOf(spawner events.Spawner) string {
 // watch waits for the runner's process to be gone. What it leaves running is ended before the next turn can start, or
 // two processes of the runtime could be on one runtime session.
 func (m *Manager) watch(r *liveRunner) {
-	r.err = r.process.Wait()
-	if r.err != nil {
-		m.cfg.Log.Error("a session's runner failed", "session", r.session, "err", r.err)
+	err := r.process.Wait()
+	if m.isLeaving() {
+		return
+	}
+	if r.err = err; err != nil {
+		m.cfg.Log.Error("a session's runner failed", "session", r.session, "err", err)
 	}
 	// Its last words may still be on their way into the log, and go before the end of its turn.
 	r.handling.Lock()
@@ -160,26 +168,35 @@ func (m *Manager) watch(r *liveRunner) {
 	groups := slices.Collect(maps.Values(r.groups))
 	m.mu.Unlock()
 	executor.KillGroups(groups)
+	m.forgetRunner(r, "")
 	m.mu.Lock()
 	delete(m.runners, r.id)
 	m.mu.Unlock()
 	close(r.exited)
 }
 
-// end tells the runner to stop, and kills it if it doesn't.
+// end tells the runner to stop, and kills it if it doesn't. It needs mu held.
 func (m *Manager) end(r *liveRunner) {
-	r.orders.put(runner.Order{Type: runner.OrderStop})
-	time.AfterFunc(m.cfg.StopTimeout, r.process.Kill)
-}
-
-// stopRunner stops the session's runner, if any, in the background. It needs mu held.
-func (m *Manager) stopRunner(id events.SessionID) {
-	r := m.current[id]
-	if r == nil {
+	if r.ending {
 		return
 	}
+	r.ending = true
+	r.tell()
+	time.AfterFunc(m.cfg.StopTimeout, func() {
+		if !m.isLeaving() {
+			r.process.Kill()
+		}
+	})
+}
+
+// stopRunner stops the session's runners, if any, in the background. It needs mu held.
+func (m *Manager) stopRunner(id events.SessionID) {
 	delete(m.current, id)
-	m.end(r)
+	for _, r := range m.runners {
+		if r.session == id && r.process != nil {
+			m.end(r)
+		}
+	}
 }
 
 // startIdle stops the session's runner once it had no turn for the idle timeout. The prompt cache is the provider's, so
@@ -192,7 +209,7 @@ func (m *Manager) startIdle(id events.SessionID) {
 	r.idle = time.AfterFunc(m.cfg.IdleTimeout, func() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.current[id] == r && m.workers[id] == nil {
+		if m.current[id] == r && m.workers[id] == nil && !m.isLeaving() {
 			m.stopRunner(id)
 		}
 	})
@@ -209,30 +226,81 @@ func (m *Manager) runner(id, secret string) (*liveRunner, error) {
 	return r, nil
 }
 
-// Orders sends a runner its orders as they come, until it is gone or ctx ends.
-func (m *Manager) Orders(ctx context.Context, id, secret string, send func(runner.Order) error) error {
+// Orders sends a runner what holds for it, and then what changes, until it is gone or ctx ends. turn is the last turn that
+// it was given.
+func (m *Manager) Orders(ctx context.Context, id, secret, turn string, send func(runner.Order) error) error {
 	r, err := m.runner(id, secret)
 	if err != nil {
 		return err
 	}
+	// Until then nobody knows what the last server's runners are to do.
+	select {
+	case <-m.recovered:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := send(runner.Order{Type: runner.OrderWelcome}); err != nil {
+		return err
+	}
+	interrupted, stopped := "", false
+	m.mu.Lock()
+	r.has = turn
+	select {
+	case <-r.connected:
+	default:
+		close(r.connected)
+	}
 	for {
-		for _, order := range r.orders.take() {
+		var orders []runner.Order
+		if r.order != nil && turn != r.turn {
+			turn = r.turn
+			orders = append(orders, runner.Order{Type: runner.OrderTurn, Turn: r.order})
+		}
+		if r.stoppedBy != nil && turn == r.turn && interrupted != turn {
+			interrupted = turn
+			orders = append(orders, runner.Order{Type: runner.OrderInterrupt, TurnID: turn})
+		}
+		if r.ending && !stopped {
+			stopped = true
+			orders = append(orders, runner.Order{Type: runner.OrderStop})
+		}
+		changed := r.changed
+		m.mu.Unlock()
+		for _, order := range orders {
 			if err := send(order); err != nil {
 				return err
 			}
 		}
 		select {
-		case <-r.orders.signal:
+		case <-changed:
 		case <-r.exited:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		m.mu.Lock()
 	}
 }
 
-// Record records what a runner tells of. It fails with a runner.Refused or runner.Failed when it can't.
+// errAgain is for a record that this server can't deal with any more, though the next one can.
+var errAgain = errors.New("the hark server is restarting")
+
+// Record records what a runner tells of. It fails with a runner.Refused or runner.Failed when it can't. After any other
+// error the runner sends the record again: it isn't recorded, or if it is, this knows it by its number.
 func (m *Manager) Record(ctx context.Context, id, secret string, record runner.Record) error {
+	err := m.recordOf(ctx, id, secret, record)
+	switch {
+	case err == nil:
+		return nil
+	case refused(err):
+		return runner.Refused{Reason: err.Error()}
+	case errors.Is(err, ErrUnknownRunner), errors.Is(err, errAgain), errors.As(err, &core.StorageError{}), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return err
+	}
+	return runner.Failed{Reason: err.Error()}
+}
+
+func (m *Manager) recordOf(ctx context.Context, id, secret string, record runner.Record) error {
 	r, err := m.runner(id, secret)
 	if err != nil {
 		return err
@@ -253,21 +321,19 @@ func (m *Manager) Record(ctx context.Context, id, secret string, record runner.R
 	if record.Seq <= r.seq {
 		return nil
 	}
-	r.seq = record.Seq
-	err = m.handle(ctx, r, record)
-	switch {
-	case err == nil:
-		return nil
-	case refused(err):
-		return runner.Refused{Reason: err.Error()}
+	if err := m.handle(ctx, r, record); err != nil {
+		return err
 	}
-	return runner.Failed{Reason: err.Error()}
+	r.seq = record.Seq
+	return nil
 }
 
 func (m *Manager) handle(ctx context.Context, r *liveRunner, record runner.Record) error {
+	// Outlives the request, so that a runner that dies while it sends its last words still has them recorded.
+	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
+	defer cancel()
 	if record.Type == runner.RecordProcessStarted {
-		m.processStarted(r, record.ToolCallID, record.Group)
-		return nil
+		return m.processStarted(saving, r, record.ToolCallID, record.Group)
 	}
 	turn, err := events.ParseTurnID(record.TurnID)
 	if err != nil {
@@ -278,14 +344,14 @@ func (m *Manager) handle(ctx context.Context, r *liveRunner, record runner.Recor
 		if record.Outcome == nil {
 			return errIncomplete
 		}
-		return m.runnerSays(ctx, r, turn, said{outcome: *record.Outcome})
+		return m.runnerSays(ctx, r, turn, said{outcome: *record.Outcome, seq: record.Seq})
 	case runner.RecordClosed:
-		return m.runnerSays(ctx, r, turn, said{closed: true})
+		return m.runnerSays(ctx, r, turn, said{closed: true, seq: record.Seq})
 	}
-	// Outlives the request, so that a runner that dies while it sends its last words still has them recorded.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
-	defer cancel()
-	err = m.save(ctx, r, turn, record)
+	err = core.ErrConflict
+	for errors.Is(err, core.ErrConflict) {
+		err = m.save(saving, r, turn, record)
+	}
 	if record.Type == runner.RecordContextWindow && err != nil && !refused(err) {
 		m.cfg.Log.Warn("recording the context window failed", "session", r.session, "turn", turn, "err", err)
 	}
@@ -296,7 +362,16 @@ var errIncomplete = errors.New("the record is incomplete")
 
 // save turns a record into its event.
 func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, record runner.Record) error {
-	store, actor, client := m.cfg.Store, core.SystemActor(), core.NoClient()
+	var also func(context.Context, *core.Queries) error
+	store := m.cfg.Store.With(func(ctx context.Context, q *core.Queries) error {
+		if also != nil {
+			if err := also(ctx, q); err != nil {
+				return err
+			}
+		}
+		return q.SetRunnerSeq(ctx, core.SetRunnerSeqParams{ID: r.id, LastSeq: record.Seq})
+	})
+	actor, client := core.SystemActor(), core.NoClient()
 	switch record.Type {
 	case runner.RecordText:
 		message, err := events.ParseMessageID(record.MessageID)
@@ -322,7 +397,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 		if record.Result == nil {
 			return errIncomplete
 		}
-		m.processEnded(r, record.ToolCallID)
+		also = m.processEnded(r, record.ToolCallID)
 		call, err := events.ParseToolCallID(record.ToolCallID)
 		if err != nil {
 			return err
@@ -356,6 +431,9 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 		m.mu.Lock()
 		r.on = event.RuntimeSessionID
 		m.mu.Unlock()
+		also = func(ctx context.Context, q *core.Queries) error {
+			return q.SetRunnerRuntimeSession(ctx, core.SetRunnerRuntimeSessionParams{ID: r.id, RuntimeSession: event.RuntimeSessionID})
+		}
 		command, err := bind_runtime_session.Parse(r.session, turn, event.RuntimeSessionID, event.Start, cmp.Or(event.CopyOf, noRuntimeSession))
 		if err != nil {
 			return err
@@ -387,6 +465,7 @@ func refused(err error) bool {
 type said struct {
 	outcome runner.Outcome
 	closed  bool
+	seq     int64
 }
 
 var errNotItsTurn = errors.New("the turn is not the runner's")
@@ -394,12 +473,31 @@ var errNotItsTurn = errors.New("the turn is not the runner's")
 // runnerSays hands the turn's worker what the runner said, and returns once the worker is done with it: until the end is
 // in the log, the runner must not take it as recorded.
 func (m *Manager) runnerSays(ctx context.Context, r *liveRunner, turn events.TurnID, s said) error {
+	select {
+	case <-m.recovered:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	m.mu.Lock()
 	w := m.workers[r.session]
 	mine := w != nil && w.turn == turn && w.runner == r
 	m.mu.Unlock()
+	if !mine && m.isLeaving() {
+		return errAgain
+	}
 	if !mine {
 		return errNotItsTurn
+	}
+	if s.closed {
+		// The turn waits for another runner now, also if this server dies before it finds one.
+		if err := m.cfg.Store.Do(ctx, func(ctx context.Context, q *core.Queries) error {
+			if err := q.SetRunnerSeq(ctx, core.SetRunnerSeqParams{ID: r.id, LastSeq: s.seq}); err != nil {
+				return err
+			}
+			return q.SetOpenTurnRunner(ctx, core.SetOpenTurnRunnerParams{TurnID: turn.String()})
+		}); err != nil {
+			return err
+		}
 	}
 	select {
 	case w.said <- s:
@@ -411,7 +509,7 @@ func (m *Manager) runnerSays(ctx context.Context, r *liveRunner, turn events.Tur
 	}
 	select {
 	case <-w.done:
-		return nil
+		return w.unsaved
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -419,21 +517,38 @@ func (m *Manager) runnerSays(ctx context.Context, r *liveRunner, turn events.Tur
 
 // processStarted remembers a process group. A command's stays the session's after the command, for what it leaves
 // running in the background.
-func (m *Manager) processStarted(r *liveRunner, call string, pgid int) {
+func (m *Manager) processStarted(ctx context.Context, r *liveRunner, call string, pgid int) error {
 	group := m.openGroup(r.session, pgid)
 	if group == nil {
-		return
+		return nil
+	}
+	if err := m.saveGroup(ctx, r, call, group.ID); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	r.groups[call] = group
 	if call != "" {
-		m.addGroup(r.session, group)
+		m.addGroup(r.session, processGroup{group, r.id, call})
 	}
+	return nil
 }
 
-func (m *Manager) processEnded(r *liveRunner, call string) {
+// processEnded returns what to write with the command's end.
+func (m *Manager) processEnded(r *liveRunner, call string) func(context.Context, *core.Queries) error {
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	group := r.groups[call]
 	delete(r.groups, call)
+	m.mu.Unlock()
+	if group == nil {
+		return nil
+	}
+	if group.Alive() {
+		return func(ctx context.Context, q *core.Queries) error {
+			return q.EndProcessGroup(ctx, core.EndProcessGroupParams{RunnerID: r.id, ToolCallID: call})
+		}
+	}
+	return func(ctx context.Context, q *core.Queries) error {
+		return q.DeleteProcessGroup(ctx, core.DeleteProcessGroupParams{RunnerID: r.id, ToolCallID: call})
+	}
 }

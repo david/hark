@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -10,7 +11,13 @@ import (
 	"hark/runtimes"
 )
 
-const interruptTimeout = 5 * time.Second
+const (
+	interruptTimeout = 5 * time.Second
+	// lastPatience is how long a runner that was told to stop goes on without a server.
+	lastPatience  = 30 * time.Second
+	shortestPause = 20 * time.Millisecond
+	longestPause  = time.Second
+)
 
 type runner struct {
 	start   Start
@@ -23,23 +30,34 @@ type runner struct {
 
 	mu   sync.Mutex
 	turn *turn
+	// away is since when the runner has no server, zero while it has one.
+	away     time.Time
+	patience time.Duration
 
 	// Only the goroutine that runs the turns uses these.
 	opened  bool
 	session runtimes.Session
 
-	recording sync.Mutex
-	seq       int64
+	outbox outbox
 }
 
 var errStop = errors.New("the server stops the runner")
 
-// Run obeys the server until it says to stop, is gone, or the runtime takes no more turns. env is what the server's
-// commands and runtimes inherit.
+// Run obeys the server until it says to stop, stays away for too long, or the runtime takes no more turns. env is what
+// the server's commands and runtimes inherit.
 func Run(ctx context.Context, start Start, runtime runtimes.Runtime, env []string, log *slog.Logger, server Server) error {
 	ctx, leave := context.WithCancelCause(ctx)
 	defer leave(nil)
-	r := &runner{start: start, runtime: runtime, env: SessionEnv(CommandEnv(env, start.HarkPath, start.Socket), start.Session.SessionID, start.Token, start.Parent), server: server, log: log, leave: leave}
+	r := &runner{
+		start:    start,
+		runtime:  runtime,
+		env:      SessionEnv(CommandEnv(env, start.HarkPath, start.Socket), start.Session.SessionID, start.Token, start.Parent),
+		server:   server,
+		log:      log,
+		leave:    leave,
+		patience: start.Patience,
+		outbox:   outbox{filled: make(chan struct{}, 1)},
+	}
 	turns := make(chan *turn, 1)
 	ran := make(chan struct{})
 	go func() {
@@ -53,32 +71,96 @@ func Run(ctx context.Context, start Start, runtime runtimes.Runtime, env []strin
 			}
 		}
 	}()
-	err := server.Orders(ctx, func(order Order) error {
-		switch order.Type {
-		case OrderTurn:
-			t := newTurn(ctx, r, *order.Turn)
-			r.mu.Lock()
-			r.turn = t
-			r.mu.Unlock()
-			turns <- t
-		case OrderInterrupt:
-			if t := r.current(); t != nil && t.id == order.TurnID {
-				t.interrupt()
-			}
-		case OrderStop:
-			return errStop
-		}
-		return nil
-	})
+	sent := make(chan struct{})
+	finish := make(chan struct{})
+	go func() {
+		defer close(sent)
+		r.send(finish)
+	}()
+	err := r.obey(ctx, turns)
 	if errors.Is(err, errStop) {
+		r.mu.Lock()
+		r.patience = min(r.patience, lastPatience)
+		r.mu.Unlock()
 		err = nil
 	}
 	leave(err)
 	close(turns)
 	<-ran
+	close(finish)
+	<-sent
 	if cause := context.Cause(ctx); !errors.Is(cause, context.Canceled) {
 		return cause
 	}
+	return nil
+}
+
+// obey takes orders until the runner is to leave. A server that goes away may come back, or another in its place.
+func (r *runner) obey(ctx context.Context, turns chan<- *turn) error {
+	pause := shortestPause
+	for {
+		err := r.server.Orders(ctx, r.lastTurn(), func(order Order) error {
+			pause = shortestPause
+			r.reached()
+			switch order.Type {
+			case OrderTurn:
+				if order.Turn == nil || order.Turn.Input.TurnID == r.lastTurn() {
+					return nil
+				}
+				t := newTurn(ctx, r, *order.Turn)
+				r.mu.Lock()
+				r.turn = t
+				r.mu.Unlock()
+				turns <- t
+			case OrderInterrupt:
+				if t := r.current(); t != nil && t.id == order.TurnID {
+					t.interrupt()
+				}
+			case OrderStop:
+				return errStop
+			}
+			return nil
+		})
+		if errors.Is(err, errStop) || ctx.Err() != nil {
+			return err
+		}
+		if err := r.again(ctx, err, &pause); err != nil {
+			return err
+		}
+	}
+}
+
+func (r *runner) reached() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.away = time.Time{}
+}
+
+func (r *runner) connected() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.away.IsZero()
+}
+
+// again waits before the server is tried once more, or fails when that has no more use.
+func (r *runner) again(ctx context.Context, err error, pause *time.Duration) error {
+	if errors.Is(err, ErrDismissed) {
+		return err
+	}
+	r.mu.Lock()
+	if r.away.IsZero() {
+		r.away = time.Now()
+	}
+	away, patience := time.Since(r.away), r.patience
+	r.mu.Unlock()
+	if away >= patience {
+		return fmt.Errorf("no server for %s: %w", patience, err)
+	}
+	select {
+	case <-time.After(*pause):
+	case <-ctx.Done():
+	}
+	*pause = min(2**pause, longestPause)
 	return nil
 }
 
@@ -88,18 +170,90 @@ func (r *runner) current() *turn {
 	return r.turn
 }
 
-// record sends one record at a time, so that they reach the server in order. It isn't cut short when the runner stops:
-// what happened before is still recorded.
-func (r *runner) record(record Record) error {
-	r.recording.Lock()
-	defer r.recording.Unlock()
-	r.seq++
-	record.Seq = r.seq
-	err := r.server.Record(context.Background(), record)
-	if err != nil && !errors.As(err, &Refused{}) && !errors.As(err, &Failed{}) {
-		r.leave(err)
+func (r *runner) lastTurn() string {
+	if t := r.current(); t != nil {
+		return t.id
 	}
-	return err
+	return ""
+}
+
+// outbox holds the records that the server hasn't answered yet, so that the runtime goes on while there is no server. It
+// can't grow for long: no command starts before its request is recorded.
+type outbox struct {
+	mu      sync.Mutex
+	seq     int64
+	waiting []unsent
+	filled  chan struct{}
+}
+
+type unsent struct {
+	record Record
+	answer chan error
+}
+
+// post adds a record and returns where its answer will come.
+func (r *runner) post(record Record) <-chan error {
+	answer := make(chan error, 1)
+	o := &r.outbox
+	o.mu.Lock()
+	o.seq++
+	record.Seq = o.seq
+	o.waiting = append(o.waiting, unsent{record, answer})
+	o.mu.Unlock()
+	select {
+	case o.filled <- struct{}{}:
+	default:
+	}
+	return answer
+}
+
+func (r *runner) record(record Record) error { return <-r.post(record) }
+
+// send sends the records one at a time, so that the server gets them in order. It isn't cut short when the runner stops:
+// what happened before is still recorded. It returns once finish is closed and nothing waits.
+func (r *runner) send(finish <-chan struct{}) {
+	o := &r.outbox
+	var lost error
+	for {
+		o.mu.Lock()
+		waiting := o.waiting
+		o.waiting = nil
+		o.mu.Unlock()
+		for _, u := range waiting {
+			if lost == nil {
+				err := r.sendOne(u.record)
+				if err != nil && !errors.As(err, &Refused{}) && !errors.As(err, &Failed{}) {
+					lost = err
+					r.leave(err)
+				}
+				u.answer <- err
+				continue
+			}
+			u.answer <- lost
+		}
+		if len(waiting) > 0 {
+			continue
+		}
+		select {
+		case <-o.filled:
+		case <-finish:
+			return
+		}
+	}
+}
+
+func (r *runner) sendOne(record Record) error {
+	pause := shortestPause
+	for {
+		err := r.server.Record(context.Background(), record)
+		if err == nil || errors.As(err, &Refused{}) || errors.As(err, &Failed{}) {
+			r.reached()
+			return err
+		}
+		if err := r.again(context.Background(), err, &pause); err != nil {
+			return err
+		}
+	}
 }
 
 // open opens the runtime session with the first turn, so that what goes wrong is that turn's error.

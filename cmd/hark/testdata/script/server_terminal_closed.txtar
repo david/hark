@@ -1,0 +1,34 @@
+# Closing the terminal of a server started by hand (SIGHUP) stops it, and ends
+# its turns.
+exec sh server.sh --default-signal=HUP &closed&
+ready $WORK/hark.sock
+exec sh turn.sh one
+exec sh -c 'kill -HUP $(cat server.pid)'
+wait closed
+exec sh -c '! kill -0 $(cat one.pid)'
+exec grep -c 'msg=stopped' server.log
+stdout '^1$'
+
+# Under nohup it goes on.
+exec sh server.sh --ignore-signal=HUP &nohup&
+ready $WORK/hark.sock
+exec sh turn.sh two
+exec sh -c 'kill -HUP $(cat server.pid)'
+exec sleep 0.3
+exec sh -c 'kill -0 $(cat two.pid)'
+exec hark session list
+exec sh -c 'kill -TERM $(cat server.pid)'
+wait nohup
+
+-- server.sh --
+echo $$ > server.pid
+exec env $1 hark server run --config hark.toml --db $WORK/hark.db 2>> server.log
+-- hark.toml --
+-- turn.sh --
+sed "s/NAME/$1/" script.txt > $1.txt
+hark message send --session $(hark session new --runtime scripted --script $1.txt | jq -r .sessionId) go
+for i in $(seq 3000); do test -s $1.pid && exit 0; sleep 0.01; done
+exit 1
+-- script.txt --
+bash {"command":"echo $$ > NAME.pid; while true; do sleep 0.1; done","description":"Run until it is stopped"}
+reply never

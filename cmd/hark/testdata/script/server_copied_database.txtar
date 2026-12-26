@@ -1,0 +1,29 @@
+# A server on a copy of the database leaves the processes alone that the
+# original's server has running: their session, its command, and the token.
+exec sh server.sh hark.sock hark.db &one&
+ready $WORK/hark.sock
+exec sh -c 'hark session new --runtime scripted --script turns.txt | jq -r .sessionId > id'
+exec sh -c 'hark message send --session $(cat id) go'
+exec sh -c 'for i in $(seq 3000); do test -s pid && exit 0; sleep 0.01; done; exit 1'
+exec sh -c 'mkdir copy && cp hark.db* copy/ && rm copy/hark.db.lock'
+exec sh server.sh copy/hark.sock copy/hark.db &two&
+ready $WORK/copy/hark.sock
+exec grep 'the database is a copy' copy/hark.db.log
+exec sh -c 'HARK_SERVER=copy/hark.sock hark events $(cat id) --type turn-ended'
+stdout 'the server stopped during the turn'
+exec sh -c 'HARK_SERVER=copy/hark.sock hark session kill $(cat id)'
+exec sh -c 'kill -TERM $(cat copy/hark.db.pid)'
+wait two
+exec sh -c 'kill -0 $(cat pid)'
+exec touch go
+exec sh -c 'for i in $(seq 300); do hark events $(cat id) --type turn-ended | grep completed && exit 0; sleep 0.05; done; exit 1'
+exec sh -c 'kill -TERM $(cat hark.db.pid)'
+wait one
+
+-- server.sh --
+echo $$ > $2.pid
+HARK_SERVER=$1 exec hark server run --config hark.toml --db $2 2>> $2.log
+-- hark.toml --
+-- turns.txt --
+bash {"command":"echo $$ > pid; until test -e go; do sleep 0.01; done","description":"Wait"}
+reply done

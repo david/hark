@@ -56,7 +56,7 @@ func (m *Manager) sessionRunner(ctx context.Context, id events.SessionID, turn e
 	if resume.Checkpoint, err = Checkpoint(ctx, m.cfg.Store, id, turn); err != nil {
 		return nil, err
 	}
-	return m.launch(id, spec)
+	return m.launch(ctx, id, spec)
 }
 
 const handedOverNote = `<conversation-replaced>
@@ -105,9 +105,17 @@ func (m *Manager) takeCurrent(ctx context.Context, id events.SessionID, resume r
 	for _, r := range leaving {
 		select {
 		case <-r.exited:
+			continue
 		case <-timeout:
-			m.cfg.Log.Warn("a turn starts though the process before it is still on its runtime session", "session", id, "runtimeSession", resume.RuntimeSessionID)
-			return nil, nil
+			m.cfg.Log.Warn("the process before a turn is still on its runtime session, so it is killed", "session", id, "runtimeSession", resume.RuntimeSessionID)
+			for _, r := range leaving {
+				r.process.Kill()
+			}
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		select {
+		case <-r.exited:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}

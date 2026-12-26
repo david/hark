@@ -23,7 +23,7 @@ type fakeServer struct {
 	ended  chan Outcome
 }
 
-func (s *fakeServer) Orders(ctx context.Context, obey func(Order) error) error {
+func (s *fakeServer) Orders(ctx context.Context, _ string, obey func(Order) error) error {
 	if err := obey(Order{Type: OrderTurn, Turn: &s.turn}); err != nil {
 		return err
 	}
@@ -188,7 +188,7 @@ type twoTurns struct {
 	ended   chan string
 }
 
-func (s twoTurns) Orders(_ context.Context, obey func(Order) error) error {
+func (s twoTurns) Orders(_ context.Context, _ string, obey func(Order) error) error {
 	for _, id := range []string{"1", "2"} {
 		obey(Order{Type: OrderTurn, Turn: &Turn{Input: runtimes.TurnInput{TurnID: id}}})
 		if id == "1" {

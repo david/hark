@@ -196,7 +196,7 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 			if group := m.openGroup(asker, pgid); group != nil {
 				m.mu.Lock()
 				defer m.mu.Unlock()
-				m.addGroup(asker, group)
+				m.addGroup(asker, processGroup{group: group})
 			}
 		},
 	}.Run(ctx, request)

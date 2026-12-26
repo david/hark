@@ -170,7 +170,7 @@ func TestInterruptingAnIdleSessionDoesNothing(t *testing.T) {
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	m := start(t, store, replying)
 
-	if m.Interrupt(session, core.UserActor(), core.NoClient()) {
+	if m.Interrupt(t.Context(), session, core.UserActor(), core.NoClient()) {
 		t.Error("got true, want false")
 	}
 	storetest.AssertSavedTypes(t, store, "session-created.v1")
@@ -183,16 +183,13 @@ func TestAnInterruptBeforeTheTurnStartsLeavesItsMessagesPending(t *testing.T) {
 	// The second send waits for the manager's first pass, whose recovery would end the turn run below.
 	m.wake <- struct{}{}
 	m.wake <- struct{}{}
-	w, err := m.newWorker(session)
-	if err != nil {
-		t.Fatal(err)
-	}
+	w := m.newWorker(session, storetest.Must(events.NewTurnID(harktest.IDs()())))
 	m.mu.Lock()
 	m.workers[session] = w
 	m.mu.Unlock()
 	message(t, store, 1)
 
-	if m.Interrupt(session, core.UserActor(), core.NoClient()) {
+	if m.Interrupt(t.Context(), session, core.UserActor(), core.NoClient()) {
 		t.Error("an interrupt before the turn started reported a turn")
 	}
 	m.runTurn(w)
@@ -215,7 +212,7 @@ func TestInterruptingARunningTurnEndsItAsInterruptedByTheCaller(t *testing.T) {
 	message(t, store, 1)
 	await(t, store, "turn-started.v1", 1)
 
-	for !m.Interrupt(session, session.Actor(), core.NoClient()) {
+	for !m.Interrupt(t.Context(), session, session.Actor(), core.NoClient()) {
 		time.Sleep(time.Millisecond)
 	}
 

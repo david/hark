@@ -10,7 +10,11 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
 
 	"hark/client"
 	"hark/runner"
@@ -19,9 +23,11 @@ import (
 	"hark/runtimes/scripted"
 )
 
-// Main runs the runner whose Start is on stdin, until its server stops it or is gone.
+// Main runs the runner whose Start is on stdin, until its server stops it or is gone for too long.
 func Main(stdin io.Reader, stderr io.Writer) error {
 	name()
+	// The one that reads its log may go away with the server, and that must not end the runner.
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	data, err := io.ReadAll(stdin)
 	if err != nil {
 		return err
@@ -53,7 +59,7 @@ func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runt
 	return nil, errors.New("hark has no runtime " + name)
 }
 
-// server is the runner's server over its socket.
+// server is whichever server is on the runner's socket.
 type server struct {
 	start runner.Start
 	http  *http.Client
@@ -67,18 +73,25 @@ func (s server) request(ctx context.Context, method, path string, body []byte) (
 	req.Header.Set("Authorization", "Bearer "+s.start.Secret)
 	resp, err := s.http.Do(req)
 	if err != nil {
+		if _, missing := os.Stat(filepath.Dir(s.start.Socket)); errors.Is(missing, os.ErrNotExist) {
+			return nil, fmt.Errorf("%w: its directory is gone", runner.ErrDismissed)
+		}
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
 		defer resp.Body.Close()
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
-		return nil, fmt.Errorf("the server answered %s: %s", resp.Status, bytes.TrimSpace(message))
+		err := fmt.Errorf("the server answered %s: %s", resp.Status, bytes.TrimSpace(message))
+		if resp.StatusCode == http.StatusUnauthorized {
+			err = fmt.Errorf("%w: %w", runner.ErrDismissed, err)
+		}
+		return nil, err
 	}
 	return resp, nil
 }
 
-func (s server) Orders(ctx context.Context, obey func(runner.Order) error) error {
-	resp, err := s.request(ctx, http.MethodGet, "/orders", nil)
+func (s server) Orders(ctx context.Context, turn string, obey func(runner.Order) error) error {
+	resp, err := s.request(ctx, http.MethodGet, "/orders?turn="+url.QueryEscape(turn), nil)
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@ package loop
 import (
 	"os"
 	"path/filepath"
+	"slices"
 
 	"hark/events"
 	"hark/executor"
@@ -32,7 +33,21 @@ func (m *Manager) openGroup(id events.SessionID, pgid int) *executor.Group {
 	return group
 }
 
+// processGroup is a command's, by the runner that started it and the command's ID. A run's has neither.
+type processGroup struct {
+	group        *executor.Group
+	runner, call string
+}
+
 // addGroup keeps a command's process group for as long as the session, for what it leaves running. It needs mu held.
-func (m *Manager) addGroup(id events.SessionID, group *executor.Group) {
-	m.groups[id] = append(executor.LiveGroups(m.groups[id]), group)
+func (m *Manager) addGroup(id events.SessionID, added processGroup) {
+	m.groups[id] = append(slices.DeleteFunc(m.groups[id], func(g processGroup) bool { return !g.group.Alive() }), added)
+}
+
+func killGroups(groups []processGroup) {
+	var all []*executor.Group
+	for _, g := range groups {
+		all = append(all, g.group)
+	}
+	executor.KillGroups(all)
 }

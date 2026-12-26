@@ -72,8 +72,8 @@ func TestABashResultIsRecordedBeforeTheTurnEndsEvenIfTheRuntimeClosesFirst(t *te
 // slowToStop is a runner's server whose word to stop takes a while.
 type slowToStop struct{ direct }
 
-func (s slowToStop) Orders(ctx context.Context, obey func(runner.Order) error) error {
-	return s.direct.Orders(ctx, func(order runner.Order) error {
+func (s slowToStop) Orders(ctx context.Context, turn string, obey func(runner.Order) error) error {
+	return s.direct.Orders(ctx, turn, func(order runner.Order) error {
 		if order.Type == runner.OrderStop {
 			time.Sleep(500 * time.Millisecond)
 		}
@@ -93,13 +93,15 @@ func TestACommandOfAKilledSessionIsInterruptedHoweverLateItsRunnerKnows(t *testi
 		Log:        slog.New(slog.DiscardHandler),
 		Middleware: []executor.Entry{{Sh: "exec sleep 600"}},
 		MaxOutput:  1 << 20,
-		Launch: func(start runner.Start) (Process, error) {
+		Launch: func(start runner.Start, note func(executor.ProcessID) error) (Process, error) {
 			<-started
+			if err := note(executor.ProcessID{}); err != nil {
+				return nil, err
+			}
 			ctx, kill := context.WithCancel(context.Background())
 			p := &inProcess{kill: kill, gone: make(chan struct{})}
 			go func() {
-				defer close(p.gone)
-				p.err = runner.Run(ctx, start, earlyCloser{}, os.Environ(), slog.New(slog.DiscardHandler), slowToStop{direct{m, start}})
+				p.end(runner.Run(ctx, start, earlyCloser{}, os.Environ(), slog.New(slog.DiscardHandler), slowToStop{direct{m, start}}))
 			}()
 			return p, nil
 		},

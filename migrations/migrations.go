@@ -56,7 +56,7 @@ func up(ctx context.Context, log *slog.Logger, db *sql.DB, path string, fsys fs.
 	if err != nil {
 		return err
 	}
-	if pending && version > 0 && !(version == vacuum-1 && known == vacuum) {
+	if pending && version > 0 && !(version == vacuum-1 && known <= unwritten) {
 		if backedUp, err = backup(ctx, log, db, path, version, now()); err != nil {
 			return err
 		}
@@ -79,9 +79,13 @@ func newest(sources []*goose.Source) int64 {
 	return version
 }
 
-// vacuum is the migration that only gives back space. Alone it needs no backup: it changes no data, and one that a
-// full disk stops would otherwise add a backup at every restart, until they push the good ones out.
-const vacuum = 20
+// vacuum is the migration that only gives back space, and those after it up to unwritten only add empty tables. They
+// need no backup: they change no data, and a vacuum that a full disk stops would otherwise add one at every restart,
+// until they push the good ones out.
+const (
+	vacuum    = 20
+	unwritten = 21
+)
 
 const keepBackups = 3
 

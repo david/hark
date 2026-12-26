@@ -25,6 +25,7 @@ type turn struct {
 	idle          chan struct{}
 	ids           int
 	received      bool
+	unanswered    []unanswered
 
 	mu          sync.Mutex
 	interrupted bool
@@ -63,6 +64,36 @@ func (t *turn) newID() string {
 func (t *turn) record(record Record) error {
 	record.TurnID = t.id
 	return t.r.record(record)
+}
+
+// unanswered is a record whose answer the turn needn't wait for, and what to do once it is there.
+type unanswered struct {
+	answer <-chan error
+	then   func(error)
+}
+
+func (t *turn) later(record Record, then func(error)) {
+	record.TurnID = t.id
+	t.unanswered = append(t.unanswered, unanswered{t.r.post(record), then})
+	for len(t.unanswered) > 0 {
+		select {
+		case err := <-t.unanswered[0].answer:
+			t.answered(err)
+		default:
+			return
+		}
+	}
+}
+
+func (t *turn) answered(err error) {
+	t.unanswered[0].then(err)
+	t.unanswered = t.unanswered[1:]
+}
+
+func (t *turn) awaitAnswers() {
+	for len(t.unanswered) > 0 {
+		t.answered(<-t.unanswered[0].answer)
+	}
 }
 
 func (t *turn) interrupt() {
@@ -140,7 +171,6 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 	}
 	t.nowRunning(r.session)
 	text := newCoalescer(t, r.start.TextFlush)
-	var sum, last runtimes.Usage
 	var result *runtimes.Event
 	for stream != nil {
 		var event runtimes.Event
@@ -157,7 +187,8 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 		case call := <-t.calls:
 			t.received = true
 			id := t.newID()
-			call.started <- callStarted{id, t.record(Record{Type: RecordToolRequested, ToolCallID: id, Call: &call.call})}
+			answer := r.post(Record{Type: RecordToolRequested, TurnID: t.id, ToolCallID: id, Call: &call.call})
+			go func() { call.started <- callStarted{id, <-answer} }()
 			continue
 		}
 		switch event.Type {
@@ -168,19 +199,17 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 			text.blockEnded(event.CallID)
 		case runtimes.MessageCompleted:
 			t.received = true
-			if text.completed(event) {
-				sum, last = sum.Plus(event.Usage), event.Usage
-			}
+			text.completed(event)
 		case runtimes.SessionBound:
-			if err := t.record(Record{Type: RecordBound, Event: &event}); err != nil && !refused(err) {
-				text.errs = append(text.errs, "recording the runtime session failed: "+err.Error())
-			}
+			t.later(Record{Type: RecordBound, Event: &event}, text.unless("recording the runtime session failed"))
 		case runtimes.ContextWindow:
 			// Only a client's gauge reads it, so failing to record it doesn't fail the turn.
-			t.record(Record{Type: RecordContextWindow, Event: &event})
+			t.later(Record{Type: RecordContextWindow, Event: &event}, func(error) {})
 		case runtimes.RateLimit:
 			// Only a client's status bar reads them, so losing some doesn't fail the turn.
-			r.server.Record(t.ctx, Record{Type: RecordRateLimits, TurnID: t.id, Event: &event})
+			if r.connected() {
+				r.server.Record(t.ctx, Record{Type: RecordRateLimits, TurnID: t.id, Event: &event})
+			}
 		case runtimes.TurnResult:
 			t.received = t.received || event.Received
 			result = &event
@@ -188,7 +217,9 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 	}
 	t.finishBash()
 	text.flushAll()
-	outcome := Outcome{Errors: text.errs, StopReason: "none", Usage: sum, ContextTokens: last.InputTokens + last.CacheReadTokens + last.CacheCreationTokens, Received: t.received}
+	t.awaitAnswers()
+	last := text.last
+	outcome := Outcome{Errors: text.errs, StopReason: "none", Usage: text.sum, ContextTokens: last.InputTokens + last.CacheReadTokens + last.CacheCreationTokens, Received: t.received}
 	if result == nil {
 		outcome.Errors = append(outcome.Errors, "the runtime ended the turn without a result")
 		return outcome, nil

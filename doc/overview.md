@@ -246,7 +246,8 @@ storage. The details of defining events are in the `event-modeling` skill.
   server exits and the database is untouched. Once the migrations
   succeed, the server removes older backups of that database, keeping the 3
   newest. The one exception is the migration that only gives back space
-  (`VACUUM`), which takes no backup when nothing else is pending.
+  (`VACUUM`), which takes no backup when nothing else is pending but migrations
+  that only add empty tables.
 - Commands are vertical slices: **Parse → pure Decide(actor, command, facts) →
   Append** with the condition `{query, after: lastPosition}`. The append fails
   if a matching event was written after the facts were read.
@@ -265,9 +266,23 @@ storage. The details of defining events are in the `event-modeling` skill.
   own secret. Secrets go to a runner on its stdin, never in arguments or logs.
 - What the runtime is given, its arguments, environment and prompt, is the same
   as if the server launched it.
-- A server that stops leaves no runner, runtime or command running. When it is
-  killed (`kill -9`), its runners and runtimes still end with it, but a program
-  that a command started may go on.
+- A server that is stopped (SIGTERM, SIGINT, SIGHUP) ends every turn and leaves no
+  runner, runtime or command running. One that restarts (SIGUSR1) or dies leaves
+  them all to the next server, which carries on with each turn. Runs, and so
+  compactions, end with a server that stops or restarts. After a crash, the next
+  server records them as ended, but a program that a run's command started may go on.
+- Each record becomes its event once: the runner sends it again, with the same
+  number, until it is answered, and the number of the last one is written in the
+  transaction of its event. A turn is never given to a second runner once one
+  has it.
+- What the next server must know of the processes that run, and isn't history,
+  is in tables of its own next to the events: `runners`, `process_groups`,
+  `open_turns` and `session_tokens`. Secrets and tokens are there as hashes only.
+  `served_file` has the database's file: the server of a copy, such as one made to
+  try something, leaves the original's processes alone.
+- A process that another server started is named by its boot, PID and start time,
+  never by a PID alone, so that hark never signals one that isn't its own.
+- What a server and a runner say to each other only ever grows: see decisions.md.
 
 ### Account safety
 
@@ -330,7 +345,8 @@ live`).
 - A **runner** is the process, `hark runner`, that holds one session's runtime and
   runs its commands. The server starts it for a turn and stops it once the session
   has been idle for a while. An **order** is what the server sends it, a **record**
-  what it sends back.
+  what it sends back. The next server **adopts** the runners that the last one left:
+  each finishes its turn there and then ends.
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
   for a turn to run on, or for `hark-claude-compact` to compact and hand over
   (a **compacted copy**).

@@ -60,11 +60,36 @@ type EventStore struct {
 	db     *sql.DB
 	now    func() time.Time
 	notify *Notifier
+	also   func(context.Context, *Queries) error
 }
 
 func NewEventStore(db *sql.DB, now func() time.Time) *EventStore {
 	return &EventStore{db: db, now: now, notify: NewNotifier()}
 }
+
+// With is a store that calls also in the transaction of each append, so that what it writes is there exactly when the
+// events are.
+func (s *EventStore) With(also func(context.Context, *Queries) error) *EventStore {
+	with := *s
+	with.also = also
+	return &with
+}
+
+// Do writes what isn't an event, in one transaction.
+func (s *EventStore) Do(ctx context.Context, write func(context.Context, *Queries) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return storage(err)
+	}
+	defer tx.Rollback()
+	if err := write(ctx, New(tx)); err != nil {
+		return storage(err)
+	}
+	return storage(tx.Commit())
+}
+
+// Queries reads what isn't an event.
+func (s *EventStore) Queries() *Queries { return New(s.db) }
 
 // Changed is correct only while this process is the database's only writer; hark server run refuses a live socket for that.
 func (s *EventStore) Changed() <-chan struct{} {
@@ -129,6 +154,11 @@ func (s *EventStore) Append(ctx context.Context, events []StoredEvent, condition
 			if err := queries.InsertTag(ctx, InsertTagParams{Tag: tag, Position: position}); err != nil {
 				return 0, storage(err)
 			}
+		}
+	}
+	if s.also != nil {
+		if err := s.also(ctx, queries); err != nil {
+			return 0, storage(err)
 		}
 	}
 	if err := tx.Commit(); err != nil {

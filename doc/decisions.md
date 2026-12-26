@@ -119,19 +119,62 @@ by accident.
   derived from events, so both survive crashes with no extra state.
 - Each session's runtime and commands are in a process of its own, the runner,
   and not in the server. So what takes that process down costs one turn of one
-  session; another runtime needs no code in the server; and the server holds
-  nothing of a running turn but what it was told, which is what it would take
-  to let turns live through a restart. One runner per session rather than one for
-  all, as one would again take down every turn. It costs a few MB of memory
-  for each active session, and some 10 ms at its first turn.
+  session; another runtime needs no code in the server; and turns live through a
+  restart, as the server holds nothing of them but what it was told. One runner per
+  session rather than one for all, as one would again take down every turn. It
+  costs a few MB of memory for each active session, and some 10 ms at its first
+  turn.
 - The runner calls the server, on its usual socket, never the other way round:
   there is no other socket to find, clean up or protect. It is started from
   `/proc/self/exe`, the program the server itself runs, even once an update has
   replaced its file, so the two always understand each other.
-- A runner ends with the server, also when that is killed (`Pdeathsig`), and takes
-  its `claude` and running command with it, as before there were runners. A
-  stopping server closes its socket only after its runners have said how their
-  turns ended, though it no longer serves anyone else.
+- A restart, or a crash, leaves the turns running; a stop ends them. They are two
+  signals, since a server can't tell why it is asked to leave: SIGUSR1, which the
+  unit sends for `systemctl restart`, and SIGTERM. A stop has to leave nothing
+  behind, as nobody would be there to end it. A crash needs no signal, so what
+  the next server must know is always in the database already.
+- Runs end when their server stops or restarts even so: a compaction is short and
+  can be asked for again, and `hark run` promises that its command never runs twice.
+- A runner has no parent to end it, so it ends itself when it finds no server for
+  an hour, or when the socket's directory is gone, as in a test. An hour gives
+  someone time to repair a server that doesn't start.
+- The next server gives the last one's runners no new turn. They may be of an
+  older version, whose fixes and settings would then be old for as long as the
+  session stays busy.
+- A runner sends a record until it has the answer, and the server knows one that
+  comes again by its number. The number is in the transaction of the event it
+  became, as after a crash nobody could say otherwise whether it was recorded. A
+  record that was refused leaves no number: it is refused again. A database that
+  fails is no answer, so the runner waits for it with what it has.
+- Before a runner gets its work, on its stdin, its process is in the database, and
+  before it is given a turn, that is too. So a server that dies at any moment
+  leaves either a turn that no runner has, which the next one gives, or one that
+  the next one waits for. If that one's process is gone, or it doesn't come back
+  within 30 seconds, the turn fails: it is never given again, as its commands
+  may have run.
+- **What a server and its runners say may only grow**, as after an update a server
+  talks to runners of the version before, and `hark mw exec` is already the new
+  one for the commands of a running turn. Never change: the paths
+  `/runners/{id}/orders?turn=` and `/runners/{id}/records`, the secret as a Bearer
+  token, 401 for a runner nobody knows, `welcome` as the first order; `seq`, and
+  that a record is sent again until it is answered; what an order or a record
+  type, or one of their fields, means; the arguments of `hark mw exec` and its
+  JSON. A runner ignores an order it doesn't know; a server answers a record it
+  doesn't know with `failed`.
+- Going back to an older hark: one that doesn't know the database's newest
+  migration refuses to start and changes nothing. Runners go on without it for
+  an hour, so starting the newer one again loses nothing. For good, the way back is
+  the backup made before the migration, with the newer server stopped first. An
+  older one that knows every migration takes over the newer one's runners like any
+  others.
+- A stopping server closes its socket only after its runners have said how their
+  turns ended, though it no longer serves anyone else. A restarting one removes it
+  first, and then finishes the requests it has: a client that finds no socket
+  knows that nothing was done, and can wait for the next.
+- In a session, `hark` waits up to a minute for a server, and reads go on when a
+  connection breaks. A command that changes something is never sent twice: when
+  its server is killed while it answers, it fails and says that it may have been
+  done, as only the agent can look.
 - The server, not the runner, decides that a session was idle long enough: a
   runner that left by itself could do so just as its next turn is given to it.
 - The server keeps track of the process groups of commands, not the runner: what a
@@ -140,8 +183,10 @@ by accident.
   and its running command, as the next turn may resume the same Claude session.
 - A process group is signalled through a pidfd of its leader, never by its number
   alone: hark may end what a command left running weeks later, and the number may
-  be something else's by then. Linux before 6.9 can't do that; there the number is
-  used, unless a process other than the leader has it.
+  be something else's by then. A server that finds the group without its leader, or
+  a Linux before 6.9, has only numbers: it signals the processes that have the
+  group's number and its session's, the runner's PID, and that didn't start before
+  the leader. No other process can have both while one of the group's is left.
 - The IDs of a turn's messages and commands are derived from the turn's by its
   runner, which has to name them in its records: a record sent again is then the
   same record.

@@ -71,4 +71,9 @@ event_tags
 events
 goose_db_version
 images
+open_turns
+process_groups
+runners
+served_file
+session_tokens
 sqlite_sequence

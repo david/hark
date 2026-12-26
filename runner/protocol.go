@@ -34,9 +34,13 @@ type Start struct {
 	MaxOutput  int64            `json:"maxOutput"`
 	SpillDir   string           `json:"spillDir"`
 	TextFlush  time.Duration    `json:"textFlush"`
+	// Patience is how long the runner goes on without a server.
+	Patience time.Duration `json:"patience"`
 }
 
 const (
+	// OrderWelcome comes first on each connection.
+	OrderWelcome = "welcome"
 	// OrderTurn starts a turn. The server gives one only after the end of the last was recorded.
 	OrderTurn = "turn"
 	// OrderInterrupt asks the turn TurnID to stop soon; one that isn't running is ignored.
@@ -45,6 +49,8 @@ const (
 	OrderStop = "stop"
 )
 
+// Order is something that holds from then on, so an order that comes again changes nothing. A runner ignores a type that it
+// doesn't know: the server may be newer.
 type Order struct {
 	Type   string `json:"type"`
 	TurnID string `json:"turnId,omitempty"`
@@ -74,7 +80,9 @@ const (
 	RecordRateLimits = "rate-limits"
 )
 
-// Record is something that happened in a turn. The server handles a runner's records in the order of Seq, each once.
+// Record is something that happened in a turn. The server handles a runner's records in the order of Seq, each once: the
+// runner sends one again, unchanged, until it has the answer. The server may be newer than the runner or older, so fields
+// and types are only ever added, and what isn't known is ignored or answered with Failed.
 type Record struct {
 	Seq        int64                `json:"seq,omitempty"`
 	Type       string               `json:"type"`
@@ -104,12 +112,16 @@ type Outcome struct {
 
 // Server is what a runner needs of the server.
 type Server interface {
-	// Orders passes on each order as it comes. It returns once obey fails, ctx ends or the server is gone.
-	Orders(ctx context.Context, obey func(Order) error) error
+	// Orders passes on what the server orders, as it comes. turn is the last turn that the runner was given, which the
+	// server then doesn't give again. It returns once obey fails, ctx ends or the server is gone.
+	Orders(ctx context.Context, turn string, obey func(Order) error) error
 	// Record returns once the server has recorded it, or fails with Refused or Failed when it answered that it didn't.
-	// After any other error the runner can't go on.
+	// After any other error nobody knows whether it did.
 	Record(ctx context.Context, record Record) error
 }
+
+// ErrDismissed is Orders' or Record's error when there is no server that the runner could ever go on with.
+var ErrDismissed = errors.New("no server knows this runner any more")
 
 // Refused is the server's answer to a record of a turn that has ended or whose session was killed: nothing new may be
 // recorded then.

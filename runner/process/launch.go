@@ -2,13 +2,12 @@
 package process
 
 import (
-	"bytes"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 
+	"hark/executor"
 	"hark/runner"
 )
 
@@ -20,8 +19,9 @@ type Process struct {
 }
 
 // Launch starts a runner from the program that this process runs, even if its file has been replaced since: the two
-// understand each other. env is what the runner's commands and runtime inherit, and log gets what it logs.
-func Launch(start runner.Start, env []string, log io.Writer) (*Process, error) {
+// understand each other. env is what the runner's commands and runtime inherit, and log gets what it logs. The runner does
+// nothing before started has returned, and is ended if that fails: so no runner is at work that the server didn't note.
+func Launch(start runner.Start, env []string, log *os.File, started func(executor.ProcessID) error) (*Process, error) {
 	data, err := runner.Encode(start)
 	if err != nil {
 		return nil, err
@@ -33,11 +33,27 @@ func Launch(start runner.Start, env []string, log io.Writer) (*Process, error) {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	cmd.Stdin = bytes.NewReader(data)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	defer stdin.Close()
 	cmd.Stderr = log
-	// Its own group, so that Ctrl-C in a server's terminal only reaches the server, which then ends the turns itself.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+	// Its own session, so that neither Ctrl-C in a server's terminal nor closing that reaches it.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	id, err := executor.Identify(cmd.Process.Pid)
+	if err == nil {
+		err = started(id)
+	}
+	if err == nil {
+		_, err = stdin.Write(data)
+	}
+	if err != nil {
+		cmd.Process.Kill()
+		cmd.Wait()
 		return nil, err
 	}
 	return &Process{cmd}, nil

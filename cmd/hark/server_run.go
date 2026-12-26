@@ -26,8 +26,12 @@ import (
 var serverRunCommand = command{
 	name:    "server run",
 	args:    "[--socket PATH] [--listen ADDR] [--db PATH] [--model M] [--effort LEVEL] [--config FILE]",
-	summary: `Run the server until SIGINT, SIGTERM or SIGUSR1. The user starts it, usually as a systemd service; agents don't.`,
-	about: `Run the hark server on a Unix socket until SIGINT, SIGTERM or SIGUSR1. Logs go to stderr. Sessions run on the claude-code runtime. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
+	summary: `Run the server until SIGINT, SIGTERM, SIGHUP or SIGUSR1; the last leaves the running turns to the next server. The user starts it, usually as a systemd service; agents don't.`,
+	about: `Run the hark server on a Unix socket until SIGINT, SIGTERM, SIGHUP or SIGUSR1. Logs go to stderr.
+
+SIGINT, SIGTERM and SIGHUP, which closing its terminal sends, end every running turn, and all that the sessions' commands left running. Under nohup, SIGHUP does nothing. SIGUSR1 is for a restart: the turns go on, each in a process of its own, hark-runner, and the next server on the same socket and database carries on with them. So they do when the server is killed or crashes. A runner that finds no server for an hour ends its turn and leaves. Compactions and other commands started by hark run end with a server that stops or restarts, but when it is killed or crashes, a program that such a command started may go on. systemctl --user restart sends SIGUSR1, with doc/examples/hark.service in hark's repository.
+
+Sessions run on the claude-code runtime. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
 
 Settings live in hark.toml, read at start: restart the server to apply a change. Its [server] table takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
   [server]
@@ -44,6 +48,13 @@ With --listen or listen it also serves plain HTTP on TCP, for clients on other m
 }
 
 func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
+	// Before anything else, as a signal that comes earlier is lost, or ends the server and leaves its runners.
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1)
+	// Notify would undo nohup.
+	if !signal.Ignored(syscall.SIGHUP) {
+		signal.Notify(signals, syscall.SIGHUP)
+	}
 	socket := fs.String("socket", "", "the socket to listen on (default $HARK_SERVER, else $XDG_RUNTIME_DIR/hark.sock)")
 	db := fs.String("db", "", "the SQLite database (default $XDG_STATE_HOME/hark/hark.db, else ~/.local/state/hark/hark.db)")
 	model := fs.String("model", "opus", "the claude-code runtime's default model")
@@ -111,8 +122,14 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1)
-	defer stop()
+	ctx, stop := context.WithCancelCause(context.Background())
+	defer stop(nil)
+	go func() {
+		if <-signals == syscall.SIGUSR1 {
+			stop(server.ErrRestart)
+		}
+		stop(nil)
+	}()
 	return server.Run(ctx, server.Config{
 		Version:          buildVersion(),
 		Socket:           *socket,

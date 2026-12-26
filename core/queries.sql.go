@@ -9,6 +9,97 @@ import (
 	"context"
 )
 
+const deleteOpenTurn = `-- name: DeleteOpenTurn :exec
+delete from open_turns where turn_id = ?1
+`
+
+func (q *Queries) DeleteOpenTurn(ctx context.Context, turnID string) error {
+	_, err := q.db.ExecContext(ctx, deleteOpenTurn, turnID)
+	return err
+}
+
+const deleteOpenTurns = `-- name: DeleteOpenTurns :exec
+delete from open_turns
+`
+
+func (q *Queries) DeleteOpenTurns(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteOpenTurns)
+	return err
+}
+
+const deleteProcessGroup = `-- name: DeleteProcessGroup :exec
+delete from process_groups where runner_id = ?1 and tool_call_id = ?2
+`
+
+type DeleteProcessGroupParams struct {
+	RunnerID   string
+	ToolCallID string
+}
+
+func (q *Queries) DeleteProcessGroup(ctx context.Context, arg DeleteProcessGroupParams) error {
+	_, err := q.db.ExecContext(ctx, deleteProcessGroup, arg.RunnerID, arg.ToolCallID)
+	return err
+}
+
+const deleteProcessGroups = `-- name: DeleteProcessGroups :exec
+delete from process_groups
+`
+
+func (q *Queries) DeleteProcessGroups(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteProcessGroups)
+	return err
+}
+
+const deleteRunner = `-- name: DeleteRunner :exec
+delete from runners where id = ?1
+`
+
+func (q *Queries) DeleteRunner(ctx context.Context, id string) error {
+	_, err := q.db.ExecContext(ctx, deleteRunner, id)
+	return err
+}
+
+const deleteRunners = `-- name: DeleteRunners :exec
+delete from runners
+`
+
+func (q *Queries) DeleteRunners(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteRunners)
+	return err
+}
+
+const deleteSessionToken = `-- name: DeleteSessionToken :exec
+delete from session_tokens where sum = ?1
+`
+
+func (q *Queries) DeleteSessionToken(ctx context.Context, sum []byte) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionToken, sum)
+	return err
+}
+
+const deleteSessionTokens = `-- name: DeleteSessionTokens :exec
+delete from session_tokens
+`
+
+func (q *Queries) DeleteSessionTokens(ctx context.Context) error {
+	_, err := q.db.ExecContext(ctx, deleteSessionTokens)
+	return err
+}
+
+const endProcessGroup = `-- name: EndProcessGroup :exec
+update process_groups set ended = 1 where runner_id = ?1 and tool_call_id = ?2
+`
+
+type EndProcessGroupParams struct {
+	RunnerID   string
+	ToolCallID string
+}
+
+func (q *Queries) EndProcessGroup(ctx context.Context, arg EndProcessGroupParams) error {
+	_, err := q.db.ExecContext(ctx, endProcessGroup, arg.RunnerID, arg.ToolCallID)
+	return err
+}
+
 const getImage = `-- name: GetImage :one
 select media_type, data from images where id = ?1
 `
@@ -67,6 +158,87 @@ func (q *Queries) InsertImage(ctx context.Context, arg InsertImageParams) error 
 	return err
 }
 
+const insertOpenTurn = `-- name: InsertOpenTurn :exec
+insert into open_turns (turn_id) values (?1)
+`
+
+func (q *Queries) InsertOpenTurn(ctx context.Context, turnID string) error {
+	_, err := q.db.ExecContext(ctx, insertOpenTurn, turnID)
+	return err
+}
+
+const insertProcessGroup = `-- name: InsertProcessGroup :exec
+insert or replace into process_groups (runner_id, tool_call_id, session_id, boot, pid, started, leader)
+values (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+`
+
+type InsertProcessGroupParams struct {
+	RunnerID   string
+	ToolCallID string
+	SessionID  string
+	Boot       string
+	Pid        int64
+	Started    int64
+	Leader     int64
+}
+
+func (q *Queries) InsertProcessGroup(ctx context.Context, arg InsertProcessGroupParams) error {
+	_, err := q.db.ExecContext(ctx, insertProcessGroup,
+		arg.RunnerID,
+		arg.ToolCallID,
+		arg.SessionID,
+		arg.Boot,
+		arg.Pid,
+		arg.Started,
+		arg.Leader,
+	)
+	return err
+}
+
+const insertRunner = `-- name: InsertRunner :exec
+insert into runners (id, session_id, secret_sum, boot, pid, started, leader, runtime_session)
+values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+`
+
+type InsertRunnerParams struct {
+	ID             string
+	SessionID      string
+	SecretSum      []byte
+	Boot           string
+	Pid            int64
+	Started        int64
+	Leader         int64
+	RuntimeSession string
+}
+
+func (q *Queries) InsertRunner(ctx context.Context, arg InsertRunnerParams) error {
+	_, err := q.db.ExecContext(ctx, insertRunner,
+		arg.ID,
+		arg.SessionID,
+		arg.SecretSum,
+		arg.Boot,
+		arg.Pid,
+		arg.Started,
+		arg.Leader,
+		arg.RuntimeSession,
+	)
+	return err
+}
+
+const insertSessionToken = `-- name: InsertSessionToken :exec
+insert into session_tokens (sum, session_id) values (?1, ?2)
+`
+
+type InsertSessionTokenParams struct {
+	Sum       []byte
+	SessionID string
+}
+
+func (q *Queries) InsertSessionToken(ctx context.Context, arg InsertSessionTokenParams) error {
+	_, err := q.db.ExecContext(ctx, insertSessionToken, arg.Sum, arg.SessionID)
+	return err
+}
+
 const insertTag = `-- name: InsertTag :exec
 insert into event_tags (tag, position)
 values (?1, ?2)
@@ -79,5 +251,208 @@ type InsertTagParams struct {
 
 func (q *Queries) InsertTag(ctx context.Context, arg InsertTagParams) error {
 	_, err := q.db.ExecContext(ctx, insertTag, arg.Tag, arg.Position)
+	return err
+}
+
+const listOpenTurns = `-- name: ListOpenTurns :many
+select turn_id, runner_id, stopped_by from open_turns
+`
+
+func (q *Queries) ListOpenTurns(ctx context.Context) ([]OpenTurn, error) {
+	rows, err := q.db.QueryContext(ctx, listOpenTurns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []OpenTurn
+	for rows.Next() {
+		var i OpenTurn
+		if err := rows.Scan(&i.TurnID, &i.RunnerID, &i.StoppedBy); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProcessGroups = `-- name: ListProcessGroups :many
+select runner_id, tool_call_id, session_id, boot, pid, started, leader, ended from process_groups
+`
+
+func (q *Queries) ListProcessGroups(ctx context.Context) ([]ProcessGroup, error) {
+	rows, err := q.db.QueryContext(ctx, listProcessGroups)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ProcessGroup
+	for rows.Next() {
+		var i ProcessGroup
+		if err := rows.Scan(
+			&i.RunnerID,
+			&i.ToolCallID,
+			&i.SessionID,
+			&i.Boot,
+			&i.Pid,
+			&i.Started,
+			&i.Leader,
+			&i.Ended,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRunners = `-- name: ListRunners :many
+select id, session_id, secret_sum, boot, pid, started, leader, runtime_session, last_seq from runners order by id
+`
+
+func (q *Queries) ListRunners(ctx context.Context) ([]Runner, error) {
+	rows, err := q.db.QueryContext(ctx, listRunners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Runner
+	for rows.Next() {
+		var i Runner
+		if err := rows.Scan(
+			&i.ID,
+			&i.SessionID,
+			&i.SecretSum,
+			&i.Boot,
+			&i.Pid,
+			&i.Started,
+			&i.Leader,
+			&i.RuntimeSession,
+			&i.LastSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSessionTokens = `-- name: ListSessionTokens :many
+select sum, session_id from session_tokens
+`
+
+func (q *Queries) ListSessionTokens(ctx context.Context) ([]SessionToken, error) {
+	rows, err := q.db.QueryContext(ctx, listSessionTokens)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SessionToken
+	for rows.Next() {
+		var i SessionToken
+		if err := rows.Scan(&i.Sum, &i.SessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const servedFile = `-- name: ServedFile :one
+select cast(coalesce(max(file), '') as text) as file from served_file
+`
+
+func (q *Queries) ServedFile(ctx context.Context) (string, error) {
+	row := q.db.QueryRowContext(ctx, servedFile)
+	var file string
+	err := row.Scan(&file)
+	return file, err
+}
+
+const setOpenTurnRunner = `-- name: SetOpenTurnRunner :exec
+update open_turns set runner_id = ?1 where turn_id = ?2
+`
+
+type SetOpenTurnRunnerParams struct {
+	RunnerID string
+	TurnID   string
+}
+
+func (q *Queries) SetOpenTurnRunner(ctx context.Context, arg SetOpenTurnRunnerParams) error {
+	_, err := q.db.ExecContext(ctx, setOpenTurnRunner, arg.RunnerID, arg.TurnID)
+	return err
+}
+
+const setOpenTurnStopped = `-- name: SetOpenTurnStopped :exec
+update open_turns set stopped_by = ?1 where turn_id = ?2
+`
+
+type SetOpenTurnStoppedParams struct {
+	StoppedBy string
+	TurnID    string
+}
+
+func (q *Queries) SetOpenTurnStopped(ctx context.Context, arg SetOpenTurnStoppedParams) error {
+	_, err := q.db.ExecContext(ctx, setOpenTurnStopped, arg.StoppedBy, arg.TurnID)
+	return err
+}
+
+const setRunnerRuntimeSession = `-- name: SetRunnerRuntimeSession :exec
+update runners set runtime_session = ?1 where id = ?2
+`
+
+type SetRunnerRuntimeSessionParams struct {
+	RuntimeSession string
+	ID             string
+}
+
+func (q *Queries) SetRunnerRuntimeSession(ctx context.Context, arg SetRunnerRuntimeSessionParams) error {
+	_, err := q.db.ExecContext(ctx, setRunnerRuntimeSession, arg.RuntimeSession, arg.ID)
+	return err
+}
+
+const setRunnerSeq = `-- name: SetRunnerSeq :exec
+update runners set last_seq = ?1 where id = ?2
+`
+
+type SetRunnerSeqParams struct {
+	LastSeq int64
+	ID      string
+}
+
+func (q *Queries) SetRunnerSeq(ctx context.Context, arg SetRunnerSeqParams) error {
+	_, err := q.db.ExecContext(ctx, setRunnerSeq, arg.LastSeq, arg.ID)
+	return err
+}
+
+const setServedFile = `-- name: SetServedFile :exec
+insert into served_file (only, file) values (1, ?1) on conflict do update set file = excluded.file
+`
+
+func (q *Queries) SetServedFile(ctx context.Context, file string) error {
+	_, err := q.db.ExecContext(ctx, setServedFile, file)
 	return err
 }

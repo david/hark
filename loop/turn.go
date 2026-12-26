@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"hark/core"
 	"hark/events"
@@ -25,9 +26,12 @@ func (m *Manager) runTurn(w *worker) {
 	}
 	m.sendContextChanges(w)
 	var started start_turn.Started
+	store := m.cfg.Store.With(func(ctx context.Context, q *core.Queries) error {
+		return q.InsertOpenTurn(ctx, turnID.String())
+	})
 	err = m.record(w.ctx, func(context.Context) (err error) {
 		// With the turn's own context, so that a stop or a kill can't start it.
-		started, err = start_turn.Handle(w.ctx, m.cfg.Store, core.SystemActor(), core.NoClient(), command)
+		started, err = start_turn.Handle(w.ctx, store, core.SystemActor(), core.NoClient(), command)
 		return err
 	}, "recording", "turn start", "session", w.sessionID)
 	switch {
@@ -39,24 +43,41 @@ func (m *Manager) runTurn(w *worker) {
 		return
 	}
 	window := m.takeWindow(started.Messages)
+	w.started = &started
 	m.mu.Lock()
 	w.turnStarted = true
 	m.mu.Unlock()
-	var outcome end_turn.Outcome
-	if m.stoppedBy(w) == nil {
-		outcome = m.drive(w, started, window)
-	} else {
-		outcome = end_turn.Outcome{StopReason: events.NoStopReason().String(), Usage: events.NoUsage()}
+	m.finishTurn(w, window)
+}
+
+// finishTurn has a turn that started run, and records its end, unless it is left to the next server.
+func (m *Manager) finishTurn(w *worker, window core.WindowID) {
+	said := said{outcome: runner.Outcome{StopReason: events.NoStopReason().String()}}
+	if m.stoppedBy(w) == nil || w.runner != nil {
+		var err error
+		if said, err = m.drive(w, window); err != nil {
+			if m.isLeaving() {
+				w.unsaved = errAgain
+				return
+			}
+			said.outcome = runner.Outcome{Errors: []string{err.Error()}, StopReason: events.NoStopReason().String(), Received: errors.As(err, &diedError{}) && m.answered(w.sessionID, w.turn)}
+		}
 	}
+	outcome := outcomeOf(said.outcome)
 	by := caller{core.SystemActor(), core.NoClient()}
 	switch stopper := m.ending(w); {
 	case stopper != nil:
 		by = *stopper
 		outcome.Reason, outcome.Errors = events.TurnInterrupted, nil
-	case w.ctx.Err() != nil:
+	case w.ctx.Err() != nil && !m.isLeaving():
 		outcome.Reason, outcome.Errors = events.TurnFailed, []string{serverStopped}
 	}
-	m.endTurn(w.sessionID, turnID, outcome, by)
+	w.unsaved = m.endTurn(w.sessionID, w.turn, outcome, by, func(ctx context.Context, q *core.Queries) error {
+		if said.seq == 0 {
+			return nil
+		}
+		return q.SetRunnerSeq(ctx, core.SetRunnerSeqParams{ID: w.runner.id, LastSeq: said.seq})
+	})
 }
 
 // cannotStart holds the worker for a while: the message still waits, so the next turn is tried as soon as it is gone.
@@ -98,31 +119,51 @@ func (m *Manager) inputImages(ctx context.Context, refs events.ImageList) ([]run
 	return images, nil
 }
 
-// drive has the session's runner run the turn. A second runner takes over from one whose runtime takes no more turns, such
-// as one whose process stopped.
-func (m *Manager) drive(w *worker, started start_turn.Started, window core.WindowID) end_turn.Outcome {
-	var turn *runner.Turn
+// drive has a runner run the turn: the one that has it, or else the session's. Another takes over from one whose runtime
+// takes no more turns, such as one whose process stopped. It fails when the turn didn't run to its end.
+func (m *Manager) drive(w *worker, window core.WindowID) (said, error) {
+	if w.runner != nil {
+		said, err := m.listen(w, w.runner)
+		if err != nil || !said.closed {
+			return said, err
+		}
+	}
+	var order *runner.Turn
 	for range 2 {
+		started, err := m.startedOf(w)
+		if err != nil {
+			return said{}, err
+		}
 		r, err := m.sessionRunner(w.ctx, w.sessionID, w.turn, started.Number)
-		if err == nil && turn == nil {
-			turn, err = m.turnOrder(w, started, window)
+		if err == nil && order == nil {
+			order, err = m.turnOrder(w, started, window)
+		}
+		if err == nil {
+			err = m.give(w, r, order)
 		}
 		if err != nil {
-			return failed(err.Error())
+			return said{}, err
 		}
-		m.give(w, r, turn)
 		said, err := m.listen(w, r)
-		if err != nil {
-			outcome := failed(err.Error())
-			outcome.Received = m.answered(w.sessionID, w.turn)
-			return outcome
-		}
-		if !said.closed {
-			return outcomeOf(said.outcome)
+		if err != nil || !said.closed {
+			return said, err
 		}
 		m.replace(r)
 	}
-	return failed(runtimes.ErrClosed.Error())
+	return said{}, runtimes.ErrClosed
+}
+
+// startedOf reads from the log what the last server knew when it started the turn.
+func (m *Manager) startedOf(w *worker) (start_turn.Started, error) {
+	if w.started != nil {
+		return *w.started, nil
+	}
+	var started start_turn.Started
+	err := m.record(w.ctx, func(ctx context.Context) (err error) {
+		started, err = start_turn.Open(ctx, m.cfg.Store, w.sessionID)
+		return err
+	}, "reading", "an open turn", "session", w.sessionID, "turn", w.turn)
+	return started, err
 }
 
 func (m *Manager) turnOrder(w *worker, started start_turn.Started, window core.WindowID) (*runner.Turn, error) {
@@ -146,10 +187,25 @@ func (m *Manager) turnOrder(w *worker, started start_turn.Started, window core.W
 	return turn, nil
 }
 
+// diedError is a turn's error when its runner is gone without a word on it.
+type diedError struct{ err error }
+
+func (e diedError) Error() string {
+	if errors.Is(e.err, errGoneBefore) {
+		return serverStopped
+	}
+	return "the process that ran the turn died: " + cmp.Or(e.err, errors.New("it exited")).Error()
+}
+
 // listen waits for the runner's word on the turn. Once the worker is to stop, the runner is told to, and killed if it
-// doesn't.
+// doesn't. A runner of the last server may not have the turn yet, as that server died just before it could pass it on.
 func (m *Manager) listen(w *worker, r *liveRunner) (said, error) {
 	stopped := w.ctx.Done()
+	var connected <-chan struct{}
+	var late <-chan time.Time
+	if r.adopted {
+		connected, late = r.connected, time.After(m.cfg.ConnectTimeout)
+	}
 	for {
 		select {
 		case s := <-w.said:
@@ -160,12 +216,46 @@ func (m *Manager) listen(w *worker, r *liveRunner) (said, error) {
 				return s, nil
 			default:
 			}
-			return said{}, fmt.Errorf("the process that ran the turn died: %w", cmp.Or(r.err, errors.New("it exited")))
+			return said{}, diedError{r.err}
+		case <-connected:
+			connected, late = nil, nil
+			if err := m.giveAgain(w, r); err != nil {
+				return said{}, err
+			}
+		case <-late:
+			m.cfg.Log.Warn("a session's runner didn't connect after a restart, so it is killed", "session", w.sessionID)
+			r.process.Kill()
+			late = nil
+		case <-m.leaving:
+			return said{}, errAgain
 		case <-stopped:
+			if m.isLeaving() {
+				return said{}, errAgain
+			}
 			stopped = nil
+			m.mu.Lock()
 			m.end(r)
+			m.mu.Unlock()
 		}
 	}
+}
+
+func (m *Manager) giveAgain(w *worker, r *liveRunner) error {
+	m.mu.Lock()
+	has := r.has == r.turn
+	m.mu.Unlock()
+	if has {
+		return nil
+	}
+	started, err := m.startedOf(w)
+	if err != nil {
+		return err
+	}
+	order, err := m.turnOrder(w, started, core.WindowID{})
+	if err != nil {
+		return err
+	}
+	return m.give(w, r, order)
 }
 
 func outcomeOf(o runner.Outcome) end_turn.Outcome {
@@ -190,26 +280,23 @@ func outcomeOf(o runner.Outcome) end_turn.Outcome {
 	return outcome
 }
 
-func failed(why string) end_turn.Outcome {
-	return end_turn.Outcome{
-		Reason:     events.TurnFailed,
-		Errors:     []string{why},
-		StopReason: events.NoStopReason().String(),
-		Usage:      events.NoUsage(),
-	}
-}
-
 // endTurn records the turn's end, or a simpler one when it can't be recorded as it is: without an end the session would
 // never start another turn.
-func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end_turn.Outcome, by caller) {
+func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end_turn.Outcome, by caller, also func(context.Context, *core.Queries) error) error {
 	now := m.cfg.Now()
+	store := m.cfg.Store.With(func(ctx context.Context, q *core.Queries) error {
+		if err := q.DeleteOpenTurn(ctx, turnID.String()); err != nil {
+			return err
+		}
+		return also(ctx, q)
+	})
 	end := func(outcome end_turn.Outcome) error {
 		command, err := end_turn.Parse(id, turnID, outcome, now)
 		if err != nil {
 			return err
 		}
 		return m.record(m.ctx, func(ctx context.Context) error {
-			return end_turn.Handle(ctx, m.cfg.Store, by.actor, by.client, command)
+			return end_turn.Handle(ctx, store, by.actor, by.client, command)
 		}, "recording", "turn end", "session", id, "turn", turnID)
 	}
 	err := end(outcome)
@@ -226,6 +313,7 @@ func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end
 	if err != nil {
 		m.cfg.Log.Error("ending a turn failed", "session", id, "turn", turnID, "err", err)
 	}
+	return err
 }
 
 func usage(u runtimes.Usage) (events.Usage, error) {

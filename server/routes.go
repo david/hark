@@ -716,7 +716,7 @@ func (a *api) interruptSession(w http.ResponseWriter, r *http.Request, c caller)
 	writeJSON(w, http.StatusOK, struct {
 		SessionID   events.SessionID `json:"sessionId"`
 		Interrupted bool             `json:"interrupted"`
-	}{id, a.manager.Interrupt(id, c.actor, c.client)})
+	}{id, a.manager.Interrupt(r.Context(), id, c.actor, c.client)})
 	return nil
 }
 

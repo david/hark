@@ -18,6 +18,8 @@ type coalescer struct {
 	buffers  []*buffer
 	timer    *time.Timer
 	errs     []string
+	// sum and last are the usage of the messages that were recorded as completed.
+	sum, last runtimes.Usage
 }
 
 type buffer struct {
@@ -67,15 +69,25 @@ func (c *coalescer) blockEnded(call string) {
 	c.arm()
 }
 
-// completed says whether the message was recorded as completed, so that its usage counts.
-func (c *coalescer) completed(event runtimes.Event) bool {
+func (c *coalescer) completed(event runtimes.Event) {
 	c.flushCall(event.CallID)
 	c.arm()
-	err := c.turn.record(Record{Type: RecordMessageCompleted, MessageID: c.message(event.CallID), Event: &event})
-	if err != nil && !refused(err) {
-		c.errs = append(c.errs, "recording a reply failed: "+err.Error())
+	failed := c.unless("recording a reply failed")
+	c.turn.later(Record{Type: RecordMessageCompleted, MessageID: c.message(event.CallID), Event: &event}, func(err error) {
+		if err == nil {
+			c.sum, c.last = c.sum.Plus(event.Usage), event.Usage
+		}
+		failed(err)
+	})
+}
+
+// unless adds what went wrong with a record to the turn's errors.
+func (c *coalescer) unless(what string) func(error) {
+	return func(err error) {
+		if err != nil && !refused(err) {
+			c.errs = append(c.errs, what+": "+err.Error())
+		}
 	}
-	return err == nil
 }
 
 func (c *coalescer) due() {
@@ -109,10 +121,7 @@ func (c *coalescer) flush(b *buffer) {
 	}
 	text := b.text.String()
 	b.text.Reset()
-	err := c.turn.record(Record{Type: RecordText, MessageID: c.message(b.call), Text: text, Thinking: b.kind == runtimes.KindThinking})
-	if err != nil && !refused(err) {
-		c.errs = append(c.errs, "recording a reply failed: "+err.Error())
-	}
+	c.turn.later(Record{Type: RecordText, MessageID: c.message(b.call), Text: text, Thinking: b.kind == runtimes.KindThinking}, c.unless("recording a reply failed"))
 }
 
 func (c *coalescer) arm() {

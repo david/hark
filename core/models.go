@@ -3,3 +3,37 @@
 //   sqlc v1.31.1
 
 package core
+
+type OpenTurn struct {
+	TurnID    string
+	RunnerID  string
+	StoppedBy string
+}
+
+type ProcessGroup struct {
+	RunnerID   string
+	ToolCallID string
+	SessionID  string
+	Boot       string
+	Pid        int64
+	Started    int64
+	Leader     int64
+	Ended      int64
+}
+
+type Runner struct {
+	ID             string
+	SessionID      string
+	SecretSum      []byte
+	Boot           string
+	Pid            int64
+	Started        int64
+	Leader         int64
+	RuntimeSession string
+	LastSeq        int64
+}
+
+type SessionToken struct {
+	Sum       []byte
+	SessionID string
+}
