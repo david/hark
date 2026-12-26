@@ -72,9 +72,7 @@ func (s *session) spawn(start start) (*proc, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, s.startError(err)
 	}
-	if s.spec.Started != nil {
-		s.spec.Started(cmd.Process.Pid)
-	}
+	s.host.Started(cmd.Process.Pid)
 	go p.read(stdout)
 	return p, nil
 }

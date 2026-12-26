@@ -6,14 +6,14 @@ import (
 	"fmt"
 	"strings"
 
-	"hark/runtimes"
+	"hark/runner/protocol"
 )
 
 type step struct {
 	kind string
 	text string
 	// calls run at the same time.
-	calls []runtimes.BashCall
+	calls []protocol.BashCall
 }
 
 type turn []step
@@ -81,7 +81,7 @@ func parseStep(line string) (step, error) {
 		if !strings.HasPrefix(arg, "[") {
 			arg = "[" + arg + "]"
 		}
-		var calls []runtimes.BashCall
+		var calls []protocol.BashCall
 		if err := json.Unmarshal([]byte(arg), &calls, json.RejectUnknownMembers(true)); err != nil {
 			return step{}, fmt.Errorf("bash needs {\"command\",\"description\",\"env\",\"stdin\"}, or an array of them: %w", err)
 		}

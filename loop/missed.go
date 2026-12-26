@@ -7,7 +7,7 @@ import (
 
 	"hark/events"
 	"hark/messages/send_message"
-	"hark/runtimes"
+	"hark/runner/protocol"
 	"hark/turns/start_turn"
 )
 
@@ -41,22 +41,22 @@ func toldAgainNote(reason events.TurnEndReason) string {
 
 // missedTurns is what the runtime may never have received, for it to tell the model before the new messages: all of it,
 // but for what would fill the model's context or make the message too big, and then the text says how to read the rest.
-func (m *Manager) missedTurns(w *worker, lost []start_turn.Turn, added []runtimes.InputMessage) []runtimes.MissedTurn {
+func (m *Manager) missedTurns(w *worker, lost []start_turn.Turn, added []protocol.InputMessage) []protocol.MissedTurn {
 	room := send_message.MaxMessageImageBytes
 	for _, message := range added {
 		for _, image := range message.Images {
 			room -= len(image.Data)
 		}
 	}
-	missed := make([]runtimes.MissedTurn, len(lost))
+	missed := make([]protocol.MissedTurn, len(lost))
 	texts := make([]*checkpointTurn, len(lost))
 	for i, turn := range slices.Backward(lost) {
 		others := slices.ContainsFunc(turn.Messages, func(m events.MessageReceived) bool { return tellsNews(m.From) })
-		missed[i] = runtimes.MissedTurn{Number: turn.Number, Note: lostNote(turn.Reason, others), Messages: make([]runtimes.InputMessage, len(turn.Messages))}
+		missed[i] = protocol.MissedTurn{Number: turn.Number, Note: lostNote(turn.Reason, others), Messages: make([]protocol.InputMessage, len(turn.Messages))}
 		texts[i] = &checkpointTurn{items: make([]*checkpointItem, len(turn.Messages))}
 		for j, message := range slices.Backward(turn.Messages) {
 			images, note := m.missedImages(w, message.Images, &room)
-			missed[i].Messages[j] = runtimes.InputMessage{MessageID: message.MessageID.String(), From: message.From.String(), Images: images}
+			missed[i].Messages[j] = protocol.InputMessage{MessageID: message.MessageID.String(), From: message.From.String(), Images: images}
 			text := message.Text.String()
 			short := clipTo(text, fmt.Sprintf("\n[cut off here; read all of it with: hark message read --session \"$HARK_SESSION_ID\" | jq -r '.[] | select(.messageId == \"%s\") | .text']", message.MessageID))
 			texts[i].items[j] = &checkpointItem{kind: messageItem, text: text + note, short: short + note}
@@ -72,7 +72,7 @@ func (m *Manager) missedTurns(w *worker, lost []start_turn.Turn, added []runtime
 	if dropped == 0 {
 		return missed
 	}
-	return append([]runtimes.MissedTurn{{
+	return append([]protocol.MissedTurn{{
 		Number: lost[dropped-1].Number,
 		Note:   fmt.Sprintf("The %d oldest of these turns are left out, as they were too long. Read them with: hark message read --session \"$HARK_SESSION_ID\"", dropped),
 	}}, missed[dropped:]...)
@@ -80,8 +80,8 @@ func (m *Manager) missedTurns(w *worker, lost []start_turn.Turn, added []runtime
 
 // missedImages loads a message's images, the last first, while there is room. One that is left out, or can't be loaded,
 // is named with how to get it: it must not fail the turn.
-func (m *Manager) missedImages(w *worker, refs events.ImageList, room *int) ([]runtimes.InputImage, string) {
-	var images []runtimes.InputImage
+func (m *Manager) missedImages(w *worker, refs events.ImageList, room *int) ([]protocol.InputImage, string) {
+	var images []protocol.InputImage
 	var left []string
 	for _, ref := range slices.Backward(refs.Images()) {
 		size := int(ref.Size.Int())
@@ -89,7 +89,7 @@ func (m *Manager) missedImages(w *worker, refs events.ImageList, room *int) ([]r
 			image, err := m.cfg.Store.Image(w.ctx, ref.ID.String())
 			if err == nil {
 				*room -= size
-				images = append(images, runtimes.InputImage{Number: ref.Number.Int(), MediaType: image.MediaType, Data: image.Data})
+				images = append(images, protocol.InputImage{Number: ref.Number.Int(), MediaType: image.MediaType, Data: image.Data})
 				continue
 			}
 			m.cfg.Log.Warn("loading an image of a lost message failed", "session", w.sessionID, "image", ref.ID, "err", err)

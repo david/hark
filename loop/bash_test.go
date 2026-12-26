@@ -13,24 +13,25 @@ import (
 	"hark/harktest"
 	"hark/harktest/storetest"
 	"hark/runner"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
 // earlyCloser breaks the Turn contract: it closes its channel while its bash call still runs.
 type earlyCloser struct{}
 
-func (earlyCloser) Open(_ context.Context, _ runtimes.SessionSpec, tools runtimes.Tools) (runtimes.Session, error) {
-	return earlySession{tools}, nil
+func (earlyCloser) Open(_ context.Context, _ protocol.Session, host runtimes.Host) (runtimes.Session, error) {
+	return earlySession{host}, nil
 }
 
-type earlySession struct{ tools runtimes.Tools }
+type earlySession struct{ host runtimes.Host }
 
-func (s earlySession) Turn(ctx context.Context, _ runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s earlySession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan runtimes.Event, error) {
 	out := make(chan runtimes.Event)
 	started := make(chan struct{})
 	go func() {
 		close(started)
-		s.tools.Bash(ctx, runtimes.BashCall{Command: "echo hi", Description: "Say hi"})
+		s.host.Bash(ctx, protocol.BashCall{Command: "echo hi", Description: "Say hi"})
 	}()
 	go func() {
 		defer close(out)
@@ -58,7 +59,7 @@ func TestABashResultIsRecordedBeforeTheTurnEndsEvenIfTheRuntimeClosesFirst(t *te
 		NewID:      harktest.IDs(),
 		Now:        time.Now,
 		Log:        slog.New(slog.DiscardHandler),
-		Middleware: []executor.Entry{{Sh: `sleep 0.5; echo '{"exitCode":0,"stdout":"hi\n","stderr":""}'`}},
+		Middleware: []protocol.Middleware{{Sh: `sleep 0.5; echo '{"exitCode":0,"stdout":"hi\n","stderr":""}'`}},
 		MaxOutput:  1 << 20,
 	}, earlyCloser{})
 	message(t, store, 1)
@@ -72,9 +73,9 @@ func TestABashResultIsRecordedBeforeTheTurnEndsEvenIfTheRuntimeClosesFirst(t *te
 // slowToStop is a runner's server whose word to stop takes a while.
 type slowToStop struct{ direct }
 
-func (s slowToStop) Orders(ctx context.Context, turn string, obey func(runner.Order) error) error {
-	return s.direct.Orders(ctx, turn, func(order runner.Order) error {
-		if order.Type == runner.OrderStop {
+func (s slowToStop) Orders(ctx context.Context, turn string, obey func(protocol.Order) error) error {
+	return s.direct.Orders(ctx, turn, func(order protocol.Order) error {
+		if order.Type == protocol.OrderStop {
 			time.Sleep(500 * time.Millisecond)
 		}
 		return obey(order)
@@ -91,9 +92,9 @@ func TestACommandOfAKilledSessionIsInterruptedHoweverLateItsRunnerKnows(t *testi
 		NewID:      harktest.IDs(),
 		Now:        time.Now,
 		Log:        slog.New(slog.DiscardHandler),
-		Middleware: []executor.Entry{{Sh: "exec sleep 600"}},
+		Middleware: []protocol.Middleware{{Sh: "exec sleep 600"}},
 		MaxOutput:  1 << 20,
-		Launch: func(start runner.Start, note func(executor.ProcessID) error) (Process, error) {
+		Launch: func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
 			<-started
 			if err := note(executor.ProcessID{}); err != nil {
 				return nil, err

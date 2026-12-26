@@ -8,7 +8,7 @@ import (
 	"syscall"
 
 	"hark/executor"
-	"hark/runner"
+	"hark/runner/protocol"
 )
 
 // Command is what Launch runs hark with; hark then calls Main.
@@ -21,8 +21,8 @@ type Process struct {
 // Launch starts a runner from the program that this process runs, even if its file has been replaced since: the two
 // understand each other. env is what the runner's commands and runtime inherit, and log gets what it logs. The runner does
 // nothing before started has returned, and is ended if that fails: so no runner is at work that the server didn't note.
-func Launch(start runner.Start, env []string, log *os.File, started func(executor.ProcessID) error) (*Process, error) {
-	data, err := runner.Encode(start)
+func Launch(start protocol.Start, env []string, log *os.File, started func(executor.ProcessID) error) (*Process, error) {
+	data, err := protocol.Encode(start)
 	if err != nil {
 		return nil, err
 	}

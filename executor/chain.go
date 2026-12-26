@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"hark/runner/protocol"
 )
 
 const (
@@ -26,12 +28,7 @@ type Chain struct {
 	Started   func(pgid int)
 }
 
-type Entry struct {
-	Program string
-	Sh      string
-}
-
-func ChainArgv(entries []Entry, inner []string) []string {
+func ChainArgv(entries []protocol.Middleware, inner []string) []string {
 	argv := inner
 	for _, entry := range slices.Backward(entries) {
 		if entry.Sh != "" {

@@ -18,6 +18,7 @@ import (
 
 	"hark/client"
 	"hark/runner"
+	"hark/runner/protocol"
 	"hark/runtimes"
 	"hark/runtimes/claudecode"
 	"hark/runtimes/scripted"
@@ -32,8 +33,8 @@ func Main(stdin io.Reader, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var start runner.Start
-	if err := runner.Decode(data, &start); err != nil {
+	var start protocol.Start
+	if err := protocol.Decode(data, &start); err != nil {
 		return fmt.Errorf("hark starts runners itself; this one's start could not be read: %w", err)
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
@@ -48,7 +49,7 @@ func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runt
 	switch name {
 	case "claude-code":
 		var cfg claudecode.Config
-		if err := runner.Decode(settings, &cfg); err != nil {
+		if err := protocol.Decode(settings, &cfg); err != nil {
 			return nil, fmt.Errorf("the claude-code runtime's settings: %w", err)
 		}
 		cfg.Log = log
@@ -61,12 +62,12 @@ func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runt
 
 // server is whichever server is on the runner's socket.
 type server struct {
-	start runner.Start
+	start protocol.Start
 	http  *http.Client
 }
 
 func (s server) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, "http://hark/runners/"+s.start.ID+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, "http://hark"+protocol.PathFor(path, s.start.ID), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
@@ -90,8 +91,8 @@ func (s server) request(ctx context.Context, method, path string, body []byte) (
 	return resp, nil
 }
 
-func (s server) Orders(ctx context.Context, turn string, obey func(runner.Order) error) error {
-	resp, err := s.request(ctx, http.MethodGet, "/orders?turn="+url.QueryEscape(turn), nil)
+func (s server) Orders(ctx context.Context, turn string, obey func(protocol.Order) error) error {
+	resp, err := s.request(ctx, http.MethodGet, protocol.OrdersPath+"?"+url.Values{protocol.TurnParameter: {turn}}.Encode(), nil)
 	if err != nil {
 		return err
 	}
@@ -102,8 +103,8 @@ func (s server) Orders(ctx context.Context, turn string, obey func(runner.Order)
 		if err != nil {
 			return fmt.Errorf("the server is gone: %w", err)
 		}
-		var order runner.Order
-		if err := runner.Decode(data, &order); err != nil {
+		var order protocol.Order
+		if err := protocol.Decode(data, &order); err != nil {
 			return err
 		}
 		if err := obey(order); err != nil {
@@ -112,17 +113,17 @@ func (s server) Orders(ctx context.Context, turn string, obey func(runner.Order)
 	}
 }
 
-func (s server) Record(ctx context.Context, record runner.Record) error {
-	data, err := runner.Encode(record)
+func (s server) Record(ctx context.Context, record protocol.Record) error {
+	data, err := protocol.Encode(record)
 	if err != nil {
 		return err
 	}
-	resp, err := s.request(ctx, http.MethodPost, "/records", data)
+	resp, err := s.request(ctx, http.MethodPost, protocol.RecordsPath, data)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	var answer runner.Answer
+	var answer protocol.Answer
 	if err := json.UnmarshalRead(resp.Body, &answer); err != nil {
 		return err
 	}

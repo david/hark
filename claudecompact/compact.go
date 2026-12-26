@@ -22,7 +22,7 @@ import (
 
 	"hark/client"
 	"hark/config"
-	"hark/runtimes"
+	"hark/runner/protocol"
 	"hark/runtimes/claudecode"
 )
 
@@ -65,7 +65,7 @@ type compacted struct {
 	SessionID        string         `json:"sessionId"`
 	RuntimeSessionID string         `json:"runtimeSessionId"`
 	UpTo             int64          `json:"upTo"`
-	Usage            runtimes.Usage `json:"usage"`
+	Usage            protocol.Usage `json:"usage"`
 	CostUSD          float64        `json:"costUsd"`
 	Position         int64          `json:"position"`
 }
@@ -239,13 +239,13 @@ func compactCopy(ctx context.Context, claude *claudecode.Runtime, session client
 			err = errors.New("the compaction was stopped")
 		}
 	}()
-	copied, err := claude.Copy(ctx, runtimes.SessionSpec{
+	copied, err := claude.Copy(ctx, protocol.Session{
 		SessionID:    session.SessionID,
 		Model:        session.Model,
 		Effort:       session.Effort,
 		Cwd:          session.Cwd,
 		SystemPrompt: session.SystemPrompt,
-		Resume:       runtimes.Resume{RuntimeSessionID: session.RuntimeSession.ID},
+		Resume:       protocol.Resume{RuntimeSessionID: session.RuntimeSession.ID},
 	})
 	if err != nil {
 		return err

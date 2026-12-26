@@ -12,6 +12,7 @@ import (
 	"time"
 	"uuid"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -22,9 +23,9 @@ const (
 )
 
 type session struct {
-	rt    *Runtime
-	spec  runtimes.SessionSpec
-	tools runtimes.Tools
+	rt   *Runtime
+	spec protocol.Session
+	host runtimes.Host
 
 	mu       sync.Mutex
 	proc     *proc
@@ -62,7 +63,7 @@ type start struct {
 // errRefused is claude exiting before it answered initialize, as it does when it can't resume a session.
 var errRefused = errors.New("claude exited before it started")
 
-func (s *session) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
 	s.mu.Lock()
 	closed := s.closed || s.started && (s.proc == nil || s.proc.exited())
 	if !closed {
@@ -80,7 +81,7 @@ func (s *session) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runti
 	return events, nil
 }
 
-func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- runtimes.Event) {
+func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- runtimes.Event) {
 	send := func(e runtimes.Event) bool {
 		select {
 		case events <- e:
@@ -116,14 +117,14 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, events chan<- 
 		return
 	}
 	var before []string
-	var named []runtimes.InputImage
+	var named []protocol.InputImage
 	if opening != nil {
 		before = []string{opening.note, opening.told}
 	}
 	if opening != nil && opening.told != "" {
 		// It tells of the turns before the one this session was opened for, but only names their images. One lost since
 		// then isn't in it.
-		in.Missed = slices.DeleteFunc(slices.Clone(in.Missed), func(t runtimes.MissedTurn) bool {
+		in.Missed = slices.DeleteFunc(slices.Clone(in.Missed), func(t protocol.MissedTurn) bool {
 			if t.Number >= s.spec.Resume.Before {
 				return false
 			}
@@ -430,7 +431,7 @@ type textBlock struct {
 // saves the images to, numbered differently, and the sentence keeps the two from reading as one numbering.
 // before are the texts that go first, empty ones left out, followed by the images they name that the model may have
 // missed; turns that they don't tell of come after them.
-func newUserLine(in runtimes.TurnInput, before []string, named ...runtimes.InputImage) userLine {
+func newUserLine(in protocol.TurnInput, before []string, named ...protocol.InputImage) userLine {
 	var content []contentBlock
 	for _, text := range before {
 		if text != "" {
@@ -454,7 +455,7 @@ func newUserLine(in runtimes.TurnInput, before []string, named ...runtimes.Input
 	return userLine{Type: "user", UUID: in.TurnID, Message: userMessage{Role: "user", Content: content}, ClientComposed: true}
 }
 
-func imageContent(image runtimes.InputImage) []contentBlock {
+func imageContent(image protocol.InputImage) []contentBlock {
 	return []contentBlock{
 		{Type: "text", Text: fmt.Sprintf("The next image is [image %d].", image.Number)},
 		{Type: "image", Source: &imageSource{Type: "base64", MediaType: image.MediaType, Data: image.Data}},
@@ -465,7 +466,7 @@ const missedIntro = `These earlier messages may not have reached you. They are i
 sent; the new messages follow.`
 
 // missedContent is one tagged text with the turns the model may have missed, then their images.
-func missedContent(missed []runtimes.MissedTurn) []contentBlock {
+func missedContent(missed []protocol.MissedTurn) []contentBlock {
 	if len(missed) == 0 {
 		return nil
 	}

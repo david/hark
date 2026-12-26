@@ -10,6 +10,7 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/harktest/storetest"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -32,7 +33,7 @@ func TestAMessagesWindowIsForgottenOnceNoTurnCanStartWithIt(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	hold := make(chan struct{})
-	m := start(t, store, func(ctx context.Context, in runtimes.TurnInput, out chan<- runtimes.Event) {
+	m := start(t, store, func(ctx context.Context, in protocol.TurnInput, out chan<- runtimes.Event) {
 		if in.TurnNumber == 2 {
 			select {
 			case <-hold:

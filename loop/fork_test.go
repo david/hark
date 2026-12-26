@@ -14,6 +14,7 @@ import (
 	"hark/events"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/runner/protocol"
 	"hark/runtimes"
 	"hark/sessions/fork_session"
 )
@@ -21,25 +22,25 @@ import (
 // recordingRuntime reports a runtime session as Claude Code's does, and records how each was opened.
 type recordingRuntime struct {
 	mu     sync.Mutex
-	opened []runtimes.SessionSpec
+	opened []protocol.Session
 	bound  int
 	// onClose is called when a session is closed, with how it was opened, if set.
-	onClose func(runtimes.SessionSpec)
+	onClose func(protocol.Session)
 	// crash makes the first turn end without an answer.
 	crash bool
 }
 
-func (r *recordingRuntime) Open(_ context.Context, spec runtimes.SessionSpec, _ runtimes.Tools) (runtimes.Session, error) {
+func (r *recordingRuntime) Open(_ context.Context, spec protocol.Session, _ runtimes.Host) (runtimes.Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.opened = append(r.opened, spec)
 	return &recordingSession{r: r, spec: spec}, nil
 }
 
-func (r *recordingRuntime) opens(id string) []runtimes.Resume {
+func (r *recordingRuntime) opens(id string) []protocol.Resume {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var opens []runtimes.Resume
+	var opens []protocol.Resume
 	for _, spec := range r.opened {
 		if spec.SessionID == id {
 			opens = append(opens, spec.Resume)
@@ -50,11 +51,11 @@ func (r *recordingRuntime) opens(id string) []runtimes.Resume {
 
 type recordingSession struct {
 	r      *recordingRuntime
-	spec   runtimes.SessionSpec
+	spec   protocol.Session
 	turned bool
 }
 
-func (s *recordingSession) Turn(ctx context.Context, _ runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s *recordingSession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan runtimes.Event, error) {
 	stream := make(chan runtimes.Event, 2)
 	defer close(stream)
 	resume := s.spec.Resume
@@ -152,7 +153,7 @@ func TestACopyWaitsUntilTheProcessBeforeItIsGoneButNotForever(t *testing.T) {
 			closing, exit := make(chan struct{}, 1), make(chan struct{})
 			store := storetest.NewStore(t)
 			storetest.Given(t, store, storetest.SessionCreated(sessionID))
-			runtime := &recordingRuntime{onClose: func(spec runtimes.SessionSpec) {
+			runtime := &recordingRuntime{onClose: func(spec protocol.Session) {
 				if spec.Resume.RuntimeSessionID == "none" {
 					closing <- struct{}{}
 					<-exit
@@ -193,7 +194,7 @@ func TestACopyWaitsUntilTheProcessBeforeItIsGoneButNotForever(t *testing.T) {
 		exit := make(chan struct{})
 		store := storetest.NewStore(t)
 		storetest.Given(t, store, storetest.SessionCreated(sessionID))
-		runtime := &recordingRuntime{onClose: func(runtimes.SessionSpec) { <-exit }}
+		runtime := &recordingRuntime{onClose: func(protocol.Session) { <-exit }}
 		startForking(t, store, runtime, 50*time.Millisecond)
 		t.Cleanup(func() { close(exit) })
 		say(t, store, session, 1)
@@ -212,7 +213,7 @@ func TestAForkWaitsForTheProcessOfAnArchivedOriginalAndNobodyElseDoes(t *testing
 	store := storetest.NewStore(t)
 	other := storetest.Must(events.ParseSessionID("00000000-0000-7000-b000-000000000001"))
 	storetest.Given(t, store, storetest.SessionCreated(sessionID), storetest.SessionCreated(other.String()))
-	runtime := &recordingRuntime{onClose: func(spec runtimes.SessionSpec) {
+	runtime := &recordingRuntime{onClose: func(spec protocol.Session) {
 		if spec.SessionID == sessionID {
 			closing <- struct{}{}
 			<-exit

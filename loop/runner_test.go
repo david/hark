@@ -14,18 +14,18 @@ import (
 	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
-	"hark/runner"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
 const runnerStopTimeout = 100 * time.Millisecond
 
 // holdRunner starts a session's turn in a runner that the test plays itself.
-func holdRunner(t *testing.T) (*Manager, *core.EventStore, runner.Start, *inProcess) {
+func holdRunner(t *testing.T) (*Manager, *core.EventStore, protocol.Start, *inProcess) {
 	t.Helper()
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
-	starts := make(chan runner.Start, 1)
+	starts := make(chan protocol.Start, 1)
 	ctx, kill := context.WithCancel(context.Background())
 	p := &inProcess{kill: kill, gone: make(chan struct{})}
 	context.AfterFunc(ctx, func() { p.end(errors.New("it crashed")) })
@@ -35,7 +35,7 @@ func holdRunner(t *testing.T) (*Manager, *core.EventStore, runner.Start, *inProc
 		Now:         time.Now,
 		Log:         slog.New(slog.DiscardHandler),
 		StopTimeout: runnerStopTimeout,
-		Launch: func(start runner.Start, note func(executor.ProcessID) error) (Process, error) {
+		Launch: func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
 			if err := note(executor.ProcessID{}); err != nil {
 				return nil, err
 			}
@@ -56,12 +56,12 @@ func holdRunner(t *testing.T) (*Manager, *core.EventStore, runner.Start, *inProc
 }
 
 // nextTurn is the turn that the runner is given after last.
-func nextTurn(t *testing.T, m *Manager, start runner.Start, last string) string {
+func nextTurn(t *testing.T, m *Manager, start protocol.Start, last string) string {
 	t.Helper()
 	var turn string
 	got := errors.New("got it")
-	err := m.Orders(t.Context(), start.ID, start.Secret, last, func(order runner.Order) error {
-		if order.Type != runner.OrderTurn {
+	err := m.Orders(t.Context(), start.ID, start.Secret, last, func(order protocol.Order) error {
+		if order.Type != protocol.OrderTurn {
 			return nil
 		}
 		turn = order.Turn.Input.TurnID
@@ -75,7 +75,7 @@ func nextTurn(t *testing.T, m *Manager, start runner.Start, last string) string 
 
 func TestARecordThatComesAgainIsRecordedOnce(t *testing.T) {
 	m, store, start, p := holdRunner(t)
-	record := runner.Record{Seq: 1, Type: runner.RecordText, TurnID: nextTurn(t, m, start, ""), MessageID: "00000000-0000-7000-9000-000000000200", Text: "so far"}
+	record := protocol.Record{Seq: 1, Type: protocol.RecordText, TurnID: nextTurn(t, m, start, ""), MessageID: "00000000-0000-7000-9000-000000000200", Text: "so far"}
 	for range 2 {
 		if err := m.Record(t.Context(), start.ID, start.Secret, record); err != nil {
 			t.Fatal(err)
@@ -93,10 +93,10 @@ func TestOnlyARunnerWithItsSecretIsServed(t *testing.T) {
 	m, _, start, p := holdRunner(t)
 	defer p.Kill()
 	for _, who := range [][2]string{{start.ID, ""}, {start.ID, "wrong"}, {"other", start.Secret}} {
-		if err := m.Record(t.Context(), who[0], who[1], runner.Record{Seq: 1}); err != ErrUnknownRunner {
+		if err := m.Record(t.Context(), who[0], who[1], protocol.Record{Seq: 1}); err != ErrUnknownRunner {
 			t.Errorf("a record from %q: got %v", who, err)
 		}
-		if err := m.Orders(t.Context(), who[0], who[1], "", func(runner.Order) error { t.Error("got an order"); return nil }); err != ErrUnknownRunner {
+		if err := m.Orders(t.Context(), who[0], who[1], "", func(protocol.Order) error { t.Error("got an order"); return nil }); err != ErrUnknownRunner {
 			t.Errorf("orders for %q: got %v", who, err)
 		}
 	}
@@ -106,9 +106,9 @@ func TestARecordOfAnotherTurnIsRefused(t *testing.T) {
 	m, _, start, p := holdRunner(t)
 	defer p.Kill()
 	nextTurn(t, m, start, "")
-	for i, kind := range []string{runner.RecordText, runner.RecordTurnEnded} {
-		record := runner.Record{Seq: int64(i + 1), Type: kind, TurnID: "00000000-0000-7000-9000-000000000999", MessageID: "00000000-0000-7000-9000-000000000200", Text: "late", Outcome: &runner.Outcome{StopReason: "none"}}
-		if err := m.Record(t.Context(), start.ID, start.Secret, record); !errors.As(err, &runner.Refused{}) {
+	for i, kind := range []string{protocol.RecordText, protocol.RecordTurnEnded} {
+		record := protocol.Record{Seq: int64(i + 1), Type: kind, TurnID: "00000000-0000-7000-9000-000000000999", MessageID: "00000000-0000-7000-9000-000000000200", Text: "late", Outcome: &protocol.Outcome{StopReason: "none"}}
+		if err := m.Record(t.Context(), start.ID, start.Secret, record); !errors.As(err, &protocol.Refused{}) {
 			t.Errorf("%s: got %v, want a refusal", kind, err)
 		}
 	}
@@ -117,7 +117,7 @@ func TestARecordOfAnotherTurnIsRefused(t *testing.T) {
 // closedOnce takes no turn in the first session it opens, as Claude Code's does once its process stopped.
 type closedOnce struct {
 	mu     sync.Mutex
-	opened []runtimes.SessionSpec
+	opened []protocol.Session
 	always bool
 }
 
@@ -126,14 +126,14 @@ type closedSession struct {
 	closed bool
 }
 
-func (c *closedOnce) Open(_ context.Context, spec runtimes.SessionSpec, _ runtimes.Tools) (runtimes.Session, error) {
+func (c *closedOnce) Open(_ context.Context, spec protocol.Session, _ runtimes.Host) (runtimes.Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.opened = append(c.opened, spec)
 	return closedSession{fakeSession{turn: replying}, c.always || len(c.opened) == 1}, nil
 }
 
-func (s closedSession) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s closedSession) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
 	if s.closed {
 		return nil, runtimes.ErrClosed
 	}
@@ -195,7 +195,7 @@ func TestAnInterruptAfterTheRunnersLastWordStopsNoOtherTurn(t *testing.T) {
 	defer p.Kill()
 	first := nextTurn(t, m, start, "")
 	message(t, store, 2)
-	if err := m.Record(t.Context(), start.ID, start.Secret, runner.Record{Seq: 1, Type: runner.RecordTurnEnded, TurnID: first, Outcome: &runner.Outcome{StopReason: "end_turn", Received: true}}); err != nil {
+	if err := m.Record(t.Context(), start.ID, start.Secret, protocol.Record{Seq: 1, Type: protocol.RecordTurnEnded, TurnID: first, Outcome: &protocol.Outcome{StopReason: "end_turn", Received: true}}); err != nil {
 		t.Fatal(err)
 	}
 	await(t, store, "turn-started.v1", 2)
@@ -204,11 +204,11 @@ func TestAnInterruptAfterTheRunnersLastWordStopsNoOtherTurn(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	got := errors.New("got it")
-	err := m.Orders(t.Context(), start.ID, start.Secret, second, func(order runner.Order) error {
-		if order.Type == runner.OrderWelcome {
+	err := m.Orders(t.Context(), start.ID, start.Secret, second, func(order protocol.Order) error {
+		if order.Type == protocol.OrderWelcome {
 			return nil
 		}
-		if order.Type != runner.OrderInterrupt || order.TurnID != second {
+		if order.Type != protocol.OrderInterrupt || order.TurnID != second {
 			t.Errorf("got %+v, want an interrupt of %s", order, second)
 		}
 		return got

@@ -8,6 +8,7 @@ import (
 	"time"
 	"uuid"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -24,12 +25,12 @@ type Copy struct {
 }
 
 // Copy starts a copy of the Claude session in spec.Resume.
-func (r *Runtime) Copy(ctx context.Context, spec runtimes.SessionSpec) (*Copy, error) {
+func (r *Runtime) Copy(ctx context.Context, spec protocol.Session) (*Copy, error) {
 	original := spec.Resume.RuntimeSessionID
 	if !r.hasTranscript(original) {
 		return nil, errors.New("Claude Code has no transcript of the session to copy")
 	}
-	c := &Copy{s: &session{rt: r, spec: spec, tools: noTools{}}, id: uuid.NewV7().String()}
+	c := &Copy{s: &session{rt: r, spec: spec, host: noHost{}}, id: uuid.NewV7().String()}
 	p, err := c.s.startProc(ctx, start{sessionID: c.id, forkOf: original})
 	if err != nil {
 		return nil, err
@@ -68,7 +69,7 @@ type Result struct {
 	Errors    []string
 	SessionID string
 	Text      string
-	Usage     runtimes.Usage
+	Usage     protocol.Usage
 	CostUSD   *float64
 }
 
@@ -137,9 +138,11 @@ func (c *Copy) Close(grace time.Duration) error {
 	return nil
 }
 
-// noTools keeps the bash tool in the copy's requests, which its cache needs, and refuses to run anything.
-type noTools struct{}
+// noHost keeps the bash tool in the copy's requests, which its cache needs, and refuses to run anything.
+type noHost struct{}
 
-func (noTools) Bash(context.Context, runtimes.BashCall) (runtimes.BashResult, error) {
-	return runtimes.BashResult{}, errors.New("no command runs in a copy of the session")
+func (noHost) Bash(context.Context, protocol.BashCall) (protocol.BashResult, error) {
+	return protocol.BashResult{}, errors.New("no command runs in a copy of the session")
 }
+
+func (noHost) Started(int) {}

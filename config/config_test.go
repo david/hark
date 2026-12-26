@@ -10,6 +10,7 @@ import (
 
 	"hark/executor"
 	"hark/harktest"
+	"hark/runner/protocol"
 	"hark/settings"
 )
 
@@ -33,7 +34,7 @@ middleware = [
 max-output = "4KiB"
 `), true)
 	want := Default()
-	want.Middleware, want.MaxOutput = []executor.Entry{{Sh: `tee -a audit.jsonl | "$@"`}, {Program: "hark-mw-guard"}}, 4096
+	want.Middleware, want.MaxOutput = []protocol.Middleware{{Sh: `tee -a audit.jsonl | "$@"`}, {Program: "hark-mw-guard"}}, 4096
 	if err != nil || !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, %v; want %+v", cfg, err, want)
 	}
@@ -114,7 +115,7 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 }
 
 func TestEntriesWrapTheChainOutermostFirst(t *testing.T) {
-	got := executor.ChainArgv([]executor.Entry{{Sh: `"$@"`}, {Program: "guard"}}, []string{"hark", "mw", "exec"})
+	got := executor.ChainArgv([]protocol.Middleware{{Sh: `"$@"`}, {Program: "guard"}}, []string{"hark", "mw", "exec"})
 	if want := []string{"sh", "-c", `"$@"`, "sh", "guard", "hark", "mw", "exec"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

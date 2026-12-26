@@ -1,0 +1,67 @@
+package protocol
+
+import (
+	"encoding/json/jsontext"
+	"time"
+)
+
+// Start is all a runner is given when it starts. It holds secrets, so it is never in arguments, logs or the environment.
+type Start struct {
+	ID     string `json:"id"`
+	Secret string `json:"secret"`
+	Socket string `json:"socket"`
+
+	// Settings are the runtime's own.
+	Runtime  string         `json:"runtime"`
+	Settings jsontext.Value `json:"settings"`
+	Session  Session        `json:"session"`
+
+	// Token and Parent are what the session's commands get as HARK_SESSION_TOKEN and HARK_PARENT_ID, the last empty
+	// when no session spawned it.
+	Token      string        `json:"token"`
+	Parent     string        `json:"parent"`
+	HarkPath   string        `json:"harkPath"`
+	Middleware []Middleware  `json:"middleware"`
+	MaxOutput  int64         `json:"maxOutput"`
+	SpillDir   string        `json:"spillDir"`
+	TextFlush  time.Duration `json:"textFlush"`
+	// Patience is how long the runner goes on without a server.
+	Patience time.Duration `json:"patience"`
+}
+
+// Session is the session that a runner is for. Options are the runtime's own.
+type Session struct {
+	SessionID    string         `json:"sessionId"`
+	Model        string         `json:"model"`
+	Effort       string         `json:"effort"`
+	Cwd          string         `json:"cwd"`
+	SystemPrompt string         `json:"systemPrompt"`
+	Options      jsontext.Value `json:"options"`
+	Resume       Resume         `json:"resume"`
+}
+
+// Resume is what a runtime needs to continue a session: the runtime session to resume, or "none", and hark's history
+// before the current turn as a checkpoint text, for when it can't be resumed.
+//
+// Start is empty when the session already runs on that runtime session. Otherwise the first turn reports a binding with
+// this start, and gives the model Briefing, if any, before its messages: what happened that the runtime session doesn't
+// have. Copy has the turn run on a copy of the runtime session, which stays as it is; it needs a Start.
+//
+// Note goes before all of that, whenever the first turn reports a binding, also of a new runtime session. Before is the
+// number of the turn the session was opened for: Checkpoint and Briefing tell of the turns before it, lost ones
+// included, and Note of none.
+type Resume struct {
+	RuntimeSessionID string `json:"runtimeSessionId"`
+	Checkpoint       string `json:"checkpoint"`
+	Start            string `json:"start"`
+	Copy             bool   `json:"copy"`
+	Note             string `json:"note"`
+	Briefing         string `json:"briefing"`
+	Before           int    `json:"before"`
+}
+
+// Middleware is one that wraps each command, the first the outermost: a program, or a snippet for sh.
+type Middleware struct {
+	Program string `json:"program,omitempty"`
+	Sh      string `json:"sh,omitempty"`
+}

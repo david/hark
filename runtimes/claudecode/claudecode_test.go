@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -85,7 +86,7 @@ func TestAModelCallCompletesWithItsMergedUsageAndTheLastFramesUUID(t *testing.T)
 		{Type: runtimes.TextDelta, CallID: "msg_1", Kind: runtimes.KindText, Text: "lo"},
 		{Type: runtimes.BlockEnded, CallID: "msg_1"},
 		{Type: runtimes.MessageCompleted, CallID: "msg_1", RuntimeMessageID: "u-2", Model: "claude-x", StopReason: "tool_use",
-			Usage: runtimes.Usage{InputTokens: 10, OutputTokens: 20, CacheReadTokens: 5, CacheCreationTokens: 7}},
+			Usage: protocol.Usage{InputTokens: 10, OutputTokens: 20, CacheReadTokens: 5, CacheCreationTokens: 7}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v\nwant %+v", got, want)
@@ -144,7 +145,7 @@ func TestTheResultReportsTheContextWindowOfTheLastCompletedRequestsModel(t *test
 }
 
 func TestMessagesFromOtherSessionsSayWhoSentThem(t *testing.T) {
-	got := newUserLine(runtimes.TurnInput{TurnID: "t-1", Messages: []runtimes.InputMessage{
+	got := newUserLine(protocol.TurnInput{TurnID: "t-1", Messages: []protocol.InputMessage{
 		{From: "user", Text: "hi"},
 		{From: "session:00000000-0000-7000-8000-000000000009", Text: "done"},
 		{From: "schedule:job:check-passed", Text: "go on"},
@@ -156,8 +157,8 @@ func TestMessagesFromOtherSessionsSayWhoSentThem(t *testing.T) {
 }
 
 func TestEachImageFollowsItsMessageAfterItsTag(t *testing.T) {
-	got := newUserLine(runtimes.TurnInput{TurnID: "t-1", Messages: []runtimes.InputMessage{
-		{From: "user", Text: "compare [image 2] and [image 5]", Images: []runtimes.InputImage{
+	got := newUserLine(protocol.TurnInput{TurnID: "t-1", Messages: []protocol.InputMessage{
+		{From: "user", Text: "compare [image 2] and [image 5]", Images: []protocol.InputImage{
 			{Number: 2, MediaType: "image/png", Data: []byte("png")},
 			{Number: 5, MediaType: "image/jpeg", Data: []byte("jpg")},
 		}},
@@ -186,7 +187,7 @@ func fakeExecutable(t *testing.T, script string) string {
 func TestAClaudeThatExitsBeforeInitializeIsARefusal(t *testing.T) {
 	r := New(Config{Path: fakeExecutable(t, "echo 'No conversation found' >&2; exit 1"), BaseEnv: []string{}})
 	for range 50 {
-		s := &session{rt: r, spec: runtimes.SessionSpec{Cwd: t.TempDir()}}
+		s := &session{rt: r, spec: protocol.Session{Cwd: t.TempDir()}, host: noHost{}}
 		_, err := s.startProc(t.Context(), start{sessionID: "x", resume: true})
 		if !errors.Is(err, errRefused) || !strings.Contains(err.Error(), "No conversation found") {
 			t.Fatalf("got %v, want a refusal with claude's stderr", err)
@@ -195,7 +196,7 @@ func TestAClaudeThatExitsBeforeInitializeIsARefusal(t *testing.T) {
 }
 
 func TestStoppingAClaudeThatStoppedReadingDoesNotWaitForAStuckWrite(t *testing.T) {
-	s := &session{rt: New(Config{Path: fakeExecutable(t, "exec sleep 60"), BaseEnv: []string{}}), spec: runtimes.SessionSpec{Cwd: t.TempDir()}}
+	s := &session{rt: New(Config{Path: fakeExecutable(t, "exec sleep 60"), BaseEnv: []string{}}), spec: protocol.Session{Cwd: t.TempDir()}, host: noHost{}}
 	p, err := s.spawn(start{sessionID: "x"})
 	if err != nil {
 		t.Fatal(err)
@@ -249,16 +250,19 @@ func TestABashInputNeedsACommandAndADescription(t *testing.T) {
 	}
 }
 
-type countingTools struct{ calls int }
+type countingHost struct {
+	noHost
+	calls int
+}
 
-func (c *countingTools) Bash(context.Context, runtimes.BashCall) (runtimes.BashResult, error) {
+func (c *countingHost) Bash(context.Context, protocol.BashCall) (protocol.BashResult, error) {
 	c.calls++
-	return runtimes.BashResult{}, nil
+	return protocol.BashResult{}, nil
 }
 
 func TestABashCallIsRefusedOnceItsClaudeIsGoneOrNoTurnIsOpen(t *testing.T) {
-	tools := &countingTools{}
-	s := &session{rt: New(Config{}), tools: tools}
+	host := &countingHost{}
+	s := &session{rt: New(Config{}), host: host}
 	alive := &proc{s: s, done: make(chan struct{})}
 	gone := &proc{s: s, done: make(chan struct{})}
 	close(gone.done)
@@ -271,8 +275,8 @@ func TestABashCallIsRefusedOnceItsClaudeIsGoneOrNoTurnIsOpen(t *testing.T) {
 	s.proc = alive
 	running := s.call(alive, "r3", "3", args)
 
-	if !between.IsError || !dropped.IsError || running.IsError || tools.calls != 1 {
-		t.Errorf("got %+v, %+v, %+v and %d calls; want only the call in a turn of a live claude to run", between, dropped, running, tools.calls)
+	if !between.IsError || !dropped.IsError || running.IsError || host.calls != 1 {
+		t.Errorf("got %+v, %+v, %+v and %d calls; want only the call in a turn of a live claude to run", between, dropped, running, host.calls)
 	}
 }
 

@@ -13,7 +13,7 @@ import (
 	"hark/harktest"
 	"hark/harktest/storetest"
 	"hark/messages/send_message"
-	"hark/runtimes"
+	"hark/runner/protocol"
 	"hark/turns/start_turn"
 )
 
@@ -93,7 +93,7 @@ func TestLostImagesComeNewestFirstWhileThereIsRoomAndTheOthersAreNamed(t *testin
 	m, w := missing(store)
 
 	got := m.missedTurns(w, []start_turn.Turn{turn(1, 2*mb), turn(2, mb, mb), turn(3, mb), turn(4, 10)},
-		[]runtimes.InputMessage{{Images: []runtimes.InputImage{{Data: make([]byte, send_message.MaxMessageImageBytes-3*mb)}}}})
+		[]protocol.InputMessage{{Images: []protocol.InputImage{{Data: make([]byte, send_message.MaxMessageImageBytes-3*mb)}}}})
 
 	var shown []int
 	for _, turn := range got {

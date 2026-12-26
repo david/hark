@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -19,8 +20,21 @@ const (
 	longestPause  = time.Second
 )
 
+// Server is what a runner needs of the server.
+type Server interface {
+	// Orders passes on what the server orders, as it comes. turn is the last turn that the runner was given, which the
+	// server then doesn't give again. It returns once obey fails, ctx ends or the server is gone.
+	Orders(ctx context.Context, turn string, obey func(protocol.Order) error) error
+	// Record returns once the server has recorded it, or fails with protocol.Refused or protocol.Failed when it answered
+	// that it didn't. After any other error nobody knows whether it did.
+	Record(ctx context.Context, record protocol.Record) error
+}
+
+// ErrDismissed is Orders' or Record's error when there is no server that the runner could ever go on with.
+var ErrDismissed = errors.New("no server knows this runner any more")
+
 type runner struct {
-	start   Start
+	start   protocol.Start
 	runtime runtimes.Runtime
 	env     []string
 	server  Server
@@ -45,7 +59,7 @@ var errStop = errors.New("the server stops the runner")
 
 // Run obeys the server until it says to stop, stays away for too long, or the runtime takes no more turns. env is what
 // the server's commands and runtimes inherit.
-func Run(ctx context.Context, start Start, runtime runtimes.Runtime, env []string, log *slog.Logger, server Server) error {
+func Run(ctx context.Context, start protocol.Start, runtime runtimes.Runtime, env []string, log *slog.Logger, server Server) error {
 	ctx, leave := context.WithCancelCause(ctx)
 	defer leave(nil)
 	r := &runner{
@@ -99,11 +113,11 @@ func Run(ctx context.Context, start Start, runtime runtimes.Runtime, env []strin
 func (r *runner) obey(ctx context.Context, turns chan<- *turn) error {
 	pause := shortestPause
 	for {
-		err := r.server.Orders(ctx, r.lastTurn(), func(order Order) error {
+		err := r.server.Orders(ctx, r.lastTurn(), func(order protocol.Order) error {
 			pause = shortestPause
 			r.reached()
 			switch order.Type {
-			case OrderTurn:
+			case protocol.OrderTurn:
 				if order.Turn == nil || order.Turn.Input.TurnID == r.lastTurn() {
 					return nil
 				}
@@ -112,11 +126,11 @@ func (r *runner) obey(ctx context.Context, turns chan<- *turn) error {
 				r.turn = t
 				r.mu.Unlock()
 				turns <- t
-			case OrderInterrupt:
+			case protocol.OrderInterrupt:
 				if t := r.current(); t != nil && t.id == order.TurnID {
 					t.interrupt()
 				}
-			case OrderStop:
+			case protocol.OrderStop:
 				return errStop
 			}
 			return nil
@@ -187,12 +201,12 @@ type outbox struct {
 }
 
 type unsent struct {
-	record Record
+	record protocol.Record
 	answer chan error
 }
 
 // post adds a record and returns where its answer will come.
-func (r *runner) post(record Record) <-chan error {
+func (r *runner) post(record protocol.Record) <-chan error {
 	answer := make(chan error, 1)
 	o := &r.outbox
 	o.mu.Lock()
@@ -207,7 +221,7 @@ func (r *runner) post(record Record) <-chan error {
 	return answer
 }
 
-func (r *runner) record(record Record) error { return <-r.post(record) }
+func (r *runner) record(record protocol.Record) error { return <-r.post(record) }
 
 // send sends the records one at a time, so that the server gets them in order. It isn't cut short when the runner stops:
 // what happened before is still recorded. It returns once finish is closed and nothing waits.
@@ -222,7 +236,7 @@ func (r *runner) send(finish <-chan struct{}) {
 		for _, u := range waiting {
 			if lost == nil {
 				err := r.sendOne(u.record)
-				if err != nil && !errors.As(err, &Refused{}) && !errors.As(err, &Failed{}) {
+				if err != nil && !errors.As(err, &protocol.Refused{}) && !errors.As(err, &protocol.Failed{}) {
 					lost = err
 					r.leave(err)
 				}
@@ -242,11 +256,11 @@ func (r *runner) send(finish <-chan struct{}) {
 	}
 }
 
-func (r *runner) sendOne(record Record) error {
+func (r *runner) sendOne(record protocol.Record) error {
 	pause := shortestPause
 	for {
 		err := r.server.Record(context.Background(), record)
-		if err == nil || errors.As(err, &Refused{}) || errors.As(err, &Failed{}) {
+		if err == nil || errors.As(err, &protocol.Refused{}) || errors.As(err, &protocol.Failed{}) {
 			r.reached()
 			return err
 		}
@@ -262,12 +276,14 @@ func (r *runner) open(ctx context.Context) error {
 		return nil
 	}
 	r.opened = true
-	spec := r.start.Session
-	spec.Started = func(group int) { r.record(Record{Type: RecordProcessStarted, Group: group}) }
-	session, err := r.runtime.Open(ctx, spec, r)
+	session, err := r.runtime.Open(ctx, r.start.Session, r)
 	if err != nil {
 		return err
 	}
 	r.session = session
 	return nil
+}
+
+func (r *runner) Started(group int) {
+	r.record(protocol.Record{Type: protocol.RecordProcessStarted, Group: group})
 }

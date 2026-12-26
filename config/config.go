@@ -16,6 +16,7 @@ import (
 	"hark/events"
 	"hark/executor"
 	"hark/prompt"
+	"hark/runner/protocol"
 	"hark/settings"
 )
 
@@ -29,7 +30,7 @@ const (
 
 type Config struct {
 	Server        Server
-	Middleware    []executor.Entry
+	Middleware    []protocol.Middleware
 	MaxOutput     int64
 	ContextFiles  []string
 	ContextSkills []string
@@ -198,21 +199,21 @@ func loadClaude(c *Claude, raw file, meta toml.MetaData) error {
 	return nil
 }
 
-func parseEntry(value any) (executor.Entry, error) {
+func parseEntry(value any) (protocol.Middleware, error) {
 	switch v := value.(type) {
 	case string:
 		if strings.TrimSpace(v) == "" {
-			return executor.Entry{}, errors.New("the program is blank")
+			return protocol.Middleware{}, errors.New("the program is blank")
 		}
-		return executor.Entry{Program: v}, nil
+		return protocol.Middleware{Program: v}, nil
 	case map[string]any:
 		sh, ok := v["sh"].(string)
 		if len(v) != 1 || !ok || strings.TrimSpace(sh) == "" {
-			return executor.Entry{}, errors.New(`want a program name or { sh = '...' }`)
+			return protocol.Middleware{}, errors.New(`want a program name or { sh = '...' }`)
 		}
-		return executor.Entry{Sh: sh}, nil
+		return protocol.Middleware{Sh: sh}, nil
 	}
-	return executor.Entry{}, errors.New(`want a program name or { sh = '...' }`)
+	return protocol.Middleware{}, errors.New(`want a program name or { sh = '...' }`)
 }
 
 func parseDuration(raw string) (time.Duration, error) {

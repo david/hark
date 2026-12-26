@@ -8,6 +8,7 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/harktest/storetest"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -27,7 +28,7 @@ func TestATurnsEndSaysWhetherTheRuntimeSurelyReceivedItsMessages(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := storetest.NewStore(t)
 			storetest.Given(t, store, storetest.SessionCreated(sessionID))
-			start(t, store, func(_ context.Context, _ runtimes.TurnInput, out chan<- runtimes.Event) {
+			start(t, store, func(_ context.Context, _ protocol.TurnInput, out chan<- runtimes.Event) {
 				for _, e := range tc.sent {
 					out <- e
 				}

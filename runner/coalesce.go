@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -19,7 +20,7 @@ type coalescer struct {
 	timer    *time.Timer
 	errs     []string
 	// sum and last are the usage of the messages that were recorded as completed.
-	sum, last runtimes.Usage
+	sum, last protocol.Usage
 }
 
 type buffer struct {
@@ -73,7 +74,7 @@ func (c *coalescer) completed(event runtimes.Event) {
 	c.flushCall(event.CallID)
 	c.arm()
 	failed := c.unless("recording a reply failed")
-	c.turn.later(Record{Type: RecordMessageCompleted, MessageID: c.message(event.CallID), Event: &event}, func(err error) {
+	c.turn.later(protocol.Record{Type: protocol.RecordMessageCompleted, MessageID: c.message(event.CallID), Event: told(event)}, func(err error) {
 		if err == nil {
 			c.sum, c.last = c.sum.Plus(event.Usage), event.Usage
 		}
@@ -121,7 +122,7 @@ func (c *coalescer) flush(b *buffer) {
 	}
 	text := b.text.String()
 	b.text.Reset()
-	c.turn.later(Record{Type: RecordText, MessageID: c.message(b.call), Text: text, Thinking: b.kind == runtimes.KindThinking}, c.unless("recording a reply failed"))
+	c.turn.later(protocol.Record{Type: protocol.RecordText, MessageID: c.message(b.call), Text: text, Thinking: b.kind == runtimes.KindThinking}, c.unless("recording a reply failed"))
 }
 
 func (c *coalescer) arm() {

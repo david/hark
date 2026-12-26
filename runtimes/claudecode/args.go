@@ -7,11 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"hark/runtimes"
+	"hark/runner/protocol"
 )
 
 // args are the flags the Agent SDK builds for OpenCode's options, plus -p, which stream-json needs.
-func (r *Runtime) args(spec runtimes.SessionSpec, start start) []string {
+func (r *Runtime) args(spec protocol.Session, start start) []string {
 	args := []string{
 		"-p",
 		"--input-format", "stream-json",

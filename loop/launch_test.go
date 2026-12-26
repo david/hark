@@ -13,6 +13,7 @@ import (
 	"hark/executor"
 	"hark/harktest/storetest"
 	"hark/runner"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -23,7 +24,7 @@ func startOn(t *testing.T, cfg Config, runtime runtimes.Runtime) *Manager {
 	started := make(chan struct{})
 	cfg.Runtimes = map[events.RuntimeName]jsontext.Value{storetest.Must(events.ParseRuntimeName("scripted")): jsontext.Value("{}")}
 	if cfg.Launch == nil {
-		cfg.Launch = func(start runner.Start, note func(executor.ProcessID) error) (Process, error) {
+		cfg.Launch = func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
 			<-started
 			if err := note(executor.ProcessID{}); err != nil {
 				return nil, err
@@ -74,13 +75,13 @@ func (p *inProcess) Kill() {
 // direct is the runner's server without HTTP between them.
 type direct struct {
 	m     *Manager
-	start runner.Start
+	start protocol.Start
 }
 
-func (d direct) Orders(ctx context.Context, turn string, obey func(runner.Order) error) error {
+func (d direct) Orders(ctx context.Context, turn string, obey func(protocol.Order) error) error {
 	return d.m.Orders(ctx, d.start.ID, d.start.Secret, turn, obey)
 }
 
-func (d direct) Record(ctx context.Context, record runner.Record) error {
+func (d direct) Record(ctx context.Context, record protocol.Record) error {
 	return d.m.Record(ctx, d.start.ID, d.start.Secret, record)
 }

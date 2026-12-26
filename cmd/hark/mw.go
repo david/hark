@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"hark/executor"
+	"hark/runner/protocol"
 )
 
 var mwRunCommand = command{
@@ -44,7 +45,7 @@ func mwRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	if len(programs) > 0 {
 		entries = nil
 		for _, program := range programs {
-			entries = append(entries, executor.Entry{Program: program})
+			entries = append(entries, protocol.Middleware{Program: program})
 		}
 	}
 	input, err := io.ReadAll(os.Stdin)

@@ -10,8 +10,7 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/messages/send_context_changes"
-	"hark/runner"
-	"hark/runtimes"
+	"hark/runner/protocol"
 	"hark/sessions"
 	"hark/turns/end_turn"
 	"hark/turns/start_turn"
@@ -52,7 +51,7 @@ func (m *Manager) runTurn(w *worker) {
 
 // finishTurn has a turn that started run, and records its end, unless it is left to the next server.
 func (m *Manager) finishTurn(w *worker, window core.WindowID) {
-	said := said{outcome: runner.Outcome{StopReason: events.NoStopReason().String()}}
+	said := said{outcome: protocol.Outcome{StopReason: events.NoStopReason().String()}}
 	if m.stoppedBy(w) == nil || w.runner != nil {
 		var err error
 		if said, err = m.drive(w, window); err != nil {
@@ -60,7 +59,7 @@ func (m *Manager) finishTurn(w *worker, window core.WindowID) {
 				w.unsaved = errAgain
 				return
 			}
-			said.outcome = runner.Outcome{Errors: []string{err.Error()}, StopReason: events.NoStopReason().String(), Received: errors.As(err, &diedError{}) && m.answered(w.sessionID, w.turn)}
+			said.outcome = protocol.Outcome{Errors: []string{err.Error()}, StopReason: events.NoStopReason().String(), Received: errors.As(err, &diedError{}) && m.answered(w.sessionID, w.turn)}
 		}
 	}
 	outcome := outcomeOf(said.outcome)
@@ -107,14 +106,14 @@ func (m *Manager) sendContextChanges(w *worker) {
 	}
 }
 
-func (m *Manager) inputImages(ctx context.Context, refs events.ImageList) ([]runtimes.InputImage, error) {
-	var images []runtimes.InputImage
+func (m *Manager) inputImages(ctx context.Context, refs events.ImageList) ([]protocol.InputImage, error) {
+	var images []protocol.InputImage
 	for _, ref := range refs.Images() {
 		image, err := m.cfg.Store.Image(ctx, ref.ID.String())
 		if err != nil {
 			return nil, fmt.Errorf("loading image %d of a message: %w", ref.Number.Int(), err)
 		}
-		images = append(images, runtimes.InputImage{Number: ref.Number.Int(), MediaType: image.MediaType, Data: image.Data})
+		images = append(images, protocol.InputImage{Number: ref.Number.Int(), MediaType: image.MediaType, Data: image.Data})
 	}
 	return images, nil
 }
@@ -128,7 +127,7 @@ func (m *Manager) drive(w *worker, window core.WindowID) (said, error) {
 			return said, err
 		}
 	}
-	var order *runner.Turn
+	var order *protocol.Turn
 	for range 2 {
 		started, err := m.startedOf(w)
 		if err != nil {
@@ -150,8 +149,11 @@ func (m *Manager) drive(w *worker, window core.WindowID) (said, error) {
 		}
 		m.replace(r)
 	}
-	return said{}, runtimes.ErrClosed
+	return said{}, errClosed
 }
+
+// errClosed is for a turn that no runner takes.
+var errClosed = errors.New("the runtime session is closed")
 
 // startedOf reads from the log what the last server knew when it started the turn.
 func (m *Manager) startedOf(w *worker) (start_turn.Started, error) {
@@ -166,8 +168,8 @@ func (m *Manager) startedOf(w *worker) (start_turn.Started, error) {
 	return started, err
 }
 
-func (m *Manager) turnOrder(w *worker, started start_turn.Started, window core.WindowID) (*runner.Turn, error) {
-	turn := &runner.Turn{Input: runtimes.TurnInput{TurnID: w.turn.String(), TurnNumber: started.Number}}
+func (m *Manager) turnOrder(w *worker, started start_turn.Started, window core.WindowID) (*protocol.Turn, error) {
+	turn := &protocol.Turn{Input: protocol.TurnInput{TurnID: w.turn.String(), TurnNumber: started.Number}}
 	if !window.IsNone() {
 		turn.Window = window.String()
 	}
@@ -176,7 +178,7 @@ func (m *Manager) turnOrder(w *worker, started start_turn.Started, window core.W
 		if err != nil {
 			return nil, err
 		}
-		turn.Input.Messages = append(turn.Input.Messages, runtimes.InputMessage{
+		turn.Input.Messages = append(turn.Input.Messages, protocol.InputMessage{
 			MessageID: message.MessageID.String(),
 			From:      message.From.String(),
 			Text:      message.Text.String(),
@@ -258,7 +260,7 @@ func (m *Manager) giveAgain(w *worker, r *liveRunner) error {
 	return m.give(w, r, order)
 }
 
-func outcomeOf(o runner.Outcome) end_turn.Outcome {
+func outcomeOf(o protocol.Outcome) end_turn.Outcome {
 	outcome := end_turn.Outcome{
 		Reason:               events.TurnCompleted,
 		Errors:               o.Errors,
@@ -316,6 +318,6 @@ func (m *Manager) endTurn(id events.SessionID, turnID events.TurnID, outcome end
 	return err
 }
 
-func usage(u runtimes.Usage) (events.Usage, error) {
+func usage(u protocol.Usage) (events.Usage, error) {
 	return events.NewUsage(u.InputTokens, u.OutputTokens, u.CacheReadTokens, u.CacheCreationTokens)
 }

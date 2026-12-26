@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -26,8 +27,8 @@ func (u apiUsage) merge(other apiUsage) apiUsage {
 	return apiUsage{max(u.Input, other.Input), max(u.Output, other.Output), max(u.CacheRead, other.CacheRead), max(u.CacheCreation, other.CacheCreation)}
 }
 
-func (u apiUsage) usage() runtimes.Usage {
-	return runtimes.Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheCreationTokens: u.CacheCreation}
+func (u apiUsage) usage() protocol.Usage {
+	return protocol.Usage{InputTokens: u.Input, OutputTokens: u.Output, CacheReadTokens: u.CacheRead, CacheCreationTokens: u.CacheCreation}
 }
 
 type streamEventLine struct {
@@ -83,7 +84,7 @@ type resultLine struct {
 // sinceLastResult is what a result line says was used since the result before it, over all models, and its cost, nil
 // when the line doesn't say. A copy's first turn is known only from this: its total_cost_usd starts from what the
 // original's claude saved when it last exited, or from zero, and nothing says which.
-func sinceLastResult(raw []byte) (runtimes.Usage, *float64, error) {
+func sinceLastResult(raw []byte) (protocol.Usage, *float64, error) {
 	var r struct {
 		Models map[string]struct {
 			Input         int64   `json:"inputTokens"`
@@ -94,12 +95,12 @@ func sinceLastResult(raw []byte) (runtimes.Usage, *float64, error) {
 		} `json:"model_usage_since_last_result"`
 	}
 	if err := json.Unmarshal(raw, &r); err != nil || r.Models == nil {
-		return runtimes.Usage{}, nil, err
+		return protocol.Usage{}, nil, err
 	}
-	var used runtimes.Usage
+	var used protocol.Usage
 	var cost float64
 	for _, m := range r.Models {
-		used = used.Plus(runtimes.Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheCreationTokens: m.CacheCreation})
+		used = used.Plus(protocol.Usage{InputTokens: m.Input, OutputTokens: m.Output, CacheReadTokens: m.CacheRead, CacheCreationTokens: m.CacheCreation})
 		cost += m.CostUSD
 	}
 	return used, &cost, nil
@@ -178,10 +179,10 @@ func (t *translator) rateLimit(raw []byte) []runtimes.Event {
 	if r.Info.Windows == nil {
 		return nil
 	}
-	windows := []runtimes.RateLimitWindow{}
+	windows := []protocol.RateLimitWindow{}
 	for _, name := range slices.Sorted(maps.Keys(r.Info.Windows)) {
 		w := r.Info.Windows[name]
-		windows = append(windows, runtimes.RateLimitWindow{Name: name, Utilization: w.Utilization, ResetsAt: seconds(w.ResetsAt)})
+		windows = append(windows, protocol.RateLimitWindow{Name: name, Utilization: w.Utilization, ResetsAt: seconds(w.ResetsAt)})
 	}
 	return []runtimes.Event{{Type: runtimes.RateLimit, RateLimits: windows}}
 }

@@ -17,7 +17,7 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/executor"
-	"hark/runner"
+	"hark/runner/protocol"
 	"hark/sessions"
 	"hark/turns/append_assistant_text"
 	"hark/turns/bind_runtime_session"
@@ -58,7 +58,7 @@ type liveRunner struct {
 	// What it is told, and again whenever it connects: to run order as the turn, unless it has that already, to stop that
 	// turn, and to leave. changed is closed, and replaced, when any of it changes.
 	turn      string
-	order     *runner.Turn
+	order     *protocol.Turn
 	stoppedBy *caller
 	ending    bool
 	changed   chan struct{}
@@ -97,13 +97,13 @@ func newSecret() string {
 
 // launch starts the session's runner, which becomes the one that its turns are given to.
 func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionSpec) (*liveRunner, error) {
-	start := runner.Start{
+	start := protocol.Start{
 		ID:         uuid.NewV7().String(),
 		Secret:     newSecret(),
 		Socket:     m.cfg.Socket,
 		Runtime:    spec.runtime.String(),
 		Settings:   m.cfg.Runtimes[spec.runtime],
-		Session:    spec.SessionSpec,
+		Session:    spec.Session,
 		Parent:     parentOf(spec.spawner),
 		HarkPath:   m.cfg.HarkPath,
 		Middleware: m.cfg.Middleware,
@@ -228,7 +228,7 @@ func (m *Manager) runner(id, secret string) (*liveRunner, error) {
 
 // Orders sends a runner what holds for it, and then what changes, until it is gone or ctx ends. turn is the last turn that
 // it was given.
-func (m *Manager) Orders(ctx context.Context, id, secret, turn string, send func(runner.Order) error) error {
+func (m *Manager) Orders(ctx context.Context, id, secret, turn string, send func(protocol.Order) error) error {
 	r, err := m.runner(id, secret)
 	if err != nil {
 		return err
@@ -239,7 +239,7 @@ func (m *Manager) Orders(ctx context.Context, id, secret, turn string, send func
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if err := send(runner.Order{Type: runner.OrderWelcome}); err != nil {
+	if err := send(protocol.Order{Type: protocol.OrderWelcome}); err != nil {
 		return err
 	}
 	interrupted, stopped := "", false
@@ -251,18 +251,18 @@ func (m *Manager) Orders(ctx context.Context, id, secret, turn string, send func
 		close(r.connected)
 	}
 	for {
-		var orders []runner.Order
+		var orders []protocol.Order
 		if r.order != nil && turn != r.turn {
 			turn = r.turn
-			orders = append(orders, runner.Order{Type: runner.OrderTurn, Turn: r.order})
+			orders = append(orders, protocol.Order{Type: protocol.OrderTurn, Turn: r.order})
 		}
 		if r.stoppedBy != nil && turn == r.turn && interrupted != turn {
 			interrupted = turn
-			orders = append(orders, runner.Order{Type: runner.OrderInterrupt, TurnID: turn})
+			orders = append(orders, protocol.Order{Type: protocol.OrderInterrupt, TurnID: turn})
 		}
 		if r.ending && !stopped {
 			stopped = true
-			orders = append(orders, runner.Order{Type: runner.OrderStop})
+			orders = append(orders, protocol.Order{Type: protocol.OrderStop})
 		}
 		changed := r.changed
 		m.mu.Unlock()
@@ -285,27 +285,27 @@ func (m *Manager) Orders(ctx context.Context, id, secret, turn string, send func
 // errAgain is for a record that this server can't deal with any more, though the next one can.
 var errAgain = errors.New("the hark server is restarting")
 
-// Record records what a runner tells of. It fails with a runner.Refused or runner.Failed when it can't. After any other
+// Record records what a runner tells of. It fails with a protocol.Refused or protocol.Failed when it can't. After any other
 // error the runner sends the record again: it isn't recorded, or if it is, this knows it by its number.
-func (m *Manager) Record(ctx context.Context, id, secret string, record runner.Record) error {
+func (m *Manager) Record(ctx context.Context, id, secret string, record protocol.Record) error {
 	err := m.recordOf(ctx, id, secret, record)
 	switch {
 	case err == nil:
 		return nil
 	case refused(err):
-		return runner.Refused{Reason: err.Error()}
+		return protocol.Refused{Reason: err.Error()}
 	case errors.Is(err, ErrUnknownRunner), errors.Is(err, errAgain), errors.As(err, &core.StorageError{}), errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return err
 	}
-	return runner.Failed{Reason: err.Error()}
+	return protocol.Failed{Reason: err.Error()}
 }
 
-func (m *Manager) recordOf(ctx context.Context, id, secret string, record runner.Record) error {
+func (m *Manager) recordOf(ctx context.Context, id, secret string, record protocol.Record) error {
 	r, err := m.runner(id, secret)
 	if err != nil {
 		return err
 	}
-	if record.Type == runner.RecordRateLimits {
+	if record.Type == protocol.RecordRateLimits {
 		if record.Event != nil {
 			if err := m.publishRateLimits(r.session, record.Event.RateLimits); err != nil {
 				m.cfg.Log.Warn("reading the rate limits failed", "session", r.session, "turn", record.TurnID, "err", err)
@@ -328,11 +328,11 @@ func (m *Manager) recordOf(ctx context.Context, id, secret string, record runner
 	return nil
 }
 
-func (m *Manager) handle(ctx context.Context, r *liveRunner, record runner.Record) error {
+func (m *Manager) handle(ctx context.Context, r *liveRunner, record protocol.Record) error {
 	// Outlives the request, so that a runner that dies while it sends its last words still has them recorded.
 	saving, cancel := context.WithTimeout(context.WithoutCancel(ctx), endTimeout)
 	defer cancel()
-	if record.Type == runner.RecordProcessStarted {
+	if record.Type == protocol.RecordProcessStarted {
 		return m.processStarted(saving, r, record.ToolCallID, record.Group)
 	}
 	turn, err := events.ParseTurnID(record.TurnID)
@@ -340,19 +340,19 @@ func (m *Manager) handle(ctx context.Context, r *liveRunner, record runner.Recor
 		return err
 	}
 	switch record.Type {
-	case runner.RecordTurnEnded:
+	case protocol.RecordTurnEnded:
 		if record.Outcome == nil {
 			return errIncomplete
 		}
 		return m.runnerSays(ctx, r, turn, said{outcome: *record.Outcome, seq: record.Seq})
-	case runner.RecordClosed:
+	case protocol.RecordClosed:
 		return m.runnerSays(ctx, r, turn, said{closed: true, seq: record.Seq})
 	}
 	err = core.ErrConflict
 	for errors.Is(err, core.ErrConflict) {
 		err = m.save(saving, r, turn, record)
 	}
-	if record.Type == runner.RecordContextWindow && err != nil && !refused(err) {
+	if record.Type == protocol.RecordContextWindow && err != nil && !refused(err) {
 		m.cfg.Log.Warn("recording the context window failed", "session", r.session, "turn", turn, "err", err)
 	}
 	return err
@@ -361,7 +361,7 @@ func (m *Manager) handle(ctx context.Context, r *liveRunner, record runner.Recor
 var errIncomplete = errors.New("the record is incomplete")
 
 // save turns a record into its event.
-func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, record runner.Record) error {
+func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, record protocol.Record) error {
 	var also func(context.Context, *core.Queries) error
 	store := m.cfg.Store.With(func(ctx context.Context, q *core.Queries) error {
 		if also != nil {
@@ -373,7 +373,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 	})
 	actor, client := core.SystemActor(), core.NoClient()
 	switch record.Type {
-	case runner.RecordText:
+	case protocol.RecordText:
 		message, err := events.ParseMessageID(record.MessageID)
 		if err != nil {
 			return err
@@ -383,7 +383,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 			return err
 		}
 		return append_assistant_text.Handle(ctx, store, actor, client, command)
-	case runner.RecordToolRequested:
+	case protocol.RecordToolRequested:
 		if record.Call == nil {
 			return errIncomplete
 		}
@@ -393,7 +393,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 			return err
 		}
 		return request_tool_call.Handle(ctx, store, actor, client, command)
-	case runner.RecordToolCompleted:
+	case protocol.RecordToolCompleted:
 		if record.Result == nil {
 			return errIncomplete
 		}
@@ -413,7 +413,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 		return errIncomplete
 	}
 	switch record.Type {
-	case runner.RecordMessageCompleted:
+	case protocol.RecordMessageCompleted:
 		message, err := events.ParseMessageID(record.MessageID)
 		if err != nil {
 			return err
@@ -427,7 +427,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 			return err
 		}
 		return complete_assistant_message.Handle(ctx, store, actor, client, command)
-	case runner.RecordBound:
+	case protocol.RecordBound:
 		m.mu.Lock()
 		r.on = event.RuntimeSessionID
 		m.mu.Unlock()
@@ -439,7 +439,7 @@ func (m *Manager) save(ctx context.Context, r *liveRunner, turn events.TurnID, r
 			return err
 		}
 		return bind_runtime_session.Handle(ctx, store, actor, client, command)
-	case runner.RecordContextWindow:
+	case protocol.RecordContextWindow:
 		command, err := report_context_window.Parse(r.session, turn, event.Model, event.ContextWindow)
 		if err != nil {
 			return err
@@ -463,7 +463,7 @@ func refused(err error) bool {
 
 // said is a runner's last word on a turn: how it ended, or that it takes no more turns, so that another must run it.
 type said struct {
-	outcome runner.Outcome
+	outcome protocol.Outcome
 	closed  bool
 	seq     int64
 }

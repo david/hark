@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -20,14 +21,14 @@ type Options struct {
 const streamPace = 5 * time.Millisecond
 
 var (
-	fakeUsage   = runtimes.Usage{InputTokens: 100, OutputTokens: 20, CacheReadTokens: 80, CacheCreationTokens: 10}
+	fakeUsage   = protocol.Usage{InputTokens: 100, OutputTokens: 20, CacheReadTokens: 80, CacheCreationTokens: 10}
 	fakeCost    = 0.01
 	fakeAPITime = int64(100)
 )
 
 type Runtime struct{}
 
-func (Runtime) Open(_ context.Context, spec runtimes.SessionSpec, tools runtimes.Tools) (runtimes.Session, error) {
+func (Runtime) Open(_ context.Context, spec protocol.Session, host runtimes.Host) (runtimes.Session, error) {
 	var options Options
 	if err := json.Unmarshal(spec.Options, &options, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("scripted runtime options: %w", err)
@@ -36,12 +37,12 @@ func (Runtime) Open(_ context.Context, spec runtimes.SessionSpec, tools runtimes
 	if err != nil {
 		return nil, err
 	}
-	return &session{spec: spec, tools: tools, turns: turns}, nil
+	return &session{spec: spec, host: host, turns: turns}, nil
 }
 
 type session struct {
-	spec  runtimes.SessionSpec
-	tools runtimes.Tools
+	spec  protocol.Session
+	host  runtimes.Host
 	turns []turn
 
 	mu          sync.Mutex
@@ -49,7 +50,7 @@ type session struct {
 	interrupted bool
 }
 
-func (s *session) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
 	if in.TurnNumber < 1 || in.TurnNumber > len(s.turns) {
 		return nil, fmt.Errorf("the script has no turn %d", in.TurnNumber)
 	}
@@ -64,7 +65,7 @@ func (s *session) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runti
 	return events, nil
 }
 
-func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, events chan<- runtimes.Event) {
+func (s *session) run(ctx context.Context, in protocol.TurnInput, steps turn, events chan<- runtimes.Event) {
 	result := runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "end_turn"}
 	var stdout string
 	send := func(e runtimes.Event) bool {
@@ -104,10 +105,10 @@ func (s *session) run(ctx context.Context, in runtimes.TurnInput, steps turn, ev
 		}
 		switch st.kind {
 		case "bash":
-			outs, errs := make([]runtimes.BashResult, len(st.calls)), make([]error, len(st.calls))
+			outs, errs := make([]protocol.BashResult, len(st.calls)), make([]error, len(st.calls))
 			var running sync.WaitGroup
 			for i, call := range st.calls {
-				running.Go(func() { outs[i], errs[i] = s.tools.Bash(ctx, call) })
+				running.Go(func() { outs[i], errs[i] = s.host.Bash(ctx, call) })
 			}
 			running.Wait()
 			if err := errors.Join(errs...); err != nil {

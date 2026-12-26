@@ -26,8 +26,8 @@ import (
 	"hark/loop"
 	"hark/migrations"
 	"hark/prompt"
-	"hark/runner"
 	"hark/runner/process"
+	"hark/runner/protocol"
 	"hark/runtimes/claudecode"
 )
 
@@ -63,7 +63,7 @@ type Config struct {
 	Now              func() time.Time
 	Log              *slog.Logger
 	HarkPath         string
-	Middleware       []executor.Entry
+	Middleware       []protocol.Middleware
 	MaxOutput        int64
 	Env              []string
 	Home             string
@@ -312,7 +312,7 @@ var (
 	scriptedModel, _ = events.ParseModelName("scripted")
 )
 
-func (cfg Config) launch(start runner.Start, started func(executor.ProcessID) error) (loop.Process, error) {
+func (cfg Config) launch(start protocol.Start, started func(executor.ProcessID) error) (loop.Process, error) {
 	env, log := cfg.Env, cfg.RunnerLog
 	if env == nil {
 		env = os.Environ()
@@ -340,7 +340,7 @@ func (cfg Config) runtimes() (map[events.RuntimeName]Runtime, error) {
 	} else {
 		cfg.Log.Warn("claude was not found; sessions on the claude-code runtime will fail until it is installed", "path", claude.Path)
 	}
-	settings, err := runner.Encode(claude)
+	settings, err := protocol.Encode(claude)
 	if err != nil {
 		return nil, err
 	}

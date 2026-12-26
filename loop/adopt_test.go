@@ -16,7 +16,7 @@ import (
 	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
-	"hark/runner"
+	"hark/runner/protocol"
 )
 
 // servers is a store that one server after the other runs on. Their runners are only a process that sleeps: what a runner
@@ -24,7 +24,7 @@ import (
 type servers struct {
 	t      *testing.T
 	store  *core.EventStore
-	starts chan runner.Start
+	starts chan protocol.Start
 	newID  func() uuid.UUID
 	*Manager
 }
@@ -33,7 +33,7 @@ func newServers(t *testing.T) *servers {
 	t.Helper()
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
-	s := &servers{t: t, store: store, starts: make(chan runner.Start, 10), newID: harktest.IDs()}
+	s := &servers{t: t, store: store, starts: make(chan protocol.Start, 10), newID: harktest.IDs()}
 	s.next()
 	return s
 }
@@ -50,7 +50,7 @@ func (s *servers) next() {
 		Log:            slog.New(slog.DiscardHandler),
 		StopTimeout:    time.Second,
 		ConnectTimeout: 300 * time.Millisecond,
-		Launch: func(start runner.Start, note func(executor.ProcessID) error) (Process, error) {
+		Launch: func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
 			cmd := exec.Command("sleep", "600")
 			if err := cmd.Start(); err != nil {
 				return nil, err
@@ -72,7 +72,7 @@ type sleeping struct{ cmd *exec.Cmd }
 func (p sleeping) Wait() error { return p.cmd.Wait() }
 func (p sleeping) Kill()       { p.cmd.Process.Kill() }
 
-func (s *servers) started() runner.Start {
+func (s *servers) started() protocol.Start {
 	s.t.Helper()
 	select {
 	case start := <-s.starts:
@@ -84,13 +84,13 @@ func (s *servers) started() runner.Start {
 }
 
 // order returns the next order of the type for a runner that has the turn.
-func (s *servers) order(start runner.Start, has, kind string) runner.Order {
+func (s *servers) order(start protocol.Start, has, kind string) protocol.Order {
 	s.t.Helper()
 	ctx, cancel := context.WithTimeout(s.t.Context(), 30*time.Second)
 	defer cancel()
-	var got runner.Order
+	var got protocol.Order
 	found := errors.New("found")
-	err := s.Orders(ctx, start.ID, start.Secret, has, func(order runner.Order) error {
+	err := s.Orders(ctx, start.ID, start.Secret, has, func(order protocol.Order) error {
 		if order.Type != kind {
 			return nil
 		}
@@ -103,13 +103,13 @@ func (s *servers) order(start runner.Start, has, kind string) runner.Order {
 	return got
 }
 
-func (s *servers) record(start runner.Start, record runner.Record) error {
+func (s *servers) record(start protocol.Start, record protocol.Record) error {
 	return s.Record(s.t.Context(), start.ID, start.Secret, record)
 }
 
-func (s *servers) end(start runner.Start, turn string, seq int64) {
+func (s *servers) end(start protocol.Start, turn string, seq int64) {
 	s.t.Helper()
-	if err := s.record(start, runner.Record{Seq: seq, Type: runner.RecordTurnEnded, TurnID: turn, Outcome: &runner.Outcome{StopReason: "end_turn", Received: true}}); err != nil {
+	if err := s.record(start, protocol.Record{Seq: seq, Type: protocol.RecordTurnEnded, TurnID: turn, Outcome: &protocol.Outcome{StopReason: "end_turn", Received: true}}); err != nil {
 		s.t.Fatal(err)
 	}
 }
@@ -119,21 +119,21 @@ func (s *servers) ended(n int) string {
 	return string(await(s.t, s.store, "turn-ended.v1", n)[n-1].Data)
 }
 
-func text(seq int64, turn, text string) runner.Record {
-	return runner.Record{Seq: seq, Type: runner.RecordText, TurnID: turn, MessageID: "00000000-0000-7000-9000-000000000200", Text: text}
+func text(seq int64, turn, text string) protocol.Record {
+	return protocol.Record{Seq: seq, Type: protocol.RecordText, TurnID: turn, MessageID: "00000000-0000-7000-9000-000000000200", Text: text}
 }
 
 func TestARecordThatComesAgainToTheNextServerIsRecordedOnce(t *testing.T) {
 	s := newServers(t)
 	message(t, s.store, 1)
 	start := s.started()
-	turn := s.order(start, "", runner.OrderTurn).Turn.Input.TurnID
+	turn := s.order(start, "", protocol.OrderTurn).Turn.Input.TurnID
 	if err := s.record(start, text(1, turn, "one")); err != nil {
 		t.Fatal(err)
 	}
 
 	s.next()
-	for _, record := range []runner.Record{text(1, turn, "one"), text(2, turn, "two"), text(2, turn, "two")} {
+	for _, record := range []protocol.Record{text(1, turn, "one"), text(2, turn, "two"), text(2, turn, "two")} {
 		if err := s.record(start, record); err != nil {
 			t.Fatal(err)
 		}
@@ -152,13 +152,13 @@ func TestARunnerOfTheLastServerGetsNoNewTurn(t *testing.T) {
 	s := newServers(t)
 	message(t, s.store, 1)
 	old := s.started()
-	first := s.order(old, "", runner.OrderTurn).Turn.Input.TurnID
+	first := s.order(old, "", protocol.OrderTurn).Turn.Input.TurnID
 	s.next()
 	message(t, s.store, 2)
 	s.end(old, first, 1)
 
-	s.order(old, first, runner.OrderStop)
-	if s.order(s.started(), "", runner.OrderTurn).Turn.Input.TurnID == first {
+	s.order(old, first, protocol.OrderStop)
+	if s.order(s.started(), "", protocol.OrderTurn).Turn.Input.TurnID == first {
 		t.Error("the new runner got the old turn")
 	}
 }
@@ -168,9 +168,9 @@ func TestATurnThatNeverReachedARunnerIsGivenByTheNextServer(t *testing.T) {
 		s := newServers(t)
 		message(t, s.store, 1)
 		start := s.started()
-		first := s.order(start, "", runner.OrderTurn).Turn.Input
+		first := s.order(start, "", protocol.OrderTurn).Turn.Input
 		s.next()
-		again := s.order(start, "", runner.OrderTurn).Turn.Input
+		again := s.order(start, "", protocol.OrderTurn).Turn.Input
 		if again.TurnID != first.TurnID || again.TurnNumber != 1 || len(again.Messages) != 1 || again.Messages[0].Text != first.Messages[0].Text {
 			t.Errorf("got %+v, want %+v", again, first)
 		}
@@ -179,8 +179,8 @@ func TestATurnThatNeverReachedARunnerIsGivenByTheNextServer(t *testing.T) {
 		s := newServers(t)
 		message(t, s.store, 1)
 		start := s.started()
-		turn := s.order(start, "", runner.OrderTurn).Turn.Input.TurnID
-		if err := s.record(start, runner.Record{Seq: 1, Type: runner.RecordClosed, TurnID: turn}); err != nil {
+		turn := s.order(start, "", protocol.OrderTurn).Turn.Input.TurnID
+		if err := s.record(start, protocol.Record{Seq: 1, Type: protocol.RecordClosed, TurnID: turn}); err != nil {
 			t.Fatal(err)
 		}
 		s.next()
@@ -191,7 +191,7 @@ func TestATurnThatNeverReachedARunnerIsGivenByTheNextServer(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			var got string
-			s.Orders(ctx, next.ID, next.Secret, "", func(order runner.Order) error {
+			s.Orders(ctx, next.ID, next.Secret, "", func(order protocol.Order) error {
 				if order.Turn != nil {
 					got = order.Turn.Input.TurnID
 					cancel()
@@ -212,7 +212,7 @@ func TestATurnIsNeverGivenToASecondRunner(t *testing.T) {
 			s := newServers(t)
 			message(t, s.store, 1)
 			start := s.started()
-			turn := s.order(start, "", runner.OrderTurn).Turn.Input.TurnID
+			turn := s.order(start, "", protocol.OrderTurn).Turn.Input.TurnID
 			open, err := s.store.Queries().ListOpenTurns(t.Context())
 			if err != nil || len(open) != 1 || open[0].RunnerID != start.ID {
 				t.Fatalf("the runner has the turn before the database says so: %+v, %v", open, err)
@@ -223,8 +223,8 @@ func TestATurnIsNeverGivenToASecondRunner(t *testing.T) {
 				time.Sleep(100 * time.Millisecond)
 				ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 				defer cancel()
-				s.Orders(ctx, start.ID, start.Secret, turn, func(order runner.Order) error {
-					if order.Type != runner.OrderWelcome {
+				s.Orders(ctx, start.ID, start.Secret, turn, func(order protocol.Order) error {
+					if order.Type != protocol.OrderWelcome {
 						t.Errorf("a runner that has the turn got the order %+v", order)
 					}
 					return nil
@@ -245,7 +245,7 @@ func TestATurnInterruptedBeforeAnyRunnerHasItNeverRuns(t *testing.T) {
 	s := newServers(t)
 	message(t, s.store, 1)
 	start := s.started()
-	turn := s.order(start, "", runner.OrderTurn).Turn.Input.TurnID
+	turn := s.order(start, "", protocol.OrderTurn).Turn.Input.TurnID
 	s.Detach()
 	// As if the server had died while it started the turn's runner.
 	err := s.store.Do(t.Context(), func(ctx context.Context, q *core.Queries) error {
@@ -271,7 +271,7 @@ func TestAnInterruptReachesTheTurnAfterARestart(t *testing.T) {
 			s := newServers(t)
 			message(t, s.store, 1)
 			start := s.started()
-			turn := s.order(start, "", runner.OrderTurn).Turn.Input.TurnID
+			turn := s.order(start, "", protocol.OrderTurn).Turn.Input.TurnID
 			by := storetest.Must(core.ParseClientLabel("ui"))
 			interrupt := func() {
 				for deadline := time.Now().Add(30 * time.Second); !s.Interrupt(t.Context(), session, core.UserActor(), by); time.Sleep(time.Millisecond) {
@@ -287,7 +287,7 @@ func TestAnInterruptReachesTheTurnAfterARestart(t *testing.T) {
 			if !before {
 				interrupt()
 			}
-			if order := s.order(start, turn, runner.OrderInterrupt); order.TurnID != turn {
+			if order := s.order(start, turn, protocol.OrderInterrupt); order.TurnID != turn {
 				t.Errorf("got %+v, want an interrupt of %s", order, turn)
 			}
 			s.end(start, turn, 1)
@@ -311,7 +311,7 @@ func TestATurnFailsWhenItsRunnerIsGoneOrNeverConnects(t *testing.T) {
 			s := newServers(t)
 			message(t, s.store, 1)
 			start := s.started()
-			turn := s.order(start, "", runner.OrderTurn).Turn.Input.TurnID
+			turn := s.order(start, "", protocol.OrderTurn).Turn.Input.TurnID
 			if err := s.record(start, text(1, turn, "so far")); err != nil {
 				t.Fatal(err)
 			}
@@ -338,7 +338,7 @@ func TestATokenHoldsAfterARestartUntilItsSessionIsKilled(t *testing.T) {
 	s := newServers(t)
 	message(t, s.store, 1)
 	start := s.started()
-	s.order(start, "", runner.OrderTurn)
+	s.order(start, "", protocol.OrderTurn)
 	s.next()
 	if id, ok := s.SessionFor(start.Token); !ok || id != session {
 		t.Fatalf("the token is of %v, %v", id, ok)

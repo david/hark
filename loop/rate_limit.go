@@ -6,10 +6,10 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/runtimes"
+	"hark/runner/protocol"
 )
 
-func (m *Manager) publishRateLimits(id events.SessionID, reported []runtimes.RateLimitWindow) error {
+func (m *Manager) publishRateLimits(id events.SessionID, reported []protocol.RateLimitWindow) error {
 	observed, err := rateLimitObserved(id, reported)
 	if err != nil {
 		return err
@@ -17,7 +17,7 @@ func (m *Manager) publishRateLimits(id events.SessionID, reported []runtimes.Rat
 	return m.cfg.Transients.Publish(core.SystemActor(), core.NoClient(), observed)
 }
 
-func rateLimitObserved(id events.SessionID, reported []runtimes.RateLimitWindow) (events.RateLimitObserved, error) {
+func rateLimitObserved(id events.SessionID, reported []protocol.RateLimitWindow) (events.RateLimitObserved, error) {
 	var windows []events.RateLimitWindow
 	for _, r := range reported {
 		window := events.RateLimitWindow{Utilization: events.NoUtilization(), ResetsAt: events.NoResetTime()}

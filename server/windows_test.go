@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"hark/executor"
+	"hark/runner/protocol"
 	"hark/server"
 )
 
@@ -29,7 +29,7 @@ func windowServer(t *testing.T, configure ...func(*server.Config)) (srv *testSer
 	dir = t.TempDir()
 	srv = startServer(t, append([]func(*server.Config){func(cfg *server.Config) {
 		cfg.Env = []string{"PATH=" + os.Getenv("PATH"), "HARK_WINDOW_ID=" + windowV}
-		cfg.Middleware = []executor.Entry{{Sh: `until [ -e '` + dir + `/go' ]; do sleep 0.01; done
+		cfg.Middleware = []protocol.Middleware{{Sh: `until [ -e '` + dir + `/go' ]; do sleep 0.01; done
 printf %s "$HARK_SESSION_TOKEN" > '` + dir + `'/$HARK_SESSION_ID
 printf '{"exitCode":0,"stdout":"%s","stderr":""}' "${HARK_WINDOW_ID-unset}"`}}
 	}}, configure...)...)

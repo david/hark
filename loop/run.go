@@ -13,6 +13,7 @@ import (
 	"hark/events"
 	"hark/executor"
 	"hark/runner"
+	"hark/runner/protocol"
 	"hark/runs/end_run"
 	"hark/runs/start_run"
 )
@@ -165,7 +166,7 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		}
 		return end_run.Outcome{Error: context.Cause(ctx).Error()}
 	}
-	env, middleware := m.env(), []executor.Entry(nil)
+	env, middleware := m.env(), []protocol.Middleware(nil)
 	asker, asked := r.asker.Session()
 	if asked {
 		spawner, err := m.spawnerOf(ctx, asker)

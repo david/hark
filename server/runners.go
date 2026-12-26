@@ -8,7 +8,7 @@ import (
 	"strings"
 
 	"hark/loop"
-	"hark/runner"
+	"hark/runner/protocol"
 )
 
 // untilStopped serves the API until stopping ends. A server that is to be back soon still finishes the requests it has,
@@ -47,7 +47,7 @@ func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manage
 			}
 		})
 	}
-	handle("GET /runners/{id}/orders", func(w http.ResponseWriter, r *http.Request, id, secret string) error {
+	handle("GET "+protocol.OrdersPath, func(w http.ResponseWriter, r *http.Request, id, secret string) error {
 		// Each order goes out on its own, as JSON values one after the other.
 		out := http.NewResponseController(w)
 		ctx, cancel := context.WithCancel(r.Context())
@@ -57,8 +57,8 @@ func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manage
 				cancel()
 			}
 		})()
-		err := manager.Orders(ctx, id, secret, r.URL.Query().Get("turn"), func(order runner.Order) error {
-			data, err := runner.Encode(order)
+		err := manager.Orders(ctx, id, secret, r.URL.Query().Get(protocol.TurnParameter), func(order protocol.Order) error {
+			data, err := protocol.Encode(order)
 			if err != nil {
 				return err
 			}
@@ -72,25 +72,25 @@ func socketRoutes(stopping context.Context, api http.Handler, cfg Config, manage
 		}
 		return err
 	})
-	handle("POST /runners/{id}/records", func(w http.ResponseWriter, r *http.Request, id, secret string) error {
+	handle("POST "+protocol.RecordsPath, func(w http.ResponseWriter, r *http.Request, id, secret string) error {
 		// No limit on its size: a command's output is as long as hark.toml allows.
 		data, err := io.ReadAll(r.Body)
 		if err != nil {
 			return err
 		}
-		var record runner.Record
-		if err := runner.Decode(data, &record); err != nil {
+		var record protocol.Record
+		if err := protocol.Decode(data, &record); err != nil {
 			return badRequest(err)
 		}
 		err = manager.Record(r.Context(), id, secret, record)
-		if err != nil && !errors.As(err, &runner.Refused{}) && !errors.As(err, &runner.Failed{}) {
+		if err != nil && !errors.As(err, &protocol.Refused{}) && !errors.As(err, &protocol.Failed{}) {
 			if errors.Is(err, loop.ErrUnknownRunner) {
 				return err
 			}
 			// Without an answer, the runner sends the record again.
 			return httpError{http.StatusServiceUnavailable, err}
 		}
-		writeJSON(w, http.StatusOK, runner.AnswerTo(err))
+		writeJSON(w, http.StatusOK, protocol.AnswerTo(err))
 		return nil
 	})
 	return mux

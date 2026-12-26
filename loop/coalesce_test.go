@@ -11,10 +11,11 @@ import (
 	"hark/events"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
-func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, turn func(context.Context, runtimes.TurnInput, chan<- runtimes.Event)) {
+func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, turn func(context.Context, protocol.TurnInput, chan<- runtimes.Event)) {
 	t.Helper()
 	startOn(t, Config{
 		Store:     store,
@@ -25,8 +26,8 @@ func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, tu
 	}, fakeRuntime{turn: turn})
 }
 
-func streaming(deltas int, every time.Duration, complete bool) func(context.Context, runtimes.TurnInput, chan<- runtimes.Event) {
-	return func(ctx context.Context, _ runtimes.TurnInput, out chan<- runtimes.Event) {
+func streaming(deltas int, every time.Duration, complete bool) func(context.Context, protocol.TurnInput, chan<- runtimes.Event) {
+	return func(ctx context.Context, _ protocol.TurnInput, out chan<- runtimes.Event) {
 		for i := range deltas {
 			out <- runtimes.Event{Type: runtimes.TextDelta, CallID: "call-1", Kind: runtimes.KindText, Text: string(rune('a' + i%26))}
 			if i == deltas/2 {

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"strings"
 
-	"hark/runtimes"
+	"hark/runner/protocol"
 )
 
 type toolDefinition struct {
@@ -157,7 +157,7 @@ func (s *session) call(p *proc, requestID, rpcID string, raw jsontext.Value) too
 		return failed("bash was called while its turn was ending or claude was stopping")
 	}
 	defer done()
-	result, err := s.tools.Bash(ctx, call)
+	result, err := s.host.Bash(ctx, call)
 	if err != nil {
 		return failed("hark could not run bash: " + err.Error())
 	}
@@ -172,8 +172,8 @@ func (s *session) call(p *proc, requestID, rpcID string, raw jsontext.Value) too
 	return toolResult{Content: []textBlock{{"text", string(text)}}}
 }
 
-func bashInput(raw jsontext.Value) (runtimes.BashCall, error) {
-	var call runtimes.BashCall
+func bashInput(raw jsontext.Value) (protocol.BashCall, error) {
+	var call protocol.BashCall
 	if len(raw) == 0 {
 		return call, errors.New("no arguments")
 	}

@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"hark/events"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -14,7 +15,7 @@ import (
 type turn struct {
 	r           *runner
 	id          string
-	order       Turn
+	order       protocol.Turn
 	ctx         context.Context
 	tools       context.Context
 	cancelTools context.CancelFunc
@@ -37,7 +38,7 @@ type turn struct {
 	idleOnce   sync.Once
 }
 
-func newTurn(ctx context.Context, r *runner, order Turn) *turn {
+func newTurn(ctx context.Context, r *runner, order protocol.Turn) *turn {
 	tools, cancelTools := context.WithCancel(ctx)
 	interruptible, endInterrupts := context.WithCancel(ctx)
 	return &turn{
@@ -61,7 +62,7 @@ func (t *turn) newID() string {
 	return events.HashedID(fmt.Sprintf("hark turn %s %d", t.id, t.ids)).String()
 }
 
-func (t *turn) record(record Record) error {
+func (t *turn) record(record protocol.Record) error {
 	record.TurnID = t.id
 	return t.r.record(record)
 }
@@ -72,7 +73,7 @@ type unanswered struct {
 	then   func(error)
 }
 
-func (t *turn) later(record Record, then func(error)) {
+func (t *turn) later(record protocol.Record, then func(error)) {
 	record.TurnID = t.id
 	t.unanswered = append(t.unanswered, unanswered{t.r.post(record), then})
 	for len(t.unanswered) > 0 {
@@ -144,30 +145,30 @@ func (r *runner) runTurn(t *turn) {
 	outcome, err := r.drive(t)
 	t.finishInterrupts()
 	if errors.Is(err, runtimes.ErrClosed) {
-		r.leave(t.record(Record{Type: RecordClosed}))
+		r.leave(t.record(protocol.Record{Type: protocol.RecordClosed}))
 		return
 	}
 	if err != nil {
-		outcome = Outcome{Errors: []string{err.Error()}, StopReason: "none"}
+		outcome = protocol.Outcome{Errors: []string{err.Error()}, StopReason: "none"}
 	}
-	if err := t.record(Record{Type: RecordTurnEnded, Outcome: &outcome}); err != nil {
+	if err := t.record(protocol.Record{Type: protocol.RecordTurnEnded, Outcome: &outcome}); err != nil {
 		// A turn whose end isn't recorded goes on forever, but the server ends that of a runner that failed.
 		r.leave(fmt.Errorf("a turn's end was not recorded: %w", err))
 	}
 }
 
 // drive fails when the turn didn't reach the runtime.
-func (r *runner) drive(t *turn) (Outcome, error) {
+func (r *runner) drive(t *turn) (protocol.Outcome, error) {
 	defer t.finishBash()
 	if err := r.open(t.ctx); err != nil {
-		return Outcome{}, err
+		return protocol.Outcome{}, err
 	}
 	if r.session == nil {
-		return Outcome{}, runtimes.ErrClosed
+		return protocol.Outcome{}, runtimes.ErrClosed
 	}
 	stream, err := r.session.Turn(t.ctx, t.order.Input)
 	if err != nil {
-		return Outcome{}, err
+		return protocol.Outcome{}, err
 	}
 	t.nowRunning(r.session)
 	text := newCoalescer(t, r.start.TextFlush)
@@ -187,7 +188,7 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 		case call := <-t.calls:
 			t.received = true
 			id := t.newID()
-			answer := r.post(Record{Type: RecordToolRequested, TurnID: t.id, ToolCallID: id, Call: &call.call})
+			answer := r.post(protocol.Record{Type: protocol.RecordToolRequested, TurnID: t.id, ToolCallID: id, Call: &call.call})
 			go func() { call.started <- callStarted{id, <-answer} }()
 			continue
 		}
@@ -201,14 +202,14 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 			t.received = true
 			text.completed(event)
 		case runtimes.SessionBound:
-			t.later(Record{Type: RecordBound, Event: &event}, text.unless("recording the runtime session failed"))
+			t.later(protocol.Record{Type: protocol.RecordBound, Event: told(event)}, text.unless("recording the runtime session failed"))
 		case runtimes.ContextWindow:
 			// Only a client's gauge reads it, so failing to record it doesn't fail the turn.
-			t.later(Record{Type: RecordContextWindow, Event: &event}, func(error) {})
+			t.later(protocol.Record{Type: protocol.RecordContextWindow, Event: told(event)}, func(error) {})
 		case runtimes.RateLimit:
 			// Only a client's status bar reads them, so losing some doesn't fail the turn.
 			if r.connected() {
-				r.server.Record(t.ctx, Record{Type: RecordRateLimits, TurnID: t.id, Event: &event})
+				r.server.Record(t.ctx, protocol.Record{Type: protocol.RecordRateLimits, TurnID: t.id, Event: told(event)})
 			}
 		case runtimes.TurnResult:
 			t.received = t.received || event.Received
@@ -219,7 +220,7 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 	text.flushAll()
 	t.awaitAnswers()
 	last := text.last
-	outcome := Outcome{Errors: text.errs, StopReason: "none", Usage: text.sum, ContextTokens: last.InputTokens + last.CacheReadTokens + last.CacheCreationTokens, Received: t.received}
+	outcome := protocol.Outcome{Errors: text.errs, StopReason: "none", Usage: text.sum, ContextTokens: last.InputTokens + last.CacheReadTokens + last.CacheCreationTokens, Received: t.received}
 	if result == nil {
 		outcome.Errors = append(outcome.Errors, "the runtime ended the turn without a result")
 		return outcome, nil
@@ -234,6 +235,24 @@ func (r *runner) drive(t *turn) (Outcome, error) {
 	return outcome, nil
 }
 
+// told is what the server gets of an event that it records.
+func told(e runtimes.Event) *protocol.Event {
+	return &protocol.Event{
+		Type:             e.Type,
+		CallID:           e.CallID,
+		RuntimeMessageID: e.RuntimeMessageID,
+		Model:            e.Model,
+		StopReason:       e.StopReason,
+		RuntimeSessionID: e.RuntimeSessionID,
+		Start:            e.Start,
+		CopyOf:           e.CopyOf,
+		RateLimits:       e.RateLimits,
+		ContextWindow:    e.ContextWindow,
+		Usage:            e.Usage,
+		Received:         e.Received,
+	}
+}
+
 func refused(err error) bool {
-	return errors.As(err, &Refused{})
+	return errors.As(err, &protocol.Refused{})
 }

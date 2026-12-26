@@ -13,6 +13,7 @@ import (
 	"hark/events"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -21,17 +22,17 @@ const sessionID = "00000000-0000-7000-8000-000000000001"
 var session = storetest.Must(events.ParseSessionID(sessionID))
 
 type fakeRuntime struct {
-	turn      func(ctx context.Context, in runtimes.TurnInput, events chan<- runtimes.Event)
+	turn      func(ctx context.Context, in protocol.TurnInput, events chan<- runtimes.Event)
 	interrupt chan struct{}
 }
 
-func (r fakeRuntime) Open(context.Context, runtimes.SessionSpec, runtimes.Tools) (runtimes.Session, error) {
+func (r fakeRuntime) Open(context.Context, protocol.Session, runtimes.Host) (runtimes.Session, error) {
 	return fakeSession(r), nil
 }
 
 type fakeSession fakeRuntime
 
-func (s fakeSession) Turn(ctx context.Context, in runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s fakeSession) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
 	events := make(chan runtimes.Event)
 	go func() {
 		defer close(events)
@@ -49,18 +50,18 @@ func (s fakeSession) Interrupt(context.Context) error {
 
 func (fakeSession) Close() error { return nil }
 
-func replying(ctx context.Context, _ runtimes.TurnInput, events chan<- runtimes.Event) {
+func replying(ctx context.Context, _ protocol.TurnInput, events chan<- runtimes.Event) {
 	select {
 	case events <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}:
 	case <-ctx.Done():
 	}
 }
 
-func blocking(ctx context.Context, _ runtimes.TurnInput, _ chan<- runtimes.Event) {
+func blocking(ctx context.Context, _ protocol.TurnInput, _ chan<- runtimes.Event) {
 	<-ctx.Done()
 }
 
-func start(t *testing.T, store *core.EventStore, turn func(context.Context, runtimes.TurnInput, chan<- runtimes.Event)) *Manager {
+func start(t *testing.T, store *core.EventStore, turn func(context.Context, protocol.TurnInput, chan<- runtimes.Event)) *Manager {
 	t.Helper()
 	return startWith(t, store, fakeRuntime{turn: turn})
 }
@@ -205,7 +206,7 @@ func TestInterruptingARunningTurnEndsItAsInterruptedByTheCaller(t *testing.T) {
 	store := storetest.NewStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	interrupt := make(chan struct{})
-	m := startWith(t, store, fakeRuntime{interrupt: interrupt, turn: func(ctx context.Context, _ runtimes.TurnInput, events chan<- runtimes.Event) {
+	m := startWith(t, store, fakeRuntime{interrupt: interrupt, turn: func(ctx context.Context, _ protocol.TurnInput, events chan<- runtimes.Event) {
 		<-interrupt
 		events <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "interrupted"}
 	}})
@@ -242,8 +243,8 @@ func TestATurnCutOffByACrashEndsWithAnErrorAndTheNextTurnTakesWhatArrived(t *tes
 	)
 	message(t, store, 2)
 	var mu sync.Mutex
-	var inputs []runtimes.TurnInput
-	start(t, store, func(ctx context.Context, in runtimes.TurnInput, events chan<- runtimes.Event) {
+	var inputs []protocol.TurnInput
+	start(t, store, func(ctx context.Context, in protocol.TurnInput, events chan<- runtimes.Event) {
 		mu.Lock()
 		inputs = append(inputs, in)
 		mu.Unlock()

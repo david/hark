@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"hark/config"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -66,8 +67,8 @@ func (c Config) resultLimit() int64 {
 	return 12*c.MaxOutput + 1<<20
 }
 
-func (r *Runtime) Open(_ context.Context, spec runtimes.SessionSpec, tools runtimes.Tools) (runtimes.Session, error) {
-	s := &session{rt: r, spec: spec, tools: tools}
+func (r *Runtime) Open(_ context.Context, spec protocol.Session, host runtimes.Host) (runtimes.Session, error) {
+	s := &session{rt: r, spec: spec, host: host}
 	if id := spec.Resume.RuntimeSessionID; id != "none" {
 		s.claudeID = id
 	}

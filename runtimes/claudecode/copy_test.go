@@ -13,6 +13,7 @@ import (
 
 	"hark/harktest"
 	"hark/harktest/fakeclaude"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -54,9 +55,9 @@ func (f fakeRuntime) script(lines string) {
 	}
 }
 
-func (f fakeRuntime) open(resume runtimes.Resume) runtimes.Session {
+func (f fakeRuntime) open(resume protocol.Resume) runtimes.Session {
 	f.t.Helper()
-	s, err := f.Open(f.t.Context(), runtimes.SessionSpec{SessionID: "s", Model: "opus", Effort: "default", Cwd: f.cwd, SystemPrompt: "prompt", Resume: resume}, noTools{})
+	s, err := f.Open(f.t.Context(), protocol.Session{SessionID: "s", Model: "opus", Effort: "default", Cwd: f.cwd, SystemPrompt: "prompt", Resume: resume}, noHost{})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -65,9 +66,9 @@ func (f fakeRuntime) open(resume runtimes.Resume) runtimes.Session {
 }
 
 // say runs a turn, and returns the binding it reported, if any, and its result.
-func (f fakeRuntime) say(s runtimes.Session, text string, missed ...runtimes.MissedTurn) (*runtimes.Event, runtimes.Event) {
+func (f fakeRuntime) say(s runtimes.Session, text string, missed ...protocol.MissedTurn) (*runtimes.Event, runtimes.Event) {
 	f.t.Helper()
-	stream, err := s.Turn(f.t.Context(), runtimes.TurnInput{TurnID: "t", TurnNumber: 9, Missed: missed, Messages: []runtimes.InputMessage{{From: "user", Text: text}}})
+	stream, err := s.Turn(f.t.Context(), protocol.TurnInput{TurnID: "t", TurnNumber: 9, Missed: missed, Messages: []protocol.InputMessage{{From: "user", Text: text}}})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -137,12 +138,12 @@ func assertBound(t *testing.T, bound *runtimes.Event, start, copyOf string) {
 
 func TestATurnOnACopyLeavesTheOriginalAsItWas(t *testing.T) {
 	f := newFakeRuntime(t)
-	first := f.open(runtimes.Resume{RuntimeSessionID: "none"})
+	first := f.open(protocol.Resume{RuntimeSessionID: "none"})
 	bound, _ := f.say(first, "hi")
 	assertBound(t, bound, "new", "")
 	original := bound.RuntimeSessionID
 
-	second := f.open(runtimes.Resume{RuntimeSessionID: original, Start: "copy", Copy: true, Checkpoint: "unused"})
+	second := f.open(protocol.Resume{RuntimeSessionID: original, Start: "copy", Copy: true, Checkpoint: "unused"})
 	bound, _ = f.say(second, "to the copy")
 	assertBound(t, bound, "copy", original)
 	if again, _ := f.say(second, "to the copy again"); again != nil {
@@ -154,20 +155,20 @@ func TestATurnOnACopyLeavesTheOriginalAsItWas(t *testing.T) {
 }
 
 func TestTheFirstPromptBeginsWithTheNoteThenTheEarlierTurns(t *testing.T) {
-	missed := []runtimes.MissedTurn{{Number: 3, Note: "Lost.", Messages: []runtimes.InputMessage{{From: "user", Text: "lost"}}}}
+	missed := []protocol.MissedTurn{{Number: 3, Note: "Lost.", Messages: []protocol.InputMessage{{From: "user", Text: "lost"}}}}
 	undelivered := missedContent(missed)[0].Text
 	for name, tc := range map[string]struct {
-		resume runtimes.Resume
+		resume protocol.Resume
 		refuse bool
 		start  string
 		want   []string
 	}{
-		"resumed as it was":                 {runtimes.Resume{}, false, "", []string{undelivered, "hi"}},
-		"a copy with a note":                {runtimes.Resume{Start: "copy", Copy: true}, false, "copy", []string{"note", undelivered, "hi"}},
-		"a copy with a briefing":            {runtimes.Resume{Start: "replacement", Copy: true, Briefing: "briefing"}, false, "replacement", []string{"note", "briefing", "hi"}},
-		"resumed with a briefing":           {runtimes.Resume{Start: "replacement", Briefing: "briefing"}, false, "replacement", []string{"note", "briefing", "hi"}},
-		"a refused copy, from a checkpoint": {runtimes.Resume{Start: "copy", Copy: true, Checkpoint: "checkpoint"}, true, "checkpoint", []string{"note", "checkpoint", "hi"}},
-		"a refused copy, with no history":   {runtimes.Resume{Start: "copy", Copy: true}, true, "new", []string{"note", undelivered, "hi"}},
+		"resumed as it was":                 {protocol.Resume{}, false, "", []string{undelivered, "hi"}},
+		"a copy with a note":                {protocol.Resume{Start: "copy", Copy: true}, false, "copy", []string{"note", undelivered, "hi"}},
+		"a copy with a briefing":            {protocol.Resume{Start: "replacement", Copy: true, Briefing: "briefing"}, false, "replacement", []string{"note", "briefing", "hi"}},
+		"resumed with a briefing":           {protocol.Resume{Start: "replacement", Briefing: "briefing"}, false, "replacement", []string{"note", "briefing", "hi"}},
+		"a refused copy, from a checkpoint": {protocol.Resume{Start: "copy", Copy: true, Checkpoint: "checkpoint"}, true, "checkpoint", []string{"note", "checkpoint", "hi"}},
+		"a refused copy, with no history":   {protocol.Resume{Start: "copy", Copy: true}, true, "new", []string{"note", undelivered, "hi"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var env []string
@@ -175,7 +176,7 @@ func TestTheFirstPromptBeginsWithTheNoteThenTheEarlierTurns(t *testing.T) {
 				env = append(env, "FAKE_CLAUDE_REFUSE_RESUME=1")
 			}
 			f := newFakeRuntime(t, env...)
-			first := f.open(runtimes.Resume{RuntimeSessionID: "none"})
+			first := f.open(protocol.Resume{RuntimeSessionID: "none"})
 			bound, _ := f.say(first, "earlier")
 			first.Close()
 			original := bound.RuntimeSessionID
@@ -210,8 +211,8 @@ func TestATurnInterruptedWhileACopyStartsLeavesItsNoteToTheNext(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(transcripts, "original.jsonl"), []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	s := f.open(runtimes.Resume{RuntimeSessionID: "original", Start: "copy", Copy: true, Note: "note"})
-	stream, err := s.Turn(t.Context(), runtimes.TurnInput{TurnID: "t", Messages: []runtimes.InputMessage{{From: "user", Text: "stopped"}}})
+	s := f.open(protocol.Resume{RuntimeSessionID: "original", Start: "copy", Copy: true, Note: "note"})
+	stream, err := s.Turn(t.Context(), protocol.TurnInput{TurnID: "t", Messages: []protocol.InputMessage{{From: "user", Text: "stopped"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,16 +244,16 @@ func TestACopysTurnReportsWhatItCostWhateverItsTotalStartsFrom(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeRuntime(t)
-			first := f.open(runtimes.Resume{RuntimeSessionID: "none"})
+			first := f.open(protocol.Resume{RuntimeSessionID: "none"})
 			bound, _ := f.say(first, "hi")
 			if tc.exited {
 				first.Close()
 			}
-			s := f.open(runtimes.Resume{RuntimeSessionID: bound.RuntimeSessionID, Start: "copy", Copy: true})
+			s := f.open(protocol.Resume{RuntimeSessionID: bound.RuntimeSessionID, Start: "copy", Copy: true})
 			bound, one := f.say(s, "one")
 			_, two := f.say(s, "two")
 			s.Close()
-			_, three := f.say(f.open(runtimes.Resume{RuntimeSessionID: bound.RuntimeSessionID}), "three")
+			_, three := f.say(f.open(protocol.Resume{RuntimeSessionID: bound.RuntimeSessionID}), "three")
 			for i, result := range []runtimes.Event{one, two, three} {
 				total := tc.from + float64(i+1)*used
 				if !near(result.TurnCostUSD, used) || !near(result.RuntimeCostUSD, total) {

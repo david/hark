@@ -13,7 +13,7 @@ import (
 	"hark/events"
 	"hark/executor"
 	"hark/messages/send_context_changes"
-	"hark/runner"
+	"hark/runner/protocol"
 	"hark/turns/end_turn"
 	"hark/turns/start_turn"
 )
@@ -34,7 +34,7 @@ type Config struct {
 	StopTimeout time.Duration
 	// Launch starts a runner, which then calls Orders and Record. It calls started before the runner does anything, and
 	// fails if that does.
-	Launch func(start runner.Start, started func(executor.ProcessID) error) (Process, error)
+	Launch func(start protocol.Start, started func(executor.ProcessID) error) (Process, error)
 	// Patience is how long a runner goes on without a server.
 	Patience time.Duration
 	// ConnectTimeout is how long a runner that the last server started may take to connect before it is killed.
@@ -53,7 +53,7 @@ type Config struct {
 	// ConfigFile is the server's hark.toml, whose path a run gets.
 	ConfigFile string
 	MaxOutput  int64
-	Middleware []executor.Entry
+	Middleware []protocol.Middleware
 	Env        []string
 	TextFlush  time.Duration
 	Context    send_context_changes.Observer
@@ -156,7 +156,7 @@ func (m *Manager) Interrupt(ctx context.Context, id events.SessionID, actor core
 }
 
 // give orders the runner to run the worker's turn, and to stop it if it was already interrupted.
-func (m *Manager) give(w *worker, r *liveRunner, order *runner.Turn) error {
+func (m *Manager) give(w *worker, r *liveRunner, order *protocol.Turn) error {
 	turn := w.turn.String()
 	// First, so that it is never given to a second runner.
 	if err := m.record(w.ctx, func(ctx context.Context) error {

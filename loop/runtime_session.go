@@ -8,7 +8,7 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/runtimes"
+	"hark/runner/protocol"
 	"hark/sessions"
 )
 
@@ -80,7 +80,7 @@ func replacedBriefing(ctx context.Context, store *core.EventStore, session event
 // takeCurrent returns the session's runner if the turn can go on in it. Otherwise it stops it, and waits until no runner
 // is on the runtime session that the turn starts from. For a copy that includes the original's, idle since the fork and
 // of no more use to it: Claude Code may save the last reply only as it exits.
-func (m *Manager) takeCurrent(ctx context.Context, id events.SessionID, resume runtimes.Resume) (*liveRunner, error) {
+func (m *Manager) takeCurrent(ctx context.Context, id events.SessionID, resume protocol.Resume) (*liveRunner, error) {
 	m.mu.Lock()
 	if r := m.current[id]; r != nil && resume.Start == "" {
 		if r.idle != nil {
@@ -133,7 +133,7 @@ func (m *Manager) replace(r *liveRunner) {
 }
 
 type sessionSpec struct {
-	runtimes.SessionSpec
+	protocol.Session
 	runtime events.RuntimeName
 	spawner events.Spawner
 	bound   sessions.Binding
@@ -190,14 +190,14 @@ func (m *Manager) sessionSpec(ctx context.Context, id events.SessionID) (session
 		current = spec.bound.Current.ID.String()
 	}
 	spec.spawner = created.SpawnedBy
-	spec.SessionSpec = runtimes.SessionSpec{
+	spec.Session = protocol.Session{
 		SessionID:    id.String(),
 		Model:        created.Model.String(),
 		Effort:       created.Effort.String(),
 		Cwd:          created.Cwd.String(),
 		SystemPrompt: created.SystemPrompt.String(),
 		Options:      optionsJSON,
-		Resume:       runtimes.Resume{RuntimeSessionID: current, Note: forkNote(*created, turns.inherited)},
+		Resume:       protocol.Resume{RuntimeSessionID: current, Note: forkNote(*created, turns.inherited)},
 	}
 	return spec, nil
 }

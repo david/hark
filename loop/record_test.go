@@ -19,6 +19,7 @@ import (
 	"hark/harktest"
 	"hark/harktest/storetest"
 	"hark/migrations"
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -79,7 +80,7 @@ func TestATurnEndsWithItsResultWhenItsBindingIsRecordedAtTheSameMoment(t *testin
 	store, arm := gapStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	cost := 0.5
-	start(t, store, func(_ context.Context, in runtimes.TurnInput, out chan<- runtimes.Event) {
+	start(t, store, func(_ context.Context, in protocol.TurnInput, out chan<- runtimes.Event) {
 		if in.TurnNumber == 1 {
 			arm(func() {
 				storetest.Given(t, store, events.RuntimeSessionBound{SessionID: session, TurnID: storetest.Must(events.ParseTurnID(in.TurnID)), RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("bound")), Start: events.StartedNew, CopyOf: events.NoCopy()})
@@ -119,7 +120,7 @@ func TestATurnEndThatCannotBeRecordedIsRecordedAsAFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			store := storetest.NewStore(t)
 			storetest.Given(t, store, storetest.SessionCreated(sessionID))
-			start(t, store, func(_ context.Context, in runtimes.TurnInput, out chan<- runtimes.Event) {
+			start(t, store, func(_ context.Context, in protocol.TurnInput, out chan<- runtimes.Event) {
 				if in.TurnNumber == 1 {
 					out <- tc.result
 					return

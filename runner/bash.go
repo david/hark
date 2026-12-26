@@ -6,11 +6,11 @@ import (
 	"slices"
 
 	"hark/executor"
-	"hark/runtimes"
+	"hark/runner/protocol"
 )
 
 type callRequest struct {
-	call    runtimes.BashCall
+	call    protocol.BashCall
 	started chan callStarted
 }
 
@@ -42,34 +42,34 @@ func (t *turn) finishBash() {
 }
 
 // Bash runs a command only once the server has recorded that it was asked for, so the log has every command that ran.
-func (r *runner) Bash(ctx context.Context, call runtimes.BashCall) (runtimes.BashResult, error) {
+func (r *runner) Bash(ctx context.Context, call protocol.BashCall) (protocol.BashResult, error) {
 	t := r.current()
 	if t == nil {
-		return runtimes.BashResult{}, errors.New("bash was called outside a turn")
+		return protocol.BashResult{}, errors.New("bash was called outside a turn")
 	}
 	if !t.enterBash() {
-		return runtimes.BashResult{}, errors.New("bash was called after its turn ended")
+		return protocol.BashResult{}, errors.New("bash was called after its turn ended")
 	}
 	defer t.bashCalls.Done()
 	request := callRequest{call: call, started: make(chan callStarted, 1)}
 	select {
 	case t.calls <- request:
 	case <-t.idle:
-		return runtimes.BashResult{}, errors.New("bash was called after its turn ended")
+		return protocol.BashResult{}, errors.New("bash was called after its turn ended")
 	case <-ctx.Done():
-		return runtimes.BashResult{}, ctx.Err()
+		return protocol.BashResult{}, ctx.Err()
 	}
 	started := <-request.started
 	if started.err != nil {
-		return runtimes.BashResult{}, started.err
+		return protocol.BashResult{}, started.err
 	}
 	run, stop := context.WithCancel(t.tools)
 	defer stop()
 	defer context.AfterFunc(ctx, stop)()
 	response := r.chain(t, started.id).Run(run, executor.Request{Command: call.Command, Description: call.Description, Env: call.Env, Stdin: call.Stdin, Session: r.start.Session.SessionID})
-	result := runtimes.BashResult{ExitCode: response.ExitCode, Stdout: response.Stdout, Stderr: response.Stderr}
-	if err := t.record(Record{Type: RecordToolCompleted, ToolCallID: started.id, Result: &result}); err != nil {
-		return runtimes.BashResult{}, err
+	result := protocol.BashResult{ExitCode: response.ExitCode, Stdout: response.Stdout, Stderr: response.Stderr}
+	if err := t.record(protocol.Record{Type: protocol.RecordToolCompleted, ToolCallID: started.id, Result: &result}); err != nil {
+		return protocol.BashResult{}, err
 	}
 	return result, nil
 }
@@ -84,6 +84,8 @@ func (r *runner) chain(t *turn, call string) executor.Chain {
 		Dir:       r.start.Session.Cwd,
 		Env:       env,
 		MaxOutput: r.start.MaxOutput,
-		Started:   func(group int) { t.record(Record{Type: RecordProcessStarted, ToolCallID: call, Group: group}) },
+		Started: func(group int) {
+			t.record(protocol.Record{Type: protocol.RecordProcessStarted, ToolCallID: call, Group: group})
+		},
 	}
 }

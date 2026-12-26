@@ -11,20 +11,20 @@ import (
 	"testing"
 	"time"
 
-	"hark/executor"
+	"hark/runner/protocol"
 	"hark/runtimes"
 	"hark/runtimes/scripted"
 )
 
 // fakeServer gives one turn, then stops the runner. answer is what it says to each record, and may take its time.
 type fakeServer struct {
-	turn   Turn
-	answer func(Record) error
-	ended  chan Outcome
+	turn   protocol.Turn
+	answer func(protocol.Record) error
+	ended  chan protocol.Outcome
 }
 
-func (s *fakeServer) Orders(ctx context.Context, _ string, obey func(Order) error) error {
-	if err := obey(Order{Type: OrderTurn, Turn: &s.turn}); err != nil {
+func (s *fakeServer) Orders(ctx context.Context, _ string, obey func(protocol.Order) error) error {
+	if err := obey(protocol.Order{Type: protocol.OrderTurn, Turn: &s.turn}); err != nil {
 		return err
 	}
 	select {
@@ -32,12 +32,12 @@ func (s *fakeServer) Orders(ctx context.Context, _ string, obey func(Order) erro
 		return ctx.Err()
 	case outcome := <-s.ended:
 		s.ended <- outcome
-		return obey(Order{Type: OrderStop})
+		return obey(protocol.Order{Type: protocol.OrderStop})
 	}
 }
 
-func (s *fakeServer) Record(_ context.Context, record Record) error {
-	if record.Type == RecordTurnEnded {
+func (s *fakeServer) Record(_ context.Context, record protocol.Record) error {
+	if record.Type == protocol.RecordTurnEnded {
 		s.ended <- *record.Outcome
 		return nil
 	}
@@ -45,23 +45,23 @@ func (s *fakeServer) Record(_ context.Context, record Record) error {
 }
 
 // runScript runs a script's first turn, whose commands the shell snippet runs in place of hark mw exec.
-func runScript(t *testing.T, script, snippet string, answer func(Record) error) (Outcome, error) {
+func runScript(t *testing.T, script, snippet string, answer func(protocol.Record) error) (protocol.Outcome, error) {
 	t.Helper()
-	options, err := Encode(scripted.Options{Script: script})
+	options, err := protocol.Encode(scripted.Options{Script: script})
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &fakeServer{turn: Turn{Input: runtimes.TurnInput{TurnID: "t", TurnNumber: 1}}, answer: answer, ended: make(chan Outcome, 1)}
-	err = Run(t.Context(), Start{
-		Session:    runtimes.SessionSpec{SessionID: "s", Model: "scripted", Cwd: t.TempDir(), Options: options},
-		Middleware: []executor.Entry{{Sh: snippet}},
+	server := &fakeServer{turn: protocol.Turn{Input: protocol.TurnInput{TurnID: "t", TurnNumber: 1}}, answer: answer, ended: make(chan protocol.Outcome, 1)}
+	err = Run(t.Context(), protocol.Start{
+		Session:    protocol.Session{SessionID: "s", Model: "scripted", Cwd: t.TempDir(), Options: options},
+		Middleware: []protocol.Middleware{{Sh: snippet}},
 		MaxOutput:  1 << 10,
 	}, scripted.Runtime{}, os.Environ(), slog.New(slog.DiscardHandler), server)
 	select {
 	case outcome := <-server.ended:
 		return outcome, err
 	default:
-		return Outcome{}, err
+		return protocol.Outcome{}, err
 	}
 }
 
@@ -74,13 +74,13 @@ func TestACommandStartsOnlyOnceTheServerHasRecordedIt(t *testing.T) {
 
 	var seen []string
 	var last int64
-	outcome, err := runScript(t, oneCommand, snippet, func(record Record) error {
+	outcome, err := runScript(t, oneCommand, snippet, func(record protocol.Record) error {
 		seen = append(seen, record.Type)
 		if record.Seq != last+1 {
 			t.Errorf("record %d came after %d", record.Seq, last)
 		}
 		last = record.Seq
-		if record.Type == RecordToolRequested {
+		if record.Type == protocol.RecordToolRequested {
 			time.Sleep(200 * time.Millisecond)
 			if exists() {
 				t.Error("the command ran before the server answered")
@@ -91,16 +91,16 @@ func TestACommandStartsOnlyOnceTheServerHasRecordedIt(t *testing.T) {
 	if err != nil || len(outcome.Errors) > 0 || !exists() {
 		t.Errorf("got %+v, %v, and the command ran: %v", outcome, err, exists())
 	}
-	if len(seen) != 5 || seen[0] != RecordToolRequested || seen[1] != RecordProcessStarted || seen[2] != RecordToolCompleted {
+	if len(seen) != 5 || seen[0] != protocol.RecordToolRequested || seen[1] != protocol.RecordProcessStarted || seen[2] != protocol.RecordToolCompleted {
 		t.Errorf("got records %q", seen)
 	}
 }
 
 func TestACommandThatIsNotRecordedNeverRuns(t *testing.T) {
-	for _, answer := range []error{Refused{"the turn is not open"}, Failed{"the disk is full"}} {
+	for _, answer := range []error{protocol.Refused{Reason: "the turn is not open"}, protocol.Failed{Reason: "the disk is full"}} {
 		ran := filepath.Join(t.TempDir(), "ran")
-		outcome, err := runScript(t, oneCommand, "touch "+ran, func(record Record) error {
-			if record.Type == RecordToolRequested {
+		outcome, err := runScript(t, oneCommand, "touch "+ran, func(record protocol.Record) error {
+			if record.Type == protocol.RecordToolRequested {
 				return answer
 			}
 			return nil
@@ -116,26 +116,26 @@ func TestACommandThatIsNotRecordedNeverRuns(t *testing.T) {
 
 func TestARunnerWhoseServerIsGoneEnds(t *testing.T) {
 	gone := errors.New("connection refused")
-	if _, err := runScript(t, "reply hi\n", "true", func(Record) error { return gone }); !errors.Is(err, gone) {
+	if _, err := runScript(t, "reply hi\n", "true", func(protocol.Record) error { return gone }); !errors.Is(err, gone) {
 		t.Errorf("got %v, want %v", err, gone)
 	}
 }
 
 func TestWhatARunnerSendsSurvivesTheWireWhateverBytesItHolds(t *testing.T) {
-	data, err := Encode(Record{Type: RecordTurnEnded, Outcome: &Outcome{Errors: []string{"bo\xffom"}, StopReason: "none"}})
+	data, err := protocol.Encode(protocol.Record{Type: protocol.RecordTurnEnded, Outcome: &protocol.Outcome{Errors: []string{"bo\xffom"}, StopReason: "none"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got Record
-	if err := Decode(data, &got); err != nil || got.Outcome.Errors[0] != "bo\uFFFDom" {
+	var got protocol.Record
+	if err := protocol.Decode(data, &got); err != nil || got.Outcome.Errors[0] != "bo\uFFFDom" {
 		t.Errorf("got %+v, %v", got, err)
 	}
-	data, err = Encode(Start{TextFlush: 150 * time.Millisecond})
+	data, err = protocol.Encode(protocol.Start{TextFlush: 150 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var start Start
-	if err := Decode(data, &start); err != nil || start.TextFlush != 150*time.Millisecond {
+	var start protocol.Start
+	if err := protocol.Decode(data, &start); err != nil || start.TextFlush != 150*time.Millisecond {
 		t.Errorf("got %+v, %v", start, err)
 	}
 }
@@ -148,11 +148,11 @@ type slowToInterrupt struct {
 	reached chan struct{}
 }
 
-func (s *slowToInterrupt) Open(context.Context, runtimes.SessionSpec, runtimes.Tools) (runtimes.Session, error) {
+func (s *slowToInterrupt) Open(context.Context, protocol.Session, runtimes.Host) (runtimes.Session, error) {
 	return s, nil
 }
 
-func (s *slowToInterrupt) Turn(_ context.Context, in runtimes.TurnInput) (<-chan runtimes.Event, error) {
+func (s *slowToInterrupt) Turn(_ context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
 	s.mu.Lock()
 	s.turn = in.TurnID
 	s.mu.Unlock()
@@ -188,22 +188,22 @@ type twoTurns struct {
 	ended   chan string
 }
 
-func (s twoTurns) Orders(_ context.Context, _ string, obey func(Order) error) error {
+func (s twoTurns) Orders(_ context.Context, _ string, obey func(protocol.Order) error) error {
 	for _, id := range []string{"1", "2"} {
-		obey(Order{Type: OrderTurn, Turn: &Turn{Input: runtimes.TurnInput{TurnID: id}}})
+		obey(protocol.Order{Type: protocol.OrderTurn, Turn: &protocol.Turn{Input: protocol.TurnInput{TurnID: id}}})
 		if id == "1" {
 			// Once it surely runs: until then an interrupt is waited for.
 			time.Sleep(100 * time.Millisecond)
-			obey(Order{Type: OrderInterrupt, TurnID: "1"})
+			obey(protocol.Order{Type: protocol.OrderInterrupt, TurnID: "1"})
 		}
 		<-s.ended
 	}
 	time.Sleep(400 * time.Millisecond)
-	return obey(Order{Type: OrderStop})
+	return obey(protocol.Order{Type: protocol.OrderStop})
 }
 
-func (s twoTurns) Record(_ context.Context, record Record) error {
-	if record.Type == RecordTurnEnded {
+func (s twoTurns) Record(_ context.Context, record protocol.Record) error {
+	if record.Type == protocol.RecordTurnEnded {
 		s.ended <- record.TurnID
 	}
 	return nil
@@ -211,7 +211,7 @@ func (s twoTurns) Record(_ context.Context, record Record) error {
 
 func TestAnInterruptNeverReachesTheTurnAfterItsOwn(t *testing.T) {
 	runtime := &slowToInterrupt{reached: make(chan struct{})}
-	if err := Run(t.Context(), Start{}, runtime, nil, slog.New(slog.DiscardHandler), twoTurns{runtime, make(chan string)}); err != nil {
+	if err := Run(t.Context(), protocol.Start{}, runtime, nil, slog.New(slog.DiscardHandler), twoTurns{runtime, make(chan string)}); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(runtime.stopped, "2") {

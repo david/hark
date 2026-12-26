@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"hark/runner/protocol"
 	"hark/runtimes"
 )
 
@@ -60,20 +61,22 @@ func TestTurnNRunsBlockNAndStreamsEachReplyWithFakeUsage(t *testing.T) {
 	}
 }
 
-// meeting is tools whose calls each wait for the others.
+// meeting is a host whose calls each wait for the others.
 type meeting struct{ all sync.WaitGroup }
 
-func (m *meeting) Bash(_ context.Context, call runtimes.BashCall) (runtimes.BashResult, error) {
+func (m *meeting) Started(int) {}
+
+func (m *meeting) Bash(_ context.Context, call protocol.BashCall) (protocol.BashResult, error) {
 	m.all.Done()
 	m.all.Wait()
-	return runtimes.BashResult{Stdout: call.Command}, nil
+	return protocol.BashResult{Stdout: call.Command}, nil
 }
 
 func TestCallsInAnArrayRunAtTheSameTimeAndAStreamedReplyComesByWords(t *testing.T) {
-	tools := &meeting{}
-	tools.all.Add(2)
+	host := &meeting{}
+	host.all.Add(2)
 	script := `bash [{"command":"a","description":"A"},{"command":"b","description":"B"}]` + "\nreply-stdout\nstream one two\n"
-	session, err := Runtime{}.Open(t.Context(), runtimes.SessionSpec{Options: []byte(`{"script":` + quote(script) + `}`)}, tools)
+	session, err := Runtime{}.Open(t.Context(), protocol.Session{Options: []byte(`{"script":` + quote(script) + `}`)}, host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,14 +93,14 @@ func TestCallsInAnArrayRunAtTheSameTimeAndAStreamedReplyComesByWords(t *testing.
 
 func TestATurnPastTheScriptIsAnError(t *testing.T) {
 	session := open(t, "reply one\n")
-	if _, err := session.Turn(t.Context(), runtimes.TurnInput{TurnNumber: 2}); err == nil || err.Error() != "the script has no turn 2" {
+	if _, err := session.Turn(t.Context(), protocol.TurnInput{TurnNumber: 2}); err == nil || err.Error() != "the script has no turn 2" {
 		t.Errorf("got %v", err)
 	}
 }
 
 func open(t *testing.T, script string) runtimes.Session {
 	t.Helper()
-	session, err := Runtime{}.Open(context.Background(), runtimes.SessionSpec{Model: "scripted", Options: []byte(`{"script":` + quote(script) + `}`)}, nil)
+	session, err := Runtime{}.Open(context.Background(), protocol.Session{Model: "scripted", Options: []byte(`{"script":` + quote(script) + `}`)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +114,7 @@ func collect(t *testing.T, session runtimes.Session, turn int) []runtimes.Event 
 
 func collectWith(ctx context.Context, t *testing.T, session runtimes.Session, turn int) []runtimes.Event {
 	t.Helper()
-	stream, err := session.Turn(ctx, runtimes.TurnInput{TurnNumber: turn})
+	stream, err := session.Turn(ctx, protocol.TurnInput{TurnNumber: turn})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,16 +130,18 @@ func quote(s string) string {
 	return string(data)
 }
 
-// stoppingTools stops the turn during its bash call, as a server that stops does.
-type stoppingTools struct {
+// stoppingHost stops the turn during its bash call, as a server that stops does.
+type stoppingHost struct {
 	stop  context.CancelFunc
 	calls int
 }
 
-func (s *stoppingTools) Bash(context.Context, runtimes.BashCall) (runtimes.BashResult, error) {
+func (s *stoppingHost) Started(int) {}
+
+func (s *stoppingHost) Bash(context.Context, protocol.BashCall) (protocol.BashResult, error) {
 	s.calls++
 	s.stop()
-	return runtimes.BashResult{ExitCode: 130}, nil
+	return protocol.BashResult{ExitCode: 130}, nil
 }
 
 func TestATurnStoppedDuringABashCallDoesNothingMore(t *testing.T) {
@@ -150,13 +155,13 @@ func TestATurnStoppedDuringABashCallDoesNothingMore(t *testing.T) {
 			// Often, because an event that select may send gets through only now and then.
 			for range 50 {
 				ctx, stop := context.WithCancel(t.Context())
-				tools := &stoppingTools{stop: stop}
-				session, err := Runtime{}.Open(ctx, runtimes.SessionSpec{Model: "scripted", Options: []byte(`{"script":` + quote(script) + `}`)}, tools)
+				host := &stoppingHost{stop: stop}
+				session, err := Runtime{}.Open(ctx, protocol.Session{Model: "scripted", Options: []byte(`{"script":` + quote(script) + `}`)}, host)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := collectWith(ctx, t, session, 1); len(got) > 0 || tools.calls != 1 {
-					t.Fatalf("got %+v and %d bash calls, want no event and 1 call", got, tools.calls)
+				if got := collectWith(ctx, t, session, 1); len(got) > 0 || host.calls != 1 {
+					t.Fatalf("got %+v and %d bash calls, want no event and 1 call", got, host.calls)
 				}
 			}
 		})
