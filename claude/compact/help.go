@@ -1,4 +1,4 @@
-package claudecompact
+package compact
 
 const help = `hark claude-compact: compact a session on Claude Code, with its /compact; hark session compact runs it.
 

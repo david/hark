@@ -14,12 +14,12 @@ import (
 	"time"
 	"uuid"
 
+	"hark/claude"
 	"hark/client"
 	"hark/config"
 	"hark/events"
 	"hark/processes"
 	"hark/prompt"
-	"hark/runtimes/claudecode"
 	"hark/server"
 	"hark/settings"
 )
@@ -146,7 +146,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		DB:               *db,
 		DefaultModel:     defaultModel,
 		DefaultEffort:    defaultEffort,
-		Claude:           claudecode.FromSettings(loaded),
+		Claude:           claude.FromSettings(loaded),
 		IdleTimeout:      loaded.Claude.IdleTimeout,
 		BasePrompt:       basePrompt(),
 		ConfigFile:       configPath,

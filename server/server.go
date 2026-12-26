@@ -19,6 +19,7 @@ import (
 	"time"
 	"uuid"
 
+	"hark/claude"
 	"hark/config"
 	"hark/core"
 	"hark/events"
@@ -26,7 +27,6 @@ import (
 	"hark/migrations"
 	"hark/prompt"
 	"hark/runner/protocol"
-	"hark/runtimes/claudecode"
 )
 
 type Runtime struct {
@@ -50,7 +50,7 @@ type Config struct {
 	ServerToken   string
 	DefaultModel  events.ModelName
 	DefaultEffort events.Effort
-	Claude        claudecode.Config
+	Claude        claude.Config
 	// IdleTimeout is how long a session's runner, and its claude, wait for the next turn, 5 minutes when it is 0.
 	IdleTimeout time.Duration
 	BasePrompt  events.SystemPrompt

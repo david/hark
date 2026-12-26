@@ -84,7 +84,7 @@ happens. The MCP client connections are planned.
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
 | What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
 | What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `runner`; the server's side is in `loop`, and it starts one in `server` |
-| The runtimes of `hark runner` | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
+| The runtimes of `hark runner` | `runtimes`, `claude`, `runtimes/scripted` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run`, the environment of commands | `runner/bash` |
 | The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
@@ -97,7 +97,7 @@ happens. The MCP client connections are planned.
 | `hark schedule` | `cmd/hark-schedule` |
 | `hark-titler`, a policy that names sessions | `cmd/hark-titler` |
 | `hark-compactor`, a policy that compacts sessions | `cmd/hark-compactor` |
-| `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `claudecompact`, `cmd/hark-claude-compact` |
+| `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `claude/compact`, `cmd/hark-claude-compact` |
 | The release archives, their licences, and the installer in them, `install.sh` | `release` |
 | Test helpers: fake `claude`, servers, stores | `harktest` |
 
@@ -114,7 +114,7 @@ happens. The MCP client connections are planned.
   `client/conversation`, which use only the standard library: no server code
   and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
   `hark-compactor` only `client` and `settings`, and `hark-worktree` nothing at all.
-  `hark-claude-compact` also uses `config` and `runtimes/claudecode`, to launch
+  `hark-claude-compact` also uses `config` and `claude`, to launch
   `claude` with the server's own code. `cmd/hark/boundaries_test.go` holds these rules.
 
 ## Invariants
@@ -148,7 +148,7 @@ nothing in the system prompt changes during a session.
   restart with a different prompt, a replaced context, as by a compaction) are
   explicit and recorded in the event log.
 
-A test holds this (`runtimes/claudecode`).
+A test holds this (`claude`).
 
 ### JSON-only CLI
 
@@ -323,7 +323,7 @@ the network. It covers:
 3. end-to-end CLI tests with testscript, in `cmd/hark/testdata/script` and
    `cmd/hark-worktree/testdata/script`;
 4. middleware tests;
-5. the Claude Code adapter against a fake `claude` (`harktest/fakeclaude`);
+5. the Claude Code adapter against a fake `claude` (`claude/claudetest`);
    a server in a test starts real runners, from the test's own binary, but
    `loop`'s unit tests run them in-process. `restarts_test.go` in `cmd/hark` kills
    and restarts a server at random moments, and compares the logs with those of

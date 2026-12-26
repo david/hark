@@ -6,21 +6,21 @@ import (
 	"fmt"
 	"log/slog"
 
+	"hark/claude"
 	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes/claudecode"
 	"hark/runtimes/scripted"
 )
 
 func Open(start protocol.Start, log *slog.Logger) (runner.Runtime, error) {
 	switch start.Runtime {
 	case "claude-code":
-		var cfg claudecode.Config
+		var cfg claude.Config
 		if err := protocol.Decode(start.Settings, &cfg); err != nil {
 			return nil, fmt.Errorf("the claude-code runtime's settings can't be read%s", runner.Where(err))
 		}
 		cfg.Log = log
-		return claudecode.New(cfg), nil
+		return claude.New(cfg), nil
 	case "scripted":
 		return scripted.Runtime{}, nil
 	}

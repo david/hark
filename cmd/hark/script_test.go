@@ -24,12 +24,12 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"hark/claudecompact"
+	"hark/claude/claudetest"
+	"hark/claude/compact"
 	"hark/client"
 	"hark/config"
 	"hark/events"
 	"hark/harktest"
-	"hark/harktest/fakeclaude"
 	"hark/harktest/servertest"
 	"hark/runner/protocol"
 	"hark/server"
@@ -39,7 +39,7 @@ var update = flag.Bool("update", false, "update the testscript files from the ac
 
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": harkMain, "claude": fakeclaude.Main, "hark-claude-compact": claudecompact.Main})
+	testscript.Main(m, map[string]func(){"hark": harkMain, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
 }
 
 // harkMain is hark, but as a runner it takes the server's protocol from the file $WORK/server-protocol, if there is one: a

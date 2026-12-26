@@ -1,8 +1,8 @@
-// Package fakeclaude is a fake claude for tests. It replays lines a real claude wrote, from $FAKE_CLAUDE_DIR/script.jsonl,
+// Package claudetest is a fake claude for tests. It replays lines a real claude wrote, from $FAKE_CLAUDE_DIR/script.jsonl,
 // and records what each process received under $FAKE_CLAUDE_DIR/log/<n>. A session's transcript keeps every prompt it
 // got and every reply, so a copy's shows what the copy contains. With $FAKE_CLAUDE_SAVE_LATE it saves the replies only as
 // it exits. When two processes are on one session at once, which claude can't have, it says so in $FAKE_CLAUDE_DIR/shared.
-package fakeclaude
+package claudetest
 
 import (
 	"bufio"

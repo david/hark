@@ -1,4 +1,4 @@
-package fakeclaude
+package claudetest
 
 import (
 	"bytes"

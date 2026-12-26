@@ -1,4 +1,4 @@
-package claudecode
+package claude
 
 import (
 	"encoding/json/jsontext"

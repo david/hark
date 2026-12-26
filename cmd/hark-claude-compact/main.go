@@ -1,7 +1,7 @@
 package main
 
-import "hark/claudecompact"
+import "hark/claude/compact"
 
 func main() {
-	claudecompact.Main()
+	compact.Main()
 }

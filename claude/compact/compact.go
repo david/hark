@@ -1,6 +1,6 @@
-// Package claudecompact is the program hark-claude-compact. It compacts a session with Claude Code's own /compact, on a
+// Package compact is the program hark-claude-compact. It compacts a session with Claude Code's own /compact, on a
 // copy of its Claude Code session, and hands the copy over with what any client of hark can do.
-package claudecompact
+package compact
 
 import (
 	"context"
@@ -20,10 +20,10 @@ import (
 	"syscall"
 	"time"
 
+	"hark/claude"
 	"hark/client"
 	"hark/config"
 	"hark/runner/protocol"
-	"hark/runtimes/claudecode"
 )
 
 const (
@@ -191,7 +191,7 @@ func stream(ctx context.Context, c *client.Client, path string, event func(clien
 
 // launcher launches claude as the server does, from the server's settings file and environment: any difference in what
 // claude is given could make the copy miss the prompt cache, and pay for the whole conversation again.
-func launcher(settings string) (*claudecode.Runtime, error) {
+func launcher(settings string) (*claude.Runtime, error) {
 	// hark puts its own directory first on the PATH of the commands it runs, but not on claude's.
 	path := filepath.SplitList(os.Getenv("PATH"))
 	if i := slices.IndexFunc(path, holdsHark); i >= 0 {
@@ -204,14 +204,14 @@ func launcher(settings string) (*claudecode.Runtime, error) {
 		// The error may quote the file, whose [claude] env may hold secrets, and this output is recorded in the log.
 		return nil, fmt.Errorf("the server's settings in %s have a mistake; hark server run says which", settings)
 	}
-	cfg := claudecode.FromSettings(loaded)
+	cfg := claude.FromSettings(loaded)
 	if cfg.Path == "" {
 		cfg.Path = "claude"
 	}
 	if found, err := exec.LookPath(cfg.Path); err == nil {
 		cfg.Path = found
 	}
-	return claudecode.New(cfg), nil
+	return claude.New(cfg), nil
 }
 
 func holdsHark(dir string) bool {
@@ -227,7 +227,7 @@ func holdsHark(dir string) bool {
 //   - Once claude has exited, the copy can be resumed and continues from the summary.
 //
 // A copy whose compaction didn't finish is never handed over: what it holds is unknown.
-func compactCopy(ctx context.Context, claude *claudecode.Runtime, session client.Session, done *compacted) (err error) {
+func compactCopy(ctx context.Context, claude *claude.Runtime, session client.Session, done *compacted) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	defer func() {
@@ -257,7 +257,7 @@ func compactCopy(ctx context.Context, claude *claudecode.Runtime, session client
 	return copied.Close(exitGrace)
 }
 
-func send(ctx context.Context, copied *claudecode.Copy, done *compacted) error {
+func send(ctx context.Context, copied *claude.Copy, done *compacted) error {
 	if err := copied.Send("/compact"); err != nil {
 		return err
 	}

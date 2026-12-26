@@ -8,16 +8,16 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"hark/claudecompact"
+	"hark/claude/claudetest"
+	"hark/claude/compact"
 	"hark/harktest"
-	"hark/harktest/fakeclaude"
 	"hark/harktest/servertest"
 )
 
 // The in-test server runs hark mw exec for every bash call.
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": fakeclaude.Main, "hark-claude-compact": claudecompact.Main, "hark-tui": harkTUI})
+	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude-compact": compact.Main, "hark-tui": harkTUI})
 }
 
 func harkTUI() {

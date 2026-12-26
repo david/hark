@@ -235,7 +235,7 @@ by accident.
 - The copy must be launched exactly as the session's turns are, or it misses
   their prompt cache and pays for the whole conversation again, which can be
   dollars. So the program launches it with the server's own code
-  (`claudecode.Copy`), and with the server's settings, whose file `HARK_CONFIG`
+  (`claude.Copy`), and with the server's settings, whose file `HARK_CONFIG`
   names. A test compares the arguments, the environment and the `initialize`
   request of both byte for byte. The settings are read from the file, never sent
   by the server: `[claude] env` may hold secrets, and a run's output is in the

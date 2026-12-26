@@ -84,7 +84,7 @@ type plan struct {
 	keys  []string
 }
 
-const mailbox, claude = "mailbox", "claude"
+const mailbox, onClaude = "mailbox", "claude"
 
 func newPlan(seed uint64, workers, turns int) *plan {
 	r := rand.New(rand.NewPCG(seed, 0))
@@ -124,18 +124,18 @@ func newPlan(seed uint64, workers, turns int) *plan {
 	if err != nil {
 		panic(err)
 	}
-	p.names = append(p.names, claude)
+	p.names = append(p.names, onClaude)
 	hangs := r.IntN(turns)
 	for turn := range turns {
 		key := fmt.Sprintf("claude-turn%d", turn+1)
 		call := p.call(r, key)
 		if turn == hangs {
-			p.hangs[claude] = key
+			p.hangs[onClaude] = key
 			p.keys = slices.DeleteFunc(p.keys, func(k string) bool { return k == key })
 			call = p.traced(key, "sleep 600; echo never")
 		}
 		command := encode(call.Command)
-		p.script[claude] += "# sleep 2ms\n" + strings.ReplaceAll(string(recorded), `"command":"echo hi"`, `"command":`+command)
+		p.script[onClaude] += "# sleep 2ms\n" + strings.ReplaceAll(string(recorded), `"command":"echo hi"`, `"command":`+command)
 	}
 	return p
 }
@@ -204,7 +204,7 @@ func (p *plan) run(t *testing.T, disturb bool) (map[string][]string, hits) {
 	if err := os.Mkdir(filepath.Join(dir, "fake-claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r.write("fake-claude/script.jsonl", p.script[claude])
+	r.write("fake-claude/script.jsonl", p.script[onClaude])
 	r.write("hark.toml", fmt.Sprintf("[claude]\npath = %q\nidle-timeout = \"200ms\"\n[stream]\ntext-flush = \"20ms\"\n", filepath.Join(filepath.Dir(hark), "claude")))
 	if r.db, err = sql.Open("sqlite", filepath.Join(dir, "hark.db")+"?_pragma=busy_timeout(5000)"); err != nil {
 		t.Fatal(err)
@@ -434,7 +434,7 @@ func (r *round) work() map[string]string {
 		})
 	}
 	for name, script := range r.script {
-		if name == claude {
+		if name == onClaude {
 			if !create(name) {
 				return nil
 			}

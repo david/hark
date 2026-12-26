@@ -9,11 +9,11 @@ import (
 	"time"
 	"uuid"
 
+	"hark/claude"
 	"hark/client"
 	"hark/config"
 	"hark/events"
 	"hark/prompt"
-	"hark/runtimes/claudecode"
 	"hark/server"
 )
 
@@ -35,7 +35,7 @@ func Config(dir string, newID func() uuid.UUID, now func() time.Time) server.Con
 		DB:             filepath.Join(dir, "hark.db"),
 		DefaultModel:   opus,
 		DefaultEffort:  events.DefaultEffort(),
-		Claude:         claudecode.Config{Path: FakeClaude(hark), InterruptGrace: time.Second},
+		Claude:         claude.Config{Path: FakeClaude(hark), InterruptGrace: time.Second},
 		BasePrompt:     base,
 		NewID:          newID,
 		Now:            now,

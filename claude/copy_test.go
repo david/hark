@@ -1,4 +1,4 @@
-package claudecode
+package claude
 
 import (
 	"encoding/json/v2"
@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"hark/claude/claudetest"
 	"hark/harktest"
-	"hark/harktest/fakeclaude"
 	"hark/runner"
 	"hark/runner/protocol"
 )
@@ -20,7 +20,7 @@ import (
 func TestMain(m *testing.M) {
 	harktest.NoRaceExitSleep()
 	if os.Getenv("CLAUDECODE_TEST_FAKE") != "" {
-		fakeclaude.Main()
+		claudetest.Main()
 	}
 	os.Exit(m.Run())
 }
@@ -38,7 +38,7 @@ func newFakeRuntime(t *testing.T, env ...string) fakeRuntime {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := os.ReadFile("../../cmd/hark/testdata/claude/reply.jsonl")
+	reply, err := os.ReadFile("../cmd/hark/testdata/claude/reply.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
