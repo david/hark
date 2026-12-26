@@ -1,10 +1,13 @@
 package main
 
 import (
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -193,5 +196,34 @@ func TestTheClaudeProgramsUseOnlyTheRunnerKitTheClientAndSettings(t *testing.T) 
 	}
 	if !slices.Contains(deps, "hark/claude/compact") || !slices.Contains(deps, "hark/cmd/hark-claude") {
 		t.Errorf("go list didn't list the claude programs: %v", deps)
+	}
+}
+
+// The server is in hark's binary, but a command is a thin client of it. The files below are what the server starts, and
+// the server itself.
+func TestTheCommandsUseOnlyTheClientAndEvents(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") || slices.Contains([]string{"server_run.go", "runner.go", "mw.go", "exec.go"}, file) {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range parsed.Imports {
+			path, _ := strconv.Unquote(spec.Path.Value)
+			found = found || path == "hark/client"
+			if isHark(path) && path != "hark/client" && path != "hark/events" {
+				t.Errorf("%s imports %s", file, path)
+			}
+		}
+	}
+	if !found {
+		t.Error("no command imports hark/client")
 	}
 }

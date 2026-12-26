@@ -149,7 +149,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		stop(nil)
 	}()
 	err = server.Run(ctx, server.Config{
-		Version:        buildVersion(),
+		Version:        server.Version(buildVersion()),
 		Socket:         *socket,
 		Listen:         *listen,
 		ServerToken:    serverToken,

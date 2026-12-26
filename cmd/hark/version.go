@@ -10,15 +10,20 @@ import (
 	"runtime/debug"
 
 	"hark/client"
-	"hark/server"
 )
 
 // version is set by a release build. Go records a tag as the version itself, but not one from v2.0.0 on, as the
 // module's path has no /v2.
 var version string
 
-func buildVersion() server.Version {
-	v := server.Version{Version: "devel", Commit: "unknown"}
+// build is a program's version, as hark --version and the server print it.
+type build struct {
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+}
+
+func buildVersion() build {
+	v := build{Version: "devel", Commit: "unknown"}
 	info, ok := debug.ReadBuildInfo()
 	if ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		v.Version = info.Main.Version
