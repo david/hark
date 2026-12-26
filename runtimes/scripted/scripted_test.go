@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 func TestAScriptIsTurnsSeparatedByDashLinesWithOneStepPerLine(t *testing.T) {
@@ -48,11 +48,11 @@ func TestTurnNRunsBlockNAndStreamsEachReplyWithFakeUsage(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 	completed := got[3]
-	if completed.Type != runtimes.MessageCompleted || completed.Usage != fakeUsage || completed.StopReason != "end_turn" || completed.Model != "scripted" {
+	if completed.Type != runner.MessageCompleted || completed.Usage != fakeUsage || completed.StopReason != "end_turn" || completed.Model != "scripted" {
 		t.Errorf("got %+v", completed)
 	}
 	result := got[4]
-	if result.Type != runtimes.TurnResult || *result.RuntimeCostUSD != 0.02 || *result.RuntimeAPIDurationMs != 200 || result.StopReason != "end_turn" {
+	if result.Type != runner.TurnResult || *result.RuntimeCostUSD != 0.02 || *result.RuntimeAPIDurationMs != 200 || result.StopReason != "end_turn" {
 		t.Errorf("got %+v", result)
 	}
 	result = collect(t, session, 2)[4]
@@ -82,7 +82,7 @@ func TestCallsInAnArrayRunAtTheSameTimeAndAStreamedReplyComesByWords(t *testing.
 	}
 	var texts []string
 	for _, event := range collect(t, session, 1) {
-		if event.Type == runtimes.TextDelta {
+		if event.Type == runner.TextDelta {
 			texts = append(texts, event.Text)
 		}
 	}
@@ -98,7 +98,7 @@ func TestATurnPastTheScriptIsAnError(t *testing.T) {
 	}
 }
 
-func open(t *testing.T, script string) runtimes.Session {
+func open(t *testing.T, script string) runner.Session {
 	t.Helper()
 	session, err := Runtime{}.Open(context.Background(), protocol.Session{Model: "scripted", Options: []byte(`{"script":` + quote(script) + `}`)}, nil)
 	if err != nil {
@@ -107,18 +107,18 @@ func open(t *testing.T, script string) runtimes.Session {
 	return session
 }
 
-func collect(t *testing.T, session runtimes.Session, turn int) []runtimes.Event {
+func collect(t *testing.T, session runner.Session, turn int) []runner.Event {
 	t.Helper()
 	return collectWith(t.Context(), t, session, turn)
 }
 
-func collectWith(ctx context.Context, t *testing.T, session runtimes.Session, turn int) []runtimes.Event {
+func collectWith(ctx context.Context, t *testing.T, session runner.Session, turn int) []runner.Event {
 	t.Helper()
 	stream, err := session.Turn(ctx, protocol.TurnInput{TurnNumber: turn})
 	if err != nil {
 		t.Fatal(err)
 	}
-	var got []runtimes.Event
+	var got []runner.Event
 	for event := range stream {
 		got = append(got, event)
 	}

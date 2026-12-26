@@ -1,4 +1,4 @@
-package process
+package runner
 
 import (
 	"context"
@@ -18,11 +18,8 @@ import (
 	"testing"
 	"time"
 
-	"hark/client"
-	"hark/runner"
 	"hark/runner/protocol"
 	"hark/runner/protocol/conversations"
-	"hark/runtimes"
 )
 
 // A server that starts this runner may be of another version, so the runner must do its turns, and tell of them, as
@@ -45,6 +42,9 @@ func TestTheServerOfAnotherVersionGetsWhatItsRunnerSaid(t *testing.T) {
 		t.Errorf("only %d conversations", played)
 	}
 }
+
+// noRuntime is for a start whose runtime the test replaces.
+func noRuntime(protocol.Start, *slog.Logger) (Runtime, error) { return nil, nil }
 
 func play(t *testing.T, lines []conversations.Line) {
 	// Not t.TempDir, whose path may be too long for a socket.
@@ -70,7 +70,7 @@ func play(t *testing.T, lines []conversations.Line) {
 		t.Fatal(err)
 	}
 	var logged strings.Builder
-	start, _, err := read(given, slog.New(slog.NewTextHandler(&logged, nil)))
+	start, _, err := read(given, "hark", noRuntime, slog.New(slog.NewTextHandler(&logged, nil)))
 	if err != nil || logged.Len() > 0 {
 		t.Fatalf("the start is no use: %v, %s", err, logged.String())
 	}
@@ -113,7 +113,7 @@ func play(t *testing.T, lines []conversations.Line) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	if err := runner.Run(ctx, start, r, []string{"PATH=" + os.Getenv("PATH")}, slog.New(slog.DiscardHandler), server{start: start, http: client.HTTP(start.Socket)}); err != nil {
+	if err := Run(ctx, start, r, []string{"PATH=" + os.Getenv("PATH")}, slog.New(slog.DiscardHandler), newServer(start)); err != nil {
 		t.Error(err)
 	}
 	if ctx.Err() != nil {
@@ -149,9 +149,9 @@ func TestARunnerThatIsAnswered401Leaves(t *testing.T) {
 	for _, known := range []bool{false, true} {
 		knows.Store(known)
 		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		err := runner.Run(ctx, start, runner.Refusing(errors.New("no")), nil, slog.New(slog.DiscardHandler), server{start: start, http: client.HTTP(start.Socket)})
+		err := Run(ctx, start, Refusing(errors.New("no")), nil, slog.New(slog.DiscardHandler), newServer(start))
 		cancel()
-		if !errors.Is(err, runner.ErrDismissed) {
+		if !errors.Is(err, ErrDismissed) {
 			t.Errorf("orders are answered: %v; it left with %v", known, err)
 		}
 	}
@@ -332,7 +332,7 @@ func noGroup(t *testing.T, record []byte) []byte {
 type recordedRuntime struct {
 	t       *testing.T
 	dir     string
-	host    runtimes.Host
+	host    Host
 	session []byte
 	inputs  map[string][]byte
 	records []protocol.Record
@@ -389,7 +389,7 @@ func (r *recordedRuntime) got(what string, want []byte, v any) {
 	}
 }
 
-func (r *recordedRuntime) Open(_ context.Context, session protocol.Session, host runtimes.Host) (runtimes.Session, error) {
+func (r *recordedRuntime) Open(_ context.Context, session protocol.Session, host Host) (Session, error) {
 	r.got("a session", r.session, session)
 	r.host = host
 	for _, record := range r.records {
@@ -400,7 +400,7 @@ func (r *recordedRuntime) Open(_ context.Context, session protocol.Session, host
 	return r, nil
 }
 
-func (r *recordedRuntime) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
+func (r *recordedRuntime) Turn(ctx context.Context, in protocol.TurnInput) (<-chan Event, error) {
 	r.got("a turn", r.inputs[in.TurnID], in)
 	var records []protocol.Record
 	for _, record := range r.records {
@@ -408,42 +408,42 @@ func (r *recordedRuntime) Turn(ctx context.Context, in protocol.TurnInput) (<-ch
 			continue
 		}
 		if record.Type == protocol.RecordClosed {
-			return nil, runtimes.ErrClosed
+			return nil, ErrClosed
 		}
 		records = append(records, record)
 	}
-	events := make(chan runtimes.Event)
+	events := make(chan Event)
 	go func() {
 		defer close(events)
 		for _, record := range records {
-			event := runtimes.Event{}
+			event := Event{}
 			if e := record.Event; e != nil {
-				event = runtimes.Event{CallID: e.CallID, RuntimeMessageID: e.RuntimeMessageID, Model: e.Model, StopReason: e.StopReason, RuntimeSessionID: e.RuntimeSessionID, Start: e.Start, CopyOf: e.CopyOf, RateLimits: e.RateLimits, ContextWindow: e.ContextWindow, Usage: e.Usage}
+				event = Event{CallID: e.CallID, RuntimeMessageID: e.RuntimeMessageID, Model: e.Model, StopReason: e.StopReason, RuntimeSessionID: e.RuntimeSessionID, Start: e.Start, CopyOf: e.CopyOf, RateLimits: e.RateLimits, ContextWindow: e.ContextWindow, Usage: e.Usage}
 			}
 			switch record.Type {
 			case protocol.RecordText:
-				kind := runtimes.KindText
+				kind := KindText
 				if record.Thinking {
-					kind = runtimes.KindThinking
+					kind = KindThinking
 				}
-				events <- runtimes.Event{Type: runtimes.TextDelta, CallID: r.calls[record.MessageID], Kind: kind, Text: record.Text}
-				event = runtimes.Event{Type: runtimes.BlockEnded, CallID: r.calls[record.MessageID]}
+				events <- Event{Type: TextDelta, CallID: r.calls[record.MessageID], Kind: kind, Text: record.Text}
+				event = Event{Type: BlockEnded, CallID: r.calls[record.MessageID]}
 			case protocol.RecordToolRequested:
 				if _, err := r.host.Bash(ctx, *record.Call); err != nil {
 					r.t.Error(err)
 				}
 				continue
 			case protocol.RecordMessageCompleted:
-				event.Type = runtimes.MessageCompleted
+				event.Type = MessageCompleted
 			case protocol.RecordBound:
-				event.Type = runtimes.SessionBound
+				event.Type = SessionBound
 			case protocol.RecordContextWindow:
-				event.Type = runtimes.ContextWindow
+				event.Type = ContextWindow
 			case protocol.RecordRateLimits:
-				event.Type = runtimes.RateLimit
+				event.Type = RateLimit
 			case protocol.RecordTurnEnded:
 				o := record.Outcome
-				event = runtimes.Event{Type: runtimes.TurnResult, StopReason: o.StopReason, Errors: o.Errors, RuntimeCostUSD: o.RuntimeCostUSD, TurnCostUSD: o.TurnCostUSD, RuntimeAPIDurationMs: o.RuntimeAPIDurationMs, Received: o.Received}
+				event = Event{Type: TurnResult, StopReason: o.StopReason, Errors: o.Errors, RuntimeCostUSD: o.RuntimeCostUSD, TurnCostUSD: o.TurnCostUSD, RuntimeAPIDurationMs: o.RuntimeAPIDurationMs, Received: o.Received}
 			default:
 				continue
 			}

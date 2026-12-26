@@ -2,14 +2,14 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"sync"
 	"time"
+	"uuid"
 
-	"hark/events"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // turn is one that the server ordered. Its fields in the second group are guarded by mu.
@@ -31,7 +31,7 @@ type turn struct {
 
 	mu          sync.Mutex
 	interrupted bool
-	running     runtimes.Session
+	running     Session
 	bashClosed  bool
 
 	interrupts sync.WaitGroup
@@ -60,7 +60,17 @@ func newTurn(ctx context.Context, r *runner, order protocol.Turn) *turn {
 // drives the turn may call it.
 func (t *turn) newID() string {
 	t.ids++
-	return events.HashedID(fmt.Sprintf("hark turn %s %d", t.id, t.ids)).String()
+	return hashedID(fmt.Sprintf("hark turn %s %d", t.id, t.ids))
+}
+
+// hashedID always gives the same ID for a seed: a turn's IDs never change, so what is sent again names the same things.
+func hashedID(seed string) string {
+	sum := sha256.Sum256([]byte(seed))
+	var id uuid.UUID
+	copy(id[:], sum[:16])
+	id[6] = id[6]&0x0f | 0x80
+	id[8] = id[8]&0x3f | 0x80
+	return id.String()
 }
 
 func (t *turn) record(record protocol.Record) error {
@@ -109,7 +119,7 @@ func (t *turn) interrupt() {
 }
 
 // interruptRuntime needs mu held.
-func (t *turn) interruptRuntime(session runtimes.Session) {
+func (t *turn) interruptRuntime(session Session) {
 	t.interrupts.Go(func() {
 		ctx, cancel := context.WithTimeout(t.interruptible, interruptTimeout)
 		defer cancel()
@@ -128,7 +138,7 @@ func (t *turn) finishInterrupts() {
 	t.interrupts.Wait()
 }
 
-func (t *turn) nowRunning(session runtimes.Session) {
+func (t *turn) nowRunning(session Session) {
 	t.mu.Lock()
 	t.running = session
 	interrupted := t.interrupted
@@ -145,7 +155,7 @@ func (r *runner) runTurn(t *turn) {
 	defer t.cancelTools()
 	outcome, err := r.drive(t)
 	t.finishInterrupts()
-	if errors.Is(err, runtimes.ErrClosed) {
+	if errors.Is(err, ErrClosed) {
 		r.leave(t.record(protocol.Record{Type: protocol.RecordClosed}))
 		return
 	}
@@ -165,7 +175,7 @@ func (r *runner) drive(t *turn) (protocol.Outcome, error) {
 		return protocol.Outcome{}, err
 	}
 	if r.session == nil {
-		return protocol.Outcome{}, runtimes.ErrClosed
+		return protocol.Outcome{}, ErrClosed
 	}
 	stream, err := r.session.Turn(t.ctx, t.order.Input)
 	if err != nil {
@@ -173,9 +183,9 @@ func (r *runner) drive(t *turn) (protocol.Outcome, error) {
 	}
 	t.nowRunning(r.session)
 	text := newCoalescer(t, time.Duration(r.start.TextFlushMs)*time.Millisecond)
-	var result *runtimes.Event
+	var result *Event
 	for stream != nil {
-		var event runtimes.Event
+		var event Event
 		var open bool
 		select {
 		case event, open = <-stream:
@@ -194,25 +204,25 @@ func (r *runner) drive(t *turn) (protocol.Outcome, error) {
 			continue
 		}
 		switch event.Type {
-		case runtimes.TextDelta:
+		case TextDelta:
 			t.received = true
 			text.delta(event)
-		case runtimes.BlockEnded:
+		case BlockEnded:
 			text.blockEnded(event.CallID)
-		case runtimes.MessageCompleted:
+		case MessageCompleted:
 			t.received = true
 			text.completed(event)
-		case runtimes.SessionBound:
+		case SessionBound:
 			t.later(protocol.Record{Type: protocol.RecordBound, Event: told(event)}, text.unless("recording the runtime session failed"))
-		case runtimes.ContextWindow:
+		case ContextWindow:
 			// Only a client's gauge reads it, so failing to record it doesn't fail the turn.
 			t.later(protocol.Record{Type: protocol.RecordContextWindow, Event: told(event)}, func(error) {})
-		case runtimes.RateLimit:
+		case RateLimit:
 			// Only a client's status bar reads them, so losing some doesn't fail the turn.
 			if r.connected() {
 				r.server.Record(t.ctx, protocol.Record{Type: protocol.RecordRateLimits, TurnID: t.id, Event: told(event)})
 			}
-		case runtimes.TurnResult:
+		case TurnResult:
 			t.received = t.received || event.Received
 			result = &event
 		}
@@ -237,7 +247,7 @@ func (r *runner) drive(t *turn) (protocol.Outcome, error) {
 }
 
 // told is what the server gets of an event that it records.
-func told(e runtimes.Event) *protocol.Event {
+func told(e Event) *protocol.Event {
 	return &protocol.Event{
 		Type:             e.Type,
 		CallID:           e.CallID,

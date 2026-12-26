@@ -15,8 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 func TestClaudeGetsTheServersEnvironmentWithoutHarksOwnAndSettingsThatWouldChangeIt(t *testing.T) {
@@ -65,7 +65,7 @@ func TestAPIErrorsAreReworded(t *testing.T) {
 
 func TestAModelCallCompletesWithItsMergedUsageAndTheLastFramesUUID(t *testing.T) {
 	tr := newTranslator("opus")
-	var got []runtimes.Event
+	var got []runner.Event
 	for _, raw := range []string{
 		`{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"message_start","message":{"id":"msg_1","model":"claude-x","usage":{"input_tokens":10,"cache_read_input_tokens":5,"output_tokens":1}}}}`,
 		`{"type":"stream_event","parent_tool_use_id":null,"event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Hel"}}}`,
@@ -82,11 +82,11 @@ func TestAModelCallCompletesWithItsMergedUsageAndTheLastFramesUUID(t *testing.T)
 		l.Type = map[bool]string{true: "assistant", false: "stream_event"}[strings.Contains(raw, `"type":"assistant"`)]
 		got = append(got, tr.translate(l)...)
 	}
-	want := []runtimes.Event{
-		{Type: runtimes.TextDelta, CallID: "msg_1", Kind: runtimes.KindText, Text: "Hel"},
-		{Type: runtimes.TextDelta, CallID: "msg_1", Kind: runtimes.KindText, Text: "lo"},
-		{Type: runtimes.BlockEnded, CallID: "msg_1"},
-		{Type: runtimes.MessageCompleted, CallID: "msg_1", RuntimeMessageID: "u-2", Model: "claude-x", StopReason: "tool_use",
+	want := []runner.Event{
+		{Type: runner.TextDelta, CallID: "msg_1", Kind: runner.KindText, Text: "Hel"},
+		{Type: runner.TextDelta, CallID: "msg_1", Kind: runner.KindText, Text: "lo"},
+		{Type: runner.BlockEnded, CallID: "msg_1"},
+		{Type: runner.MessageCompleted, CallID: "msg_1", RuntimeMessageID: "u-2", Model: "claude-x", StopReason: "tool_use",
 			Usage: protocol.Usage{InputTokens: 10, OutputTokens: 20, CacheReadTokens: 5, CacheCreationTokens: 7}},
 	}
 	if !reflect.DeepEqual(got, want) {
@@ -100,10 +100,10 @@ func TestACallThatNeverStreamedTakesItsTextFromItsFramesAndCompletesAtTheResult(
 	l.Type, l.raw = "assistant", []byte(`{"type":"assistant","parent_tool_use_id":null,"uuid":"u-1","message":{"id":"msg_1","model":"m","stop_reason":"end_turn","usage":{"input_tokens":4},"content":[{"type":"text","text":"Hi"}]}}`)
 	got := tr.translate(l)
 	got = append(got, tr.result([]byte(`{"type":"result","subtype":"success","stop_reason":"end_turn","total_cost_usd":0.5,"duration_api_ms":12}`))...)
-	if len(got) != 4 || got[0].Text != "Hi" || got[2].Type != runtimes.MessageCompleted || got[2].RuntimeMessageID != "u-1" || got[2].Usage.InputTokens != 4 {
+	if len(got) != 4 || got[0].Text != "Hi" || got[2].Type != runner.MessageCompleted || got[2].RuntimeMessageID != "u-1" || got[2].Usage.InputTokens != 4 {
 		t.Fatalf("got %+v", got)
 	}
-	if result := got[3]; result.Type != runtimes.TurnResult || *result.RuntimeCostUSD != 0.5 || *result.RuntimeAPIDurationMs != 12 || result.Errors != nil {
+	if result := got[3]; result.Type != runner.TurnResult || *result.RuntimeCostUSD != 0.5 || *result.RuntimeAPIDurationMs != 12 || result.Errors != nil {
 		t.Errorf("got %+v", result)
 	}
 }
@@ -127,9 +127,9 @@ func TestTheResultReportsTheContextWindowOfTheLastCompletedRequestsModel(t *test
 			l.Type, l.raw = "assistant", []byte(`{"type":"assistant","parent_tool_use_id":null,"uuid":"u-1","message":{"id":"msg_1","model":"m","stop_reason":"end_turn","usage":{"input_tokens":4},"content":[{"type":"text","text":"Hi"}]}}`)
 			tr.translate(l)
 			got := tr.result([]byte(`{"type":"result","subtype":"success","stop_reason":"end_turn","modelUsage":` + c.modelUsage + `}`))
-			var windows []runtimes.Event
+			var windows []runner.Event
 			for _, e := range got {
-				if e.Type == runtimes.ContextWindow {
+				if e.Type == runner.ContextWindow {
 					windows = append(windows, e)
 				}
 			}
@@ -138,7 +138,7 @@ func TestTheResultReportsTheContextWindowOfTheLastCompletedRequestsModel(t *test
 				t.Errorf("got %+v, want no context window", windows)
 			case c.want != 0 && (len(windows) != 1 || windows[0].Model != "m" || windows[0].ContextWindow != c.want):
 				t.Errorf("got %+v, want model m with %d", windows, c.want)
-			case got[len(got)-1].Type != runtimes.TurnResult:
+			case got[len(got)-1].Type != runner.TurnResult:
 				t.Errorf("got %+v, want the turn result last", got)
 			}
 		})

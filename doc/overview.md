@@ -58,7 +58,7 @@ each command's `--help`, which is complete. Planned work is in GitHub issues
  ┌──────────── hark runner (one per session) ─────────┐
  │ Runtime: Claude Code (one `claude`),               │
  │   bash served to it over its control channel (MCP) │
- │ bash executor: middleware chain → hark mw exec     │
+ │ bash: middleware chain → hark mw exec              │
  └────────────────────────────────────────────────────┘
 ```
 
@@ -83,9 +83,10 @@ happens. The MCP client connections are planned.
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
 | What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
-| Runners: a turn as the runner runs it, starting one | `runner`, `runner/process`; the server's side is in `loop` |
-| Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
-| The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
+| What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `runner`; the server's side is in `loop`, and it starts one in `server` |
+| The runtimes of `hark runner` | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
+| The bash tool, middleware, `hark mw exec`, `hark mw run`, the environment of commands | `runner/bash` |
+| The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
 | `hark.toml`: the server's tables | `config` |
 | A program's own table of `hark.toml` under its flags, the token credential | `settings` |

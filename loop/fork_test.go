@@ -14,8 +14,8 @@ import (
 	"hark/events"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 	"hark/sessions/fork_session"
 )
 
@@ -30,7 +30,7 @@ type recordingRuntime struct {
 	crash bool
 }
 
-func (r *recordingRuntime) Open(_ context.Context, spec protocol.Session, _ runtimes.Host) (runtimes.Session, error) {
+func (r *recordingRuntime) Open(_ context.Context, spec protocol.Session, _ runner.Host) (runner.Session, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.opened = append(r.opened, spec)
@@ -55,15 +55,15 @@ type recordingSession struct {
 	turned bool
 }
 
-func (s *recordingSession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan runtimes.Event, error) {
-	stream := make(chan runtimes.Event, 2)
+func (s *recordingSession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan runner.Event, error) {
+	stream := make(chan runner.Event, 2)
 	defer close(stream)
 	resume := s.spec.Resume
 	s.r.mu.Lock()
 	defer s.r.mu.Unlock()
 	if !s.turned && (resume.RuntimeSessionID == "none" || resume.Start != "") {
 		s.r.bound++
-		bound := runtimes.Event{Type: runtimes.SessionBound, RuntimeSessionID: fmt.Sprintf("runtime-%d", s.r.bound), Start: resume.Start}
+		bound := runner.Event{Type: runner.SessionBound, RuntimeSessionID: fmt.Sprintf("runtime-%d", s.r.bound), Start: resume.Start}
 		if resume.Copy {
 			bound.CopyOf = resume.RuntimeSessionID
 		}
@@ -73,7 +73,7 @@ func (s *recordingSession) Turn(ctx context.Context, _ protocol.TurnInput) (<-ch
 		stream <- bound
 	}
 	s.turned = true
-	result := runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn", Received: !s.r.crash}
+	result := runner.Event{Type: runner.TurnResult, StopReason: "end_turn", Received: !s.r.crash}
 	s.r.crash = false
 	stream <- result
 	return stream, nil

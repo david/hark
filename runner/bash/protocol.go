@@ -1,4 +1,4 @@
-package executor
+package bash
 
 import (
 	"encoding/json/v2"

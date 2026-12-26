@@ -1,3 +1,5 @@
+// Package runner is what a runner is made of: a program calls Main with a Runtime of its own. It and the packages below it use
+// only the standard library.
 package runner
 
 import (
@@ -8,8 +10,8 @@ import (
 	"sync"
 	"time"
 
+	"hark/runner/bash"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 const (
@@ -35,7 +37,7 @@ var ErrDismissed = errors.New("no server knows this runner any more")
 
 type runner struct {
 	start   protocol.Start
-	runtime runtimes.Runtime
+	runtime Runtime
 	env     []string
 	server  Server
 	log     *slog.Logger
@@ -50,7 +52,7 @@ type runner struct {
 
 	// Only the goroutine that runs the turns uses these.
 	opened  bool
-	session runtimes.Session
+	session Session
 
 	outbox outbox
 }
@@ -59,13 +61,13 @@ var errStop = errors.New("the server stops the runner")
 
 // Run obeys the server until it says to stop, stays away for too long, or the runtime takes no more turns. env is what
 // the server's commands and runtimes inherit.
-func Run(ctx context.Context, start protocol.Start, runtime runtimes.Runtime, env []string, log *slog.Logger, server Server) error {
+func Run(ctx context.Context, start protocol.Start, runtime Runtime, env []string, log *slog.Logger, server Server) error {
 	ctx, leave := context.WithCancelCause(ctx)
 	defer leave(nil)
 	r := &runner{
 		start:    start,
 		runtime:  runtime,
-		env:      SessionEnv(CommandEnv(env, start.HarkPath, start.Socket), start.Session.SessionID, start.Token, start.Parent),
+		env:      bash.SessionEnv(bash.CommandEnv(env, start.HarkPath, start.Socket), start.Session.SessionID, start.Token, start.Parent),
 		server:   server,
 		log:      log,
 		leave:    leave,
@@ -272,11 +274,11 @@ func (r *runner) sendOne(record protocol.Record) error {
 
 // Refusing is the runtime of a runner that can't do its work. Its first turn fails with err, which is how the user gets to
 // know, and the server gives that turn's messages again to the next runner.
-func Refusing(err error) runtimes.Runtime { return refusing{err} }
+func Refusing(err error) Runtime { return refusing{err} }
 
 type refusing struct{ err error }
 
-func (r refusing) Open(context.Context, protocol.Session, runtimes.Host) (runtimes.Session, error) {
+func (r refusing) Open(context.Context, protocol.Session, Host) (Session, error) {
 	return nil, r.err
 }
 

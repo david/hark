@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // maxPiece caps one appended event, so a buffer never grows without bound.
@@ -44,7 +43,7 @@ func (c *coalescer) message(call string) string {
 	return id
 }
 
-func (c *coalescer) delta(event runtimes.Event) {
+func (c *coalescer) delta(event Event) {
 	if event.Text == "" {
 		return
 	}
@@ -70,7 +69,7 @@ func (c *coalescer) blockEnded(call string) {
 	c.arm()
 }
 
-func (c *coalescer) completed(event runtimes.Event) {
+func (c *coalescer) completed(event Event) {
 	c.flushCall(event.CallID)
 	c.arm()
 	failed := c.unless("recording a reply failed")
@@ -122,7 +121,7 @@ func (c *coalescer) flush(b *buffer) {
 	}
 	text := b.text.String()
 	b.text.Reset()
-	c.turn.later(protocol.Record{Type: protocol.RecordText, MessageID: c.message(b.call), Text: text, Thinking: b.kind == runtimes.KindThinking}, c.unless("recording a reply failed"))
+	c.turn.later(protocol.Record{Type: protocol.RecordText, MessageID: c.message(b.call), Text: text, Thinking: b.kind == KindThinking}, c.unless("recording a reply failed"))
 }
 
 func (c *coalescer) arm() {

@@ -1,12 +1,17 @@
-package process
+package runner
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"hark/runner/protocol"
 )
+
+func openNone(start protocol.Start, _ *slog.Logger) (Runtime, error) {
+	return nil, errors.New("no runtime " + start.Runtime)
+}
 
 func TestAStartThatIsNoUseIsRefusedInTheFirstTurnWithoutItsSecrets(t *testing.T) {
 	const contact = `"id":"i","secret":"hidden-1","socket":"/s"`
@@ -15,11 +20,10 @@ func TestAStartThatIsNoUseIsRefusedInTheFirstTurnWithoutItsSecrets(t *testing.T)
 		"a secret where a number belongs": {`{"protocol":1,` + contact + `,"maxOutput":"hidden-2"}`, "the start from the hark server can't be read at /maxOutput"},
 		"a newer version, all different":  {`{"protocol":2,` + contact + `,"token":7,"session":[]}`, "hark runner speaks runner protocol 1 and the hark server 2: update hark runner"},
 		"no version":                      {`{` + contact + `}`, "hark runner speaks runner protocol 1 and the hark server an unknown one: update the hark server"},
-		"a runtime that hark hasn't":      {`{"protocol":1,` + contact + `,"runtime":"other"}`, "hark has no runtime other"},
-		"settings that can't be read":     {`{"protocol":1,` + contact + `,"runtime":"claude-code","settings":{"env":"hidden-2"}}`, "the claude-code runtime's settings can't be read at /env"},
+		"a runtime that it hasn't":        {`{"protocol":1,` + contact + `,"runtime":"other"}`, "no runtime other"},
 	} {
 		var logged strings.Builder
-		start, runtime, err := read([]byte(tc.start), slog.New(slog.NewTextHandler(&logged, nil)))
+		start, runtime, err := read([]byte(tc.start), "hark", openNone, slog.New(slog.NewTextHandler(&logged, nil)))
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -39,7 +43,7 @@ func TestAStartThatIsNoUseIsRefusedInTheFirstTurnWithoutItsSecrets(t *testing.T)
 
 func TestARunnerThatNoServerStartedFails(t *testing.T) {
 	for _, stdin := range []string{"", "{}", `{"protocol":1,"id":"i","secret":"s"}`, `{"protocol":1`} {
-		if _, _, err := read([]byte(stdin), slog.New(slog.DiscardHandler)); err == nil || !strings.HasPrefix(err.Error(), "only the hark server starts this") {
+		if _, _, err := read([]byte(stdin), "hark", openNone, slog.New(slog.DiscardHandler)); err == nil || !strings.HasPrefix(err.Error(), "only the hark server starts this") {
 			t.Errorf("%q: got %v", stdin, err)
 		}
 	}

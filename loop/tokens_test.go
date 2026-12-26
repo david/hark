@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/processes"
 	"hark/runner/protocol"
 )
 
@@ -21,7 +21,7 @@ func TestARunnerThatCannotStartLeavesTheSessionsOtherTokens(t *testing.T) {
 		NewID: harktest.IDs(),
 		Now:   time.Now,
 		Log:   slog.New(slog.DiscardHandler),
-		Launch: func(protocol.Start, func(executor.ProcessID) error) (Process, error) {
+		Launch: func(protocol.Start, func(processes.ProcessID) error) (Process, error) {
 			return nil, errors.New("no more processes")
 		},
 	}, nil)

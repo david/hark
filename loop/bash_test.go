@@ -9,25 +9,24 @@ import (
 	"time"
 
 	"hark/events"
-	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/processes"
 	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // earlyCloser breaks the Turn contract: it closes its channel while its bash call still runs.
 type earlyCloser struct{}
 
-func (earlyCloser) Open(_ context.Context, _ protocol.Session, host runtimes.Host) (runtimes.Session, error) {
+func (earlyCloser) Open(_ context.Context, _ protocol.Session, host runner.Host) (runner.Session, error) {
 	return earlySession{host}, nil
 }
 
-type earlySession struct{ host runtimes.Host }
+type earlySession struct{ host runner.Host }
 
-func (s earlySession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan runtimes.Event, error) {
-	out := make(chan runtimes.Event)
+func (s earlySession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan runner.Event, error) {
+	out := make(chan runner.Event)
 	started := make(chan struct{})
 	go func() {
 		close(started)
@@ -37,7 +36,7 @@ func (s earlySession) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan ru
 		defer close(out)
 		<-started
 		time.Sleep(50 * time.Millisecond)
-		out <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}
+		out <- runner.Event{Type: runner.TurnResult, StopReason: "end_turn"}
 	}()
 	return out, nil
 }
@@ -94,9 +93,9 @@ func TestACommandOfAKilledSessionIsInterruptedHoweverLateItsRunnerKnows(t *testi
 		Log:        slog.New(slog.DiscardHandler),
 		Middleware: []protocol.Middleware{{Sh: "exec sleep 600"}},
 		MaxOutput:  1 << 20,
-		Launch: func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
+		Launch: func(start protocol.Start, note func(processes.ProcessID) error) (Process, error) {
 			<-started
-			if err := note(executor.ProcessID{}); err != nil {
+			if err := note(processes.ProcessID{}); err != nil {
 				return nil, err
 			}
 			ctx, kill := context.WithCancel(context.Background())

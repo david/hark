@@ -5,7 +5,7 @@ import (
 	"io"
 	"os"
 
-	"hark/executor"
+	"hark/runner/bash"
 )
 
 var execCommand = command{
@@ -25,9 +25,9 @@ func execRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	var limit int64
 	if *maxOutput != "" {
 		var err error
-		if limit, err = executor.ParseSize(*maxOutput); err != nil {
+		if limit, err = bash.ParseSize(*maxOutput); err != nil {
 			return err
 		}
 	}
-	return executor.Serve(os.Stdin, out, limit, *spillDir)
+	return bash.Serve(os.Stdin, out, limit, *spillDir)
 }

@@ -1,4 +1,5 @@
-package executor
+// Package processes finds, watches and ends processes that this one may not have started. It is for the server.
+package processes
 
 import (
 	"bytes"

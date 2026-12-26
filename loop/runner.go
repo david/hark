@@ -16,7 +16,7 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/executor"
+	"hark/processes"
 	"hark/runner/protocol"
 	"hark/sessions"
 	"hark/turns/append_assistant_text"
@@ -52,7 +52,7 @@ type liveRunner struct {
 	// The rest is guarded by the manager's mu. on is the runtime session it is on, empty until that is known. groups are
 	// the process groups to end if it dies, by the command's ID, or "" for the runtime's.
 	on     string
-	groups map[string]*executor.Group
+	groups map[string]*processes.Group
 	idle   *time.Timer
 
 	// What it is told, and again whenever it connects: to run order as the turn, unless it has that already, to stop that
@@ -77,7 +77,7 @@ func newLiveRunner(id string, session events.SessionID) *liveRunner {
 		id:        id,
 		session:   session,
 		exited:    make(chan struct{}),
-		groups:    map[string]*executor.Group{},
+		groups:    map[string]*processes.Group{},
 		changed:   make(chan struct{}),
 		connected: make(chan struct{}),
 	}
@@ -119,7 +119,7 @@ func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionS
 	start.Token = m.tokens.issue(id)
 	m.runners[r.id] = r
 	m.mu.Unlock()
-	process, err := m.cfg.Launch(start, func(process executor.ProcessID) error {
+	process, err := m.cfg.Launch(start, func(process processes.ProcessID) error {
 		return m.record(ctx, func(ctx context.Context) error { return m.saveRunner(ctx, r, process, start.Token) }, "recording", "runner", "session", id)
 	})
 	if err != nil {
@@ -170,7 +170,7 @@ func (m *Manager) watch(r *liveRunner) {
 	}
 	groups := slices.Collect(maps.Values(r.groups))
 	m.mu.Unlock()
-	executor.KillGroups(groups)
+	processes.KillGroups(groups)
 	m.forgetRunner(r, "")
 	m.mu.Lock()
 	delete(m.runners, r.id)

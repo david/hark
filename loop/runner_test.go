@@ -11,11 +11,11 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/processes"
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 const runnerStopTimeout = 100 * time.Millisecond
@@ -35,8 +35,8 @@ func holdRunner(t *testing.T) (*Manager, *core.EventStore, protocol.Start, *inPr
 		Now:         time.Now,
 		Log:         slog.New(slog.DiscardHandler),
 		StopTimeout: runnerStopTimeout,
-		Launch: func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
-			if err := note(executor.ProcessID{}); err != nil {
+		Launch: func(start protocol.Start, note func(processes.ProcessID) error) (Process, error) {
+			if err := note(processes.ProcessID{}); err != nil {
 				return nil, err
 			}
 			starts <- start
@@ -126,16 +126,16 @@ type closedSession struct {
 	closed bool
 }
 
-func (c *closedOnce) Open(_ context.Context, spec protocol.Session, _ runtimes.Host) (runtimes.Session, error) {
+func (c *closedOnce) Open(_ context.Context, spec protocol.Session, _ runner.Host) (runner.Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.opened = append(c.opened, spec)
 	return closedSession{fakeSession{turn: replying}, c.always || len(c.opened) == 1}, nil
 }
 
-func (s closedSession) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
+func (s closedSession) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runner.Event, error) {
 	if s.closed {
-		return nil, runtimes.ErrClosed
+		return nil, runner.ErrClosed
 	}
 	return s.fakeSession.Turn(ctx, in)
 }

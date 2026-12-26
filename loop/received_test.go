@@ -8,27 +8,27 @@ import (
 	"hark/core"
 	"hark/events"
 	"hark/harktest/storetest"
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 func TestATurnsEndSaysWhetherTheRuntimeSurelyReceivedItsMessages(t *testing.T) {
-	failed := runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{"boom"}}
+	failed := runner.Event{Type: runner.TurnResult, StopReason: "none", Errors: []string{"boom"}}
 	for name, tc := range map[string]struct {
-		sent []runtimes.Event
+		sent []runner.Event
 		want string
 	}{
 		"nothing at all":                    {nil, "unconfirmed"},
-		"only a result the runtime made up": {[]runtimes.Event{failed}, "unconfirmed"},
-		"a result":                          {[]runtimes.Event{{Type: runtimes.TurnResult, StopReason: "end_turn", Received: true}}, "received"},
-		"text":                              {[]runtimes.Event{{Type: runtimes.TextDelta, CallID: "1", Kind: runtimes.KindText, Text: "a"}, failed}, "received"},
-		"thinking":                          {[]runtimes.Event{{Type: runtimes.TextDelta, CallID: "1", Kind: runtimes.KindThinking, Text: "a"}, failed}, "received"},
-		"a completed message":               {[]runtimes.Event{{Type: runtimes.MessageCompleted, CallID: "1", RuntimeMessageID: "1", Model: "m", StopReason: "end_turn"}, failed}, "received"},
+		"only a result the runtime made up": {[]runner.Event{failed}, "unconfirmed"},
+		"a result":                          {[]runner.Event{{Type: runner.TurnResult, StopReason: "end_turn", Received: true}}, "received"},
+		"text":                              {[]runner.Event{{Type: runner.TextDelta, CallID: "1", Kind: runner.KindText, Text: "a"}, failed}, "received"},
+		"thinking":                          {[]runner.Event{{Type: runner.TextDelta, CallID: "1", Kind: runner.KindThinking, Text: "a"}, failed}, "received"},
+		"a completed message":               {[]runner.Event{{Type: runner.MessageCompleted, CallID: "1", RuntimeMessageID: "1", Model: "m", StopReason: "end_turn"}, failed}, "received"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := storetest.NewStore(t)
 			storetest.Given(t, store, storetest.SessionCreated(sessionID))
-			start(t, store, func(_ context.Context, _ protocol.TurnInput, out chan<- runtimes.Event) {
+			start(t, store, func(_ context.Context, _ protocol.TurnInput, out chan<- runner.Event) {
 				for _, e := range tc.sent {
 					out <- e
 				}

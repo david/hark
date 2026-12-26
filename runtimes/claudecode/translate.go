@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // Claude's lines are decoded leniently: each release adds members, and unknown ones are ignored.
@@ -153,7 +153,7 @@ func (t *translator) call(id string) *call {
 	return c
 }
 
-func (t *translator) translate(l line) []runtimes.Event {
+func (t *translator) translate(l line) []runner.Event {
 	switch l.Type {
 	case "stream_event":
 		return t.streamEvent(l.raw)
@@ -167,7 +167,7 @@ func (t *translator) translate(l line) []runtimes.Event {
 
 // rateLimit reports every window Claude Code listed. A report with no list, such as some rejections, says nothing about
 // the other limits, so it only words the turn's error; an empty list says there are none.
-func (t *translator) rateLimit(raw []byte) []runtimes.Event {
+func (t *translator) rateLimit(raw []byte) []runner.Event {
 	var r rateLimitLine
 	if json.Unmarshal(raw, &r) != nil || r.Info.Status == "" {
 		return nil
@@ -184,7 +184,7 @@ func (t *translator) rateLimit(raw []byte) []runtimes.Event {
 		w := r.Info.Windows[name]
 		windows = append(windows, protocol.RateLimitWindow{Name: name, Utilization: w.Utilization, ResetsAt: seconds(w.ResetsAt)})
 	}
-	return []runtimes.Event{{Type: runtimes.RateLimit, RateLimits: windows}}
+	return []runner.Event{{Type: runner.RateLimit, RateLimits: windows}}
 }
 
 func seconds(at *float64) *int64 {
@@ -194,7 +194,7 @@ func seconds(at *float64) *int64 {
 	return new(int64(*at))
 }
 
-func (t *translator) streamEvent(raw []byte) []runtimes.Event {
+func (t *translator) streamEvent(raw []byte) []runner.Event {
 	var e streamEventLine
 	if json.Unmarshal(raw, &e) != nil || e.ParentToolUseID != nil {
 		return nil
@@ -214,13 +214,13 @@ func (t *translator) streamEvent(raw []byte) []runtimes.Event {
 		}
 		switch e.Event.Delta.Type {
 		case "text_delta":
-			return []runtimes.Event{{Type: runtimes.TextDelta, CallID: t.current, Kind: runtimes.KindText, Text: e.Event.Delta.Text}}
+			return []runner.Event{{Type: runner.TextDelta, CallID: t.current, Kind: runner.KindText, Text: e.Event.Delta.Text}}
 		case "thinking_delta":
-			return []runtimes.Event{{Type: runtimes.TextDelta, CallID: t.current, Kind: runtimes.KindThinking, Text: e.Event.Delta.Thinking}}
+			return []runner.Event{{Type: runner.TextDelta, CallID: t.current, Kind: runner.KindThinking, Text: e.Event.Delta.Thinking}}
 		}
 	case "content_block_stop":
 		if t.current != "" {
-			return []runtimes.Event{{Type: runtimes.BlockEnded, CallID: t.current}}
+			return []runner.Event{{Type: runner.BlockEnded, CallID: t.current}}
 		}
 	case "message_delta":
 		if c := t.calls[t.current]; c != nil {
@@ -239,7 +239,7 @@ func (t *translator) streamEvent(raw []byte) []runtimes.Event {
 }
 
 // assistant frames repeat what streamed, one per content block; hark keeps only the last frame's uuid, Claude's transcript id.
-func (t *translator) assistant(raw []byte) []runtimes.Event {
+func (t *translator) assistant(raw []byte) []runner.Event {
 	var a assistantLine
 	if json.Unmarshal(raw, &a) != nil || a.ParentToolUseID != nil || a.Message.ID == "" {
 		return nil
@@ -269,10 +269,10 @@ func (t *translator) assistant(raw []byte) []runtimes.Event {
 	if text.Len() == 0 {
 		return nil
 	}
-	return []runtimes.Event{{Type: runtimes.TextDelta, CallID: c.id, Kind: runtimes.KindText, Text: text.String()}, {Type: runtimes.BlockEnded, CallID: c.id}}
+	return []runner.Event{{Type: runner.TextDelta, CallID: c.id, Kind: runner.KindText, Text: text.String()}, {Type: runner.BlockEnded, CallID: c.id}}
 }
 
-func (t *translator) complete(c *call) []runtimes.Event {
+func (t *translator) complete(c *call) []runner.Event {
 	if c.completed {
 		return nil
 	}
@@ -285,12 +285,12 @@ func (t *translator) complete(c *call) []runtimes.Event {
 	if stop == "" {
 		stop = "none"
 	}
-	return []runtimes.Event{{Type: runtimes.MessageCompleted, CallID: c.id, RuntimeMessageID: id, Model: c.model, Usage: c.usage.usage(), StopReason: stop}}
+	return []runner.Event{{Type: runner.MessageCompleted, CallID: c.id, RuntimeMessageID: id, Model: c.model, Usage: c.usage.usage(), StopReason: stop}}
 }
 
 // result ends the turn. Calls that never streamed are completed here, as no message_stop will.
-func (t *translator) result(raw []byte) []runtimes.Event {
-	var events []runtimes.Event
+func (t *translator) result(raw []byte) []runner.Event {
+	var events []runner.Event
 	for _, id := range t.order {
 		if c := t.calls[id]; !c.streamed {
 			events = append(events, t.complete(c)...)
@@ -298,10 +298,10 @@ func (t *translator) result(raw []byte) []runtimes.Event {
 	}
 	var r resultLine
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return append(events, runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "none", Errors: []string{"claude's result could not be read: " + err.Error()}})
+		return append(events, runner.Event{Type: runner.TurnResult, Received: true, StopReason: "none", Errors: []string{"claude's result could not be read: " + err.Error()}})
 	}
 	events = append(events, t.contextWindow(r)...)
-	result := runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: r.StopReason, Errors: resultErrors(r)}
+	result := runner.Event{Type: runner.TurnResult, Received: true, StopReason: r.StopReason, Errors: resultErrors(r)}
 	if result.Errors != nil && (t.limited || t.rejected != nil && r.APIErrorStatus != nil && *r.APIErrorStatus == 429) {
 		result.Errors = []string{limitError(t.rejected, r.Result)}
 	}
@@ -324,7 +324,7 @@ func (t *translator) result(raw []byte) []runtimes.Event {
 // the model as Claude Code was asked for it, which may differ from the model the API names, such as
 // "claude-opus-4-7[1m]" for "claude-opus-4-7"; so a key matches exactly, by its canonicalModel, or once a bracketed
 // suffix is cut, and otherwise a lone entry is taken as the model's.
-func (t *translator) contextWindow(r resultLine) []runtimes.Event {
+func (t *translator) contextWindow(r resultLine) []runner.Event {
 	var model string
 	for _, id := range t.order {
 		if c := t.calls[id]; c.completed {
@@ -350,7 +350,7 @@ func (t *translator) contextWindow(r resultLine) []runtimes.Event {
 	if window <= 0 {
 		return nil
 	}
-	return []runtimes.Event{{Type: runtimes.ContextWindow, Model: model, ContextWindow: window}}
+	return []runner.Event{{Type: runner.ContextWindow, Model: model, ContextWindow: window}}
 }
 
 // limitError names the window and when it resets, in UTC: hark can't know the reader's time zone.

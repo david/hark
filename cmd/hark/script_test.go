@@ -31,7 +31,6 @@ import (
 	"hark/harktest"
 	"hark/harktest/fakeclaude"
 	"hark/harktest/servertest"
-	"hark/runner/process"
 	"hark/runner/protocol"
 	"hark/server"
 )
@@ -46,7 +45,7 @@ func TestMain(m *testing.M) {
 // harkMain is hark, but as a runner it takes the server's protocol from the file $WORK/server-protocol, if there is one: a
 // real server only starts runners of its own build.
 func harkMain() {
-	if version, err := os.ReadFile(filepath.Join(os.Getenv("WORK"), "server-protocol")); err == nil && slices.Equal(os.Args[1:], []string{process.Command}) {
+	if version, err := os.ReadFile(filepath.Join(os.Getenv("WORK"), "server-protocol")); err == nil && slices.Equal(os.Args[1:], []string{protocol.Command}) {
 		start, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			panic(err)

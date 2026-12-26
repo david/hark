@@ -13,8 +13,8 @@ import (
 
 	"hark/harktest"
 	"hark/harktest/fakeclaude"
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 func TestMain(m *testing.M) {
@@ -55,7 +55,7 @@ func (f fakeRuntime) script(lines string) {
 	}
 }
 
-func (f fakeRuntime) open(resume protocol.Resume) runtimes.Session {
+func (f fakeRuntime) open(resume protocol.Resume) runner.Session {
 	f.t.Helper()
 	s, err := f.Open(f.t.Context(), protocol.Session{SessionID: "s", Model: "opus", Effort: "default", Cwd: f.cwd, SystemPrompt: "prompt", Resume: resume}, noHost{})
 	if err != nil {
@@ -66,7 +66,7 @@ func (f fakeRuntime) open(resume protocol.Resume) runtimes.Session {
 }
 
 // say runs a turn, and returns the binding it reported, if any, and its result.
-func (f fakeRuntime) say(s runtimes.Session, text string, missed ...protocol.MissedTurn) (*runtimes.Event, runtimes.Event) {
+func (f fakeRuntime) say(s runner.Session, text string, missed ...protocol.MissedTurn) (*runner.Event, runner.Event) {
 	f.t.Helper()
 	stream, err := s.Turn(f.t.Context(), protocol.TurnInput{TurnID: "t", TurnNumber: 9, Missed: missed, Messages: []protocol.InputMessage{{From: "user", Text: text}}})
 	if err != nil {
@@ -75,10 +75,10 @@ func (f fakeRuntime) say(s runtimes.Session, text string, missed ...protocol.Mis
 	return f.drain(stream)
 }
 
-func (f fakeRuntime) drain(stream <-chan runtimes.Event) (*runtimes.Event, runtimes.Event) {
+func (f fakeRuntime) drain(stream <-chan runner.Event) (*runner.Event, runner.Event) {
 	f.t.Helper()
-	var bound *runtimes.Event
-	var result runtimes.Event
+	var bound *runner.Event
+	var result runner.Event
 	timeout := time.After(30 * time.Second)
 	for {
 		select {
@@ -86,9 +86,9 @@ func (f fakeRuntime) drain(stream <-chan runtimes.Event) (*runtimes.Event, runti
 			switch {
 			case !open:
 				return bound, result
-			case e.Type == runtimes.SessionBound:
+			case e.Type == runner.SessionBound:
 				bound = &e
-			case e.Type == runtimes.TurnResult:
+			case e.Type == runner.TurnResult:
 				result = e
 			}
 		case <-timeout:
@@ -129,7 +129,7 @@ func (f fakeRuntime) assertPrompts(id string, want ...[]string) {
 	}
 }
 
-func assertBound(t *testing.T, bound *runtimes.Event, start, copyOf string) {
+func assertBound(t *testing.T, bound *runner.Event, start, copyOf string) {
 	t.Helper()
 	if bound == nil || bound.Start != start || bound.CopyOf != copyOf || bound.RuntimeSessionID == copyOf || bound.RuntimeSessionID == "" {
 		t.Fatalf("bound %+v, want start %q and a copy of %q", bound, start, copyOf)
@@ -254,7 +254,7 @@ func TestACopysTurnReportsWhatItCostWhateverItsTotalStartsFrom(t *testing.T) {
 			_, two := f.say(s, "two")
 			s.Close()
 			_, three := f.say(f.open(protocol.Resume{RuntimeSessionID: bound.RuntimeSessionID}), "three")
-			for i, result := range []runtimes.Event{one, two, three} {
+			for i, result := range []runner.Event{one, two, three} {
 				total := tc.from + float64(i+1)*used
 				if !near(result.TurnCostUSD, used) || !near(result.RuntimeCostUSD, total) {
 					t.Errorf("turn %d: cost %s and total %s, want %v and %v", i+1, show(result.TurnCostUSD), show(result.RuntimeCostUSD), used, total)

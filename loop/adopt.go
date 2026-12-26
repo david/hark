@@ -7,11 +7,11 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/executor"
+	"hark/processes"
 )
 
 // foundProcess is a runner's process that another server started, so this one can't wait for it as its parent.
-type foundProcess struct{ executor.ProcessID }
+type foundProcess struct{ processes.ProcessID }
 
 func (p foundProcess) Wait() error {
 	if !p.Alive() {
@@ -72,16 +72,16 @@ func (m *Manager) adopt(ctx context.Context) error {
 		r := newLiveRunner(row.ID, session)
 		r.adopted = true
 		copy(r.secret[:], row.SecretSum)
-		process := executor.ProcessID{Boot: row.Boot, PID: int(row.Pid), Started: row.Started, Session: int(row.Leader)}
+		process := processes.ProcessID{Boot: row.Boot, PID: int(row.Pid), Started: row.Started, Session: int(row.Leader)}
 		r.process, r.on, r.seq = foundProcess{process}, row.RuntimeSession, row.LastSeq
 		m.runners[r.id] = r
 		alive[session] = alive[session] || process.Alive()
 	}
-	var ids []executor.ProcessID
+	var ids []processes.ProcessID
 	for _, row := range groups {
-		ids = append(ids, executor.ProcessID{Boot: row.Boot, PID: int(row.Pid), Started: row.Started, Session: int(row.Leader)})
+		ids = append(ids, processes.ProcessID{Boot: row.Boot, PID: int(row.Pid), Started: row.Started, Session: int(row.Leader)})
 	}
-	found := executor.FindGroups(ids)
+	found := processes.FindGroups(ids)
 	var gone []processGroup
 	for i, row := range groups {
 		session, err := events.ParseSessionID(row.SessionID)
@@ -154,7 +154,7 @@ func (m *Manager) forget(ctx context.Context, groups []processGroup, sums [][]by
 	})
 }
 
-func (m *Manager) saveRunner(ctx context.Context, r *liveRunner, process executor.ProcessID, token string) error {
+func (m *Manager) saveRunner(ctx context.Context, r *liveRunner, process processes.ProcessID, token string) error {
 	return m.cfg.Store.Do(ctx, func(ctx context.Context, q *core.Queries) error {
 		if err := q.InsertRunner(ctx, core.InsertRunnerParams{
 			ID:             r.id,
@@ -173,7 +173,7 @@ func (m *Manager) saveRunner(ctx context.Context, r *liveRunner, process executo
 	})
 }
 
-func (m *Manager) saveGroup(ctx context.Context, r *liveRunner, call string, id executor.ProcessID) error {
+func (m *Manager) saveGroup(ctx context.Context, r *liveRunner, call string, id processes.ProcessID) error {
 	return m.cfg.Store.Do(ctx, func(ctx context.Context, q *core.Queries) error {
 		return q.InsertProcessGroup(ctx, core.InsertProcessGroupParams{
 			RunnerID:   r.id,

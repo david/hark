@@ -48,6 +48,9 @@ import (
 	"strings"
 )
 
+// Command is the argument that the server starts a runner's program with.
+const Command = "runner"
+
 // The endpoints of the server for a runner, which gives its secret as a Bearer token. OrdersPath answers a GET with the
 // orders as they come, JSON values one after the other. RecordsPath takes a Record as a POST, and answers with an Answer.
 const (

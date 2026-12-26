@@ -22,11 +22,9 @@ import (
 	"hark/config"
 	"hark/core"
 	"hark/events"
-	"hark/executor"
 	"hark/loop"
 	"hark/migrations"
 	"hark/prompt"
-	"hark/runner/process"
 	"hark/runner/protocol"
 	"hark/runtimes/claudecode"
 )
@@ -311,21 +309,6 @@ var (
 	scriptedName, _  = events.ParseRuntimeName("scripted")
 	scriptedModel, _ = events.ParseModelName("scripted")
 )
-
-func (cfg Config) launch(start protocol.Start, started func(executor.ProcessID) error) (loop.Process, error) {
-	env, log := cfg.Env, cfg.RunnerLog
-	if env == nil {
-		env = os.Environ()
-	}
-	if log == nil {
-		log = os.Stderr
-	}
-	launched, err := process.Launch(start, env, log, started)
-	if err != nil {
-		return nil, fmt.Errorf("starting the session's process failed: %w", err)
-	}
-	return launched, nil
-}
 
 func (cfg Config) runtimes() (map[events.RuntimeName]Runtime, error) {
 	claude := cfg.Claude

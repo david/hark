@@ -1,4 +1,4 @@
-package process
+package runner
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -17,16 +18,13 @@ import (
 	"syscall"
 	"time"
 
-	"hark/client"
-	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
-	"hark/runtimes/claudecode"
-	"hark/runtimes/scripted"
 )
 
-// Main runs the runner whose Start is on stdin, until its server stops it or is gone for too long.
-func Main(stdin io.Reader, stderr io.Writer) error {
+// Main is the program of a runner, run as PROGRAM runner. It serves the server whose Start is on stdin until that stops it
+// or is gone for too long. program is its name, for errors, and open gives the runtime that a Start asks for. What open
+// fails with is the first turn's error, and in the session's log for good, so it must hold no secret.
+func Main(program string, open func(protocol.Start, *slog.Logger) (Runtime, error), stdin io.Reader, stderr io.Writer) error {
 	name()
 	// The one that reads its log may go away with the server, and that must not end the runner.
 	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
@@ -35,67 +33,67 @@ func Main(stdin io.Reader, stderr io.Writer) error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	start, runtime, err := read(data, log)
+	start, runtime, err := read(data, program, open, log)
 	if err != nil {
 		return err
 	}
-	return runner.Run(context.Background(), start, runtime, os.Environ(), log, server{start: start, http: client.HTTP(start.Socket)})
+	return Run(context.Background(), start, runtime, os.Environ(), log, newServer(start))
 }
+
+// name is what the process is listed as: the server runs hark as /proc/self/exe, and it would be "exe".
+func name() { os.WriteFile("/proc/self/comm", []byte("hark-runner"), 0) }
 
 // refusalPatience is how long a runner that refuses its start goes on without a server.
 const refusalPatience = time.Minute
 
 // read fails only when there is no server to tell that the start is no use.
-func read(data []byte, log *slog.Logger) (protocol.Start, runtimes.Runtime, error) {
+func read(data []byte, program string, open func(protocol.Start, *slog.Logger) (Runtime, error), log *slog.Logger) (protocol.Start, Runtime, error) {
 	var start protocol.Start
 	if err := protocol.Decode(data, &start.Contact); err != nil || start.ID == "" || start.Secret == "" || start.Socket == "" {
 		return start, nil, errors.New("only the hark server starts this: it had no start that can be read on its stdin")
 	}
-	runtime, err := understand(data, &start, log)
+	err := protocol.Check(program+" "+protocol.Command, start.Protocol)
+	if err == nil {
+		err = decodeStart(data, &start)
+	}
+	var runtime Runtime
+	if err == nil {
+		runtime, err = open(start, log)
+	}
 	if err != nil {
 		log.Error("a runner refuses its start", "err", err)
-		return protocol.Start{Contact: start.Contact, PatienceMs: refusalPatience.Milliseconds()}, runner.Refusing(err), nil
+		return protocol.Start{Contact: start.Contact, PatienceMs: refusalPatience.Milliseconds()}, Refusing(err), nil
 	}
 	return start, runtime, nil
 }
 
-func understand(data []byte, start *protocol.Start, log *slog.Logger) (runtimes.Runtime, error) {
-	if err := protocol.Check("hark "+Command, start.Protocol); err != nil {
-		return nil, err
-	}
+func decodeStart(data []byte, start *protocol.Start) error {
 	if err := protocol.Decode(data, start); err != nil {
-		return nil, fmt.Errorf("the start from the hark server can't be read%s", where(err))
+		return fmt.Errorf("the start from the hark server can't be read%s", Where(err))
 	}
-	return open(start.Runtime, start.Settings, log)
+	return nil
 }
 
-// where says no more of a decoding error than its place: the value there may be a secret, and this ends up in the log.
-func where(err error) string {
+// Where says no more of a decoding error than its place: the value there may be a secret, and this ends up in the log.
+func Where(err error) string {
 	if at := (*json.SemanticError)(nil); errors.As(err, &at) && at.JSONPointer != "" {
 		return " at " + string(at.JSONPointer)
 	}
 	return ""
 }
 
-func open(name string, settings jsontext.Value, log *slog.Logger) (runtimes.Runtime, error) {
-	switch name {
-	case "claude-code":
-		var cfg claudecode.Config
-		if err := protocol.Decode(settings, &cfg); err != nil {
-			return nil, fmt.Errorf("the claude-code runtime's settings can't be read%s", where(err))
-		}
-		cfg.Log = log
-		return claudecode.New(cfg), nil
-	case "scripted":
-		return scripted.Runtime{}, nil
-	}
-	return nil, errors.New("hark has no runtime " + name)
-}
-
 // server is whichever server is on the runner's socket.
 type server struct {
 	start protocol.Start
 	http  *http.Client
+}
+
+func newServer(start protocol.Start) server {
+	return server{start: start, http: &http.Client{Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", start.Socket)
+		},
+	}}}
 }
 
 func (s server) request(ctx context.Context, method, path string, body []byte) (*http.Response, error) {
@@ -107,7 +105,7 @@ func (s server) request(ctx context.Context, method, path string, body []byte) (
 	resp, err := s.http.Do(req)
 	if err != nil {
 		if _, missing := os.Stat(filepath.Dir(s.start.Socket)); errors.Is(missing, os.ErrNotExist) {
-			return nil, fmt.Errorf("%w: its directory is gone", runner.ErrDismissed)
+			return nil, fmt.Errorf("%w: its directory is gone", ErrDismissed)
 		}
 		return nil, err
 	}
@@ -116,7 +114,7 @@ func (s server) request(ctx context.Context, method, path string, body []byte) (
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 		err := fmt.Errorf("the server answered %s: %s", resp.Status, bytes.TrimSpace(message))
 		if resp.StatusCode == http.StatusUnauthorized {
-			err = fmt.Errorf("%w: %w", runner.ErrDismissed, err)
+			err = fmt.Errorf("%w: %w", ErrDismissed, err)
 		}
 		return nil, err
 	}

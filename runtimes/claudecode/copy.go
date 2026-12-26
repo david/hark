@@ -8,8 +8,8 @@ import (
 	"time"
 	"uuid"
 
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // Copy is a Claude session made from another one, for a program that changes it and then hands it over. It is launched
@@ -107,7 +107,7 @@ func (c *Copy) read(l line) (Line, error) {
 	}
 	read.Result = &Result{}
 	for _, e := range c.tr.result(l.raw) {
-		if e.Type == runtimes.TurnResult {
+		if e.Type == runner.TurnResult {
 			read.Result.Errors = e.Errors
 		}
 	}

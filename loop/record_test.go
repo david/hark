@@ -19,8 +19,8 @@ import (
 	"hark/harktest"
 	"hark/harktest/storetest"
 	"hark/migrations"
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // gapStore is a store that runs a callback once armed, between a command's read and its append.
@@ -80,13 +80,13 @@ func TestATurnEndsWithItsResultWhenItsBindingIsRecordedAtTheSameMoment(t *testin
 	store, arm := gapStore(t)
 	storetest.Given(t, store, storetest.SessionCreated(sessionID))
 	cost := 0.5
-	start(t, store, func(_ context.Context, in protocol.TurnInput, out chan<- runtimes.Event) {
+	start(t, store, func(_ context.Context, in protocol.TurnInput, out chan<- runner.Event) {
 		if in.TurnNumber == 1 {
 			arm(func() {
 				storetest.Given(t, store, events.RuntimeSessionBound{SessionID: session, TurnID: storetest.Must(events.ParseTurnID(in.TurnID)), RuntimeSessionID: storetest.Must(events.ParseRuntimeSessionID("bound")), Start: events.StartedNew, CopyOf: events.NoCopy()})
 			})
 		}
-		out <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn", RuntimeCostUSD: &cost}
+		out <- runner.Event{Type: runner.TurnResult, StopReason: "end_turn", RuntimeCostUSD: &cost}
 	})
 
 	message(t, store, 1)
@@ -110,22 +110,22 @@ func TestATurnEndsWithItsResultWhenItsBindingIsRecordedAtTheSameMoment(t *testin
 func TestATurnEndThatCannotBeRecordedIsRecordedAsAFailure(t *testing.T) {
 	cost := math.NaN()
 	for name, tc := range map[string]struct {
-		result runtimes.Event
+		result runner.Event
 		want   string
 		prompt string
 	}{
-		"text that isn't UTF-8": {runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{"bo\xffom"}}, `"reason":"error","errors":["bo�om\nthe turn's end could not be recorded as it was: `, "unconfirmed"},
-		"a cost no turn has":    {runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "end_turn", RuntimeCostUSD: &cost}, `"reason":"error","errors":["the turn's end could not be recorded as it was: `, "received"},
+		"text that isn't UTF-8": {runner.Event{Type: runner.TurnResult, StopReason: "none", Errors: []string{"bo\xffom"}}, `"reason":"error","errors":["bo�om\nthe turn's end could not be recorded as it was: `, "unconfirmed"},
+		"a cost no turn has":    {runner.Event{Type: runner.TurnResult, Received: true, StopReason: "end_turn", RuntimeCostUSD: &cost}, `"reason":"error","errors":["the turn's end could not be recorded as it was: `, "received"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			store := storetest.NewStore(t)
 			storetest.Given(t, store, storetest.SessionCreated(sessionID))
-			start(t, store, func(_ context.Context, in protocol.TurnInput, out chan<- runtimes.Event) {
+			start(t, store, func(_ context.Context, in protocol.TurnInput, out chan<- runner.Event) {
 				if in.TurnNumber == 1 {
 					out <- tc.result
 					return
 				}
-				out <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}
+				out <- runner.Event{Type: runner.TurnResult, StopReason: "end_turn"}
 			})
 
 			message(t, store, 1)

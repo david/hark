@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"hark/executor"
 	"hark/harktest"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 	"hark/settings"
 )
@@ -115,7 +115,7 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 }
 
 func TestEntriesWrapTheChainOutermostFirst(t *testing.T) {
-	got := executor.ChainArgv([]protocol.Middleware{{Sh: `"$@"`}, {Program: "guard"}}, []string{"hark", "mw", "exec"})
+	got := bash.ChainArgv([]protocol.Middleware{{Sh: `"$@"`}, {Program: "guard"}}, []string{"hark", "mw", "exec"})
 	if want := []string{"sh", "-c", `"$@"`, "sh", "guard", "hark", "mw", "exec"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

@@ -20,10 +20,10 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
 	"hark/migrations"
+	"hark/processes"
 	"hark/runner/protocol/conversations"
 	"hark/server"
 )
@@ -205,7 +205,7 @@ func ownGroup(t *testing.T, record jsontext.Value) []byte {
 	return changed
 }
 
-func asleep(t *testing.T) executor.ProcessID {
+func asleep(t *testing.T) processes.ProcessID {
 	t.Helper()
 	cmd := exec.Command("sleep", "600")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -213,7 +213,7 @@ func asleep(t *testing.T) executor.ProcessID {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
-	id, err := executor.Identify(cmd.Process.Pid)
+	id, err := processes.Identify(cmd.Process.Pid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,7 +221,7 @@ func asleep(t *testing.T) executor.ProcessID {
 }
 
 // leaveTurn makes a database as a server leaves it whose runner has the turn.
-func leaveTurn(t *testing.T, path, turn string, process executor.ProcessID) {
+func leaveTurn(t *testing.T, path, turn string, process processes.ProcessID) {
 	t.Helper()
 	db, err := migrations.Open(t.Context(), slog.New(slog.DiscardHandler), path, time.Now)
 	if err != nil {

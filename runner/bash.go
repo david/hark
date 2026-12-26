@@ -5,7 +5,7 @@ import (
 	"errors"
 	"slices"
 
-	"hark/executor"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 )
 
@@ -66,7 +66,7 @@ func (r *runner) Bash(ctx context.Context, call protocol.BashCall) (protocol.Bas
 	run, stop := context.WithCancel(t.tools)
 	defer stop()
 	defer context.AfterFunc(ctx, stop)()
-	response := r.chain(t, started.id).Run(run, executor.Request{Command: call.Command, Description: call.Description, Env: call.Env, Stdin: call.Stdin, Session: r.start.Session.SessionID})
+	response := r.chain(t, started.id).Run(run, bash.Request{Command: call.Command, Description: call.Description, Env: call.Env, Stdin: call.Stdin, Session: r.start.Session.SessionID})
 	result := protocol.BashResult{ExitCode: response.ExitCode, Stdout: response.Stdout, Stderr: response.Stderr}
 	if err := t.record(protocol.Record{Type: protocol.RecordToolCompleted, ToolCallID: started.id, Result: &result}); err != nil {
 		return protocol.BashResult{}, err
@@ -74,13 +74,13 @@ func (r *runner) Bash(ctx context.Context, call protocol.BashCall) (protocol.Bas
 	return result, nil
 }
 
-func (r *runner) chain(t *turn, call string) executor.Chain {
+func (r *runner) chain(t *turn, call string) bash.Chain {
 	env := append(slices.Clone(r.env), "HARK_TOOL_CALL_ID="+call)
 	if t.order.Window != "" {
 		env = append(env, "HARK_WINDOW_ID="+t.order.Window)
 	}
-	return executor.Chain{
-		Argv:      executor.ChainArgv(r.start.Middleware, executor.ExecArgv(r.start.HarkPath, r.start.MaxOutput, r.start.SpillDir)),
+	return bash.Chain{
+		Argv:      bash.ChainArgv(r.start.Middleware, bash.ExecArgv(r.start.HarkPath, r.start.MaxOutput, r.start.SpillDir)),
 		Dir:       r.start.Session.Cwd,
 		Env:       env,
 		MaxOutput: r.start.MaxOutput,

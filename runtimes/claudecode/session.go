@@ -12,8 +12,8 @@ import (
 	"time"
 	"uuid"
 
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 const (
@@ -25,7 +25,7 @@ const (
 type session struct {
 	rt   *Runtime
 	spec protocol.Session
-	host runtimes.Host
+	host runner.Host
 
 	mu       sync.Mutex
 	proc     *proc
@@ -63,7 +63,7 @@ type start struct {
 // errRefused is claude exiting before it answered initialize, as it does when it can't resume a session.
 var errRefused = errors.New("claude exited before it started")
 
-func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
+func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runner.Event, error) {
 	s.mu.Lock()
 	closed := s.closed || s.started && (s.proc == nil || s.proc.exited())
 	if !closed {
@@ -71,9 +71,9 @@ func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runti
 	}
 	s.mu.Unlock()
 	if closed {
-		return nil, runtimes.ErrClosed
+		return nil, runner.ErrClosed
 	}
-	events := make(chan runtimes.Event)
+	events := make(chan runner.Event)
 	go func() {
 		defer close(events)
 		s.run(ctx, in, events)
@@ -81,8 +81,8 @@ func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runti
 	return events, nil
 }
 
-func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- runtimes.Event) {
-	send := func(e runtimes.Event) bool {
+func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- runner.Event) {
+	send := func(e runner.Event) bool {
 		select {
 		case events <- e:
 			return true
@@ -91,7 +91,7 @@ func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- 
 		}
 	}
 	fail := func(message string) {
-		send(runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{message}})
+		send(runner.Event{Type: runner.TurnResult, StopReason: "none", Errors: []string{message}})
 	}
 	defer func() {
 		s.mu.Lock()
@@ -113,7 +113,7 @@ func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- 
 	s.mu.Unlock()
 	defer s.endTurn(t)
 	if pending {
-		send(runtimes.Event{Type: runtimes.TurnResult, StopReason: "none"})
+		send(runner.Event{Type: runner.TurnResult, StopReason: "none"})
 		return
 	}
 	var before []string
@@ -142,7 +142,7 @@ func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- 
 	s.starting, pending = false, s.pending
 	s.opening = nil
 	s.mu.Unlock()
-	if opening != nil && opening.bind != "" && !send(runtimes.Event{Type: runtimes.SessionBound, RuntimeSessionID: opening.sessionID, Start: opening.bind, CopyOf: opening.forkOf}) {
+	if opening != nil && opening.bind != "" && !send(runner.Event{Type: runner.SessionBound, RuntimeSessionID: opening.sessionID, Start: opening.bind, CopyOf: opening.forkOf}) {
 		s.abandon(p)
 		return
 	}
@@ -152,21 +152,21 @@ func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- 
 		cancel()
 	}
 	tr := newTranslator(s.spec.Model)
-	var result *runtimes.Event
+	var result *runner.Event
 	handle := func() bool {
 		for _, l := range t.inbox.take() {
 			if l.barrier != nil {
 				close(l.barrier)
 				continue
 			}
-			var translated []runtimes.Event
+			var translated []runner.Event
 			if l.Type == "result" {
 				translated = tr.result(l.raw)
 			} else {
 				translated = tr.translate(l)
 			}
 			for _, e := range translated {
-				if e.Type == runtimes.TurnResult {
+				if e.Type == runner.TurnResult {
 					result = &e
 					continue
 				}
@@ -199,7 +199,7 @@ func (s *session) run(ctx context.Context, in protocol.TurnInput, events chan<- 
 				if s.timedOut(t) {
 					message = fmt.Sprintf("claude did not stop within %s of the interrupt, so hark killed it", s.rt.cfg.InterruptGrace)
 				}
-				result = &runtimes.Event{Type: runtimes.TurnResult, StopReason: "none", Errors: []string{message}}
+				result = &runner.Event{Type: runner.TurnResult, StopReason: "none", Errors: []string{message}}
 			}
 			s.dropProc(p)
 			s.waitCalls(true)

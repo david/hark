@@ -10,23 +10,22 @@ import (
 	"testing"
 
 	"hark/events"
-	"hark/executor"
 	"hark/harktest/storetest"
+	"hark/processes"
 	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 // startOn starts a manager whose sessions run on the runtime, in runners inside the test's own process.
-func startOn(t *testing.T, cfg Config, runtime runtimes.Runtime) *Manager {
+func startOn(t *testing.T, cfg Config, runtime runner.Runtime) *Manager {
 	t.Helper()
 	var m *Manager
 	started := make(chan struct{})
 	cfg.Runtimes = map[events.RuntimeName]jsontext.Value{storetest.Must(events.ParseRuntimeName("scripted")): jsontext.Value("{}")}
 	if cfg.Launch == nil {
-		cfg.Launch = func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
+		cfg.Launch = func(start protocol.Start, note func(processes.ProcessID) error) (Process, error) {
 			<-started
-			if err := note(executor.ProcessID{}); err != nil {
+			if err := note(processes.ProcessID{}); err != nil {
 				return nil, err
 			}
 			ctx, kill := context.WithCancel(context.Background())

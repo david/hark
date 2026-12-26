@@ -11,8 +11,7 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/executor"
-	"hark/runner"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 	"hark/runs/end_run"
 	"hark/runs/start_run"
@@ -176,19 +175,19 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		if err != nil {
 			return end_run.Outcome{Error: "the command could not be started: " + err.Error()}
 		}
-		env, middleware = runner.SessionEnv(env, asker.String(), token, parentOf(spawner)), m.cfg.Middleware
+		env, middleware = bash.SessionEnv(env, asker.String(), token, parentOf(spawner)), m.cfg.Middleware
 	}
 	env = append(env, "HARK_RUN_ID="+r.id.String())
 	if m.cfg.ConfigFile != "" {
 		// Its path, not what is in it: that may be secret, and a run's output is recorded.
 		env = append(env, "HARK_CONFIG="+m.cfg.ConfigFile)
 	}
-	request := executor.Request{Command: shellCommand(r.command), Description: "Run a command asked for with hark run"}
+	request := bash.Request{Command: shellCommand(r.command), Description: "Run a command asked for with hark run"}
 	if asked {
 		request.Session = asker.String()
 	}
-	response := executor.Chain{
-		Argv:      executor.ChainArgv(middleware, executor.ExecArgv(m.cfg.HarkPath, m.cfg.MaxOutput, m.spillDir(id))),
+	response := bash.Chain{
+		Argv:      bash.ChainArgv(middleware, bash.ExecArgv(m.cfg.HarkPath, m.cfg.MaxOutput, m.spillDir(id))),
 		Dir:       r.cwd.String(),
 		Env:       env,
 		MaxOutput: m.cfg.MaxOutput,
@@ -201,7 +200,7 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 			}
 		},
 	}.Run(ctx, request)
-	if ctx.Err() != nil && response == executor.Interrupted {
+	if ctx.Err() != nil && response == bash.Interrupted {
 		return stopped()
 	}
 	return end_run.Outcome{ExitCode: response.ExitCode, Stdout: response.Stdout, Stderr: response.Stderr}

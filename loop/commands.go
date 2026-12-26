@@ -6,8 +6,8 @@ import (
 	"slices"
 
 	"hark/events"
-	"hark/executor"
-	"hark/runner"
+	"hark/processes"
+	"hark/runner/bash"
 )
 
 // spillDir is where the whole of an output that was cut is saved.
@@ -21,12 +21,12 @@ func (m *Manager) env() []string {
 	if base == nil {
 		base = os.Environ()
 	}
-	return runner.CommandEnv(base, m.cfg.HarkPath, m.cfg.Socket)
+	return bash.CommandEnv(base, m.cfg.HarkPath, m.cfg.Socket)
 }
 
 // openGroup is for a process that has just started: its parent waits for it only after this, so the group is its own.
-func (m *Manager) openGroup(id events.SessionID, pgid int) *executor.Group {
-	group, err := executor.OpenGroup(pgid)
+func (m *Manager) openGroup(id events.SessionID, pgid int) *processes.Group {
+	group, err := processes.OpenGroup(pgid)
 	if err != nil {
 		m.cfg.Log.Warn("a process was gone before hark could keep track of it", "session", id, "err", err)
 	}
@@ -35,7 +35,7 @@ func (m *Manager) openGroup(id events.SessionID, pgid int) *executor.Group {
 
 // processGroup is a command's, by the runner that started it and the command's ID. A run's has neither.
 type processGroup struct {
-	group        *executor.Group
+	group        *processes.Group
 	runner, call string
 }
 
@@ -45,9 +45,9 @@ func (m *Manager) addGroup(id events.SessionID, added processGroup) {
 }
 
 func killGroups(groups []processGroup) {
-	var all []*executor.Group
+	var all []*processes.Group
 	for _, g := range groups {
 		all = append(all, g.group)
 	}
-	executor.KillGroups(all)
+	processes.KillGroups(all)
 }

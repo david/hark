@@ -14,8 +14,8 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"hark/events"
-	"hark/executor"
 	"hark/prompt"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 	"hark/settings"
 )
@@ -123,7 +123,7 @@ func Load(path string, explicit bool) (Config, error) {
 		cfg.Middleware = append(cfg.Middleware, entry)
 	}
 	if raw.Bash.MaxOutput != "" {
-		if cfg.MaxOutput, err = executor.ParseSize(raw.Bash.MaxOutput); err != nil {
+		if cfg.MaxOutput, err = bash.ParseSize(raw.Bash.MaxOutput); err != nil {
 			return Config{}, fmt.Errorf("%s: bash.max-output: %w", path, err)
 		}
 	}

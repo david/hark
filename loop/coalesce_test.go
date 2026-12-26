@@ -11,11 +11,11 @@ import (
 	"hark/events"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
-func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, turn func(context.Context, protocol.TurnInput, chan<- runtimes.Event)) {
+func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, turn func(context.Context, protocol.TurnInput, chan<- runner.Event)) {
 	t.Helper()
 	startOn(t, Config{
 		Store:     store,
@@ -26,19 +26,19 @@ func startFlushing(t *testing.T, store *core.EventStore, flush time.Duration, tu
 	}, fakeRuntime{turn: turn})
 }
 
-func streaming(deltas int, every time.Duration, complete bool) func(context.Context, protocol.TurnInput, chan<- runtimes.Event) {
-	return func(ctx context.Context, _ protocol.TurnInput, out chan<- runtimes.Event) {
+func streaming(deltas int, every time.Duration, complete bool) func(context.Context, protocol.TurnInput, chan<- runner.Event) {
+	return func(ctx context.Context, _ protocol.TurnInput, out chan<- runner.Event) {
 		for i := range deltas {
-			out <- runtimes.Event{Type: runtimes.TextDelta, CallID: "call-1", Kind: runtimes.KindText, Text: string(rune('a' + i%26))}
+			out <- runner.Event{Type: runner.TextDelta, CallID: "call-1", Kind: runner.KindText, Text: string(rune('a' + i%26))}
 			if i == deltas/2 {
-				out <- runtimes.Event{Type: runtimes.BlockEnded, CallID: "call-1"}
+				out <- runner.Event{Type: runner.BlockEnded, CallID: "call-1"}
 			}
 			time.Sleep(every)
 		}
 		if complete {
-			out <- runtimes.Event{Type: runtimes.MessageCompleted, CallID: "call-1", RuntimeMessageID: "msg-1", Model: "m", StopReason: "end_turn"}
+			out <- runner.Event{Type: runner.MessageCompleted, CallID: "call-1", RuntimeMessageID: "msg-1", Model: "m", StopReason: "end_turn"}
 		}
-		out <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}
+		out <- runner.Event{Type: runner.TurnResult, StopReason: "end_turn"}
 	}
 }
 

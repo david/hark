@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
+	"hark/runner"
 	"hark/runner/protocol"
-	"hark/runtimes"
 )
 
 type Options struct {
@@ -28,7 +28,7 @@ var (
 
 type Runtime struct{}
 
-func (Runtime) Open(_ context.Context, spec protocol.Session, host runtimes.Host) (runtimes.Session, error) {
+func (Runtime) Open(_ context.Context, spec protocol.Session, host runner.Host) (runner.Session, error) {
 	var options Options
 	if err := json.Unmarshal(spec.Options, &options, json.RejectUnknownMembers(true)); err != nil {
 		return nil, fmt.Errorf("scripted runtime options: %w", err)
@@ -42,7 +42,7 @@ func (Runtime) Open(_ context.Context, spec protocol.Session, host runtimes.Host
 
 type session struct {
 	spec  protocol.Session
-	host  runtimes.Host
+	host  runner.Host
 	turns []turn
 
 	mu          sync.Mutex
@@ -50,14 +50,14 @@ type session struct {
 	interrupted bool
 }
 
-func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
+func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runner.Event, error) {
 	if in.TurnNumber < 1 || in.TurnNumber > len(s.turns) {
 		return nil, fmt.Errorf("the script has no turn %d", in.TurnNumber)
 	}
 	s.mu.Lock()
 	s.interrupted = false
 	s.mu.Unlock()
-	events := make(chan runtimes.Event)
+	events := make(chan runner.Event)
 	go func() {
 		defer close(events)
 		s.run(ctx, in, s.turns[in.TurnNumber-1], events)
@@ -65,10 +65,10 @@ func (s *session) Turn(ctx context.Context, in protocol.TurnInput) (<-chan runti
 	return events, nil
 }
 
-func (s *session) run(ctx context.Context, in protocol.TurnInput, steps turn, events chan<- runtimes.Event) {
-	result := runtimes.Event{Type: runtimes.TurnResult, Received: true, StopReason: "end_turn"}
+func (s *session) run(ctx context.Context, in protocol.TurnInput, steps turn, events chan<- runner.Event) {
+	result := runner.Event{Type: runner.TurnResult, Received: true, StopReason: "end_turn"}
 	var stdout string
-	send := func(e runtimes.Event) bool {
+	send := func(e runner.Event) bool {
 		// With both ready, select picks either: a stopped turn could go on.
 		if ctx.Err() != nil {
 			return false
@@ -148,7 +148,7 @@ func (s *session) run(ctx context.Context, in protocol.TurnInput, steps turn, ev
 }
 
 // totals reports the session's running totals, as Claude Code does: $0.01 and 100 ms per reply so far.
-func (s *session) totals(result runtimes.Event) runtimes.Event {
+func (s *session) totals(result runner.Event) runner.Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	cost, api := float64(s.replies)*fakeCost, int64(s.replies)*fakeAPITime
@@ -156,20 +156,20 @@ func (s *session) totals(result runtimes.Event) runtimes.Event {
 	return result
 }
 
-func (s *session) reply(pieces ...string) []runtimes.Event {
+func (s *session) reply(pieces ...string) []runner.Event {
 	s.mu.Lock()
 	s.replies++
 	n := s.replies
 	s.mu.Unlock()
 	call := fmt.Sprintf("scripted-%d", n)
-	var events []runtimes.Event
+	var events []runner.Event
 	for _, text := range pieces {
 		if text != "" {
-			events = append(events, runtimes.Event{Type: runtimes.TextDelta, CallID: call, Kind: runtimes.KindText, Text: text})
+			events = append(events, runner.Event{Type: runner.TextDelta, CallID: call, Kind: runner.KindText, Text: text})
 		}
 	}
-	return append(events, runtimes.Event{
-		Type:             runtimes.MessageCompleted,
+	return append(events, runner.Event{
+		Type:             runner.MessageCompleted,
 		CallID:           call,
 		RuntimeMessageID: call,
 		Model:            s.spec.Model,

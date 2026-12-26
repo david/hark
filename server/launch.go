@@ -1,32 +1,45 @@
-// Package process is a runner as a process of its own: how the server starts one, and what that process runs.
-package process
+package server
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
 
-	"hark/executor"
+	"hark/loop"
+	"hark/processes"
 	"hark/runner/protocol"
 )
 
-// Command is what Launch runs hark with; hark then calls Main.
-const Command = "runner"
+func (cfg Config) launch(start protocol.Start, started func(processes.ProcessID) error) (loop.Process, error) {
+	env, log := cfg.Env, cfg.RunnerLog
+	if env == nil {
+		env = os.Environ()
+	}
+	if log == nil {
+		log = os.Stderr
+	}
+	launched, err := launchRunner(start, env, log, started)
+	if err != nil {
+		return nil, fmt.Errorf("starting the session's process failed: %w", err)
+	}
+	return launched, nil
+}
 
-type Process struct {
+type runnerProcess struct {
 	cmd *exec.Cmd
 }
 
-// Launch starts a runner from the program that this process runs, even if its file has been replaced since: the two
+// launchRunner starts a runner from the program that this process runs, even if its file has been replaced since: the two
 // understand each other. env is what the runner's commands and runtime inherit, and log gets what it logs. The runner does
 // nothing before started has returned, and is ended if that fails: so no runner is at work that the server didn't note.
-func Launch(start protocol.Start, env []string, log *os.File, started func(executor.ProcessID) error) (*Process, error) {
+func launchRunner(start protocol.Start, env []string, log *os.File, started func(processes.ProcessID) error) (*runnerProcess, error) {
 	data, err := protocol.Encode(start)
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("/proc/self/exe", Command)
+	cmd := exec.Command("/proc/self/exe", protocol.Command)
 	cmd.Args[0] = "hark"
 	for _, entry := range env {
 		if !strings.HasPrefix(entry, "HARK_SERVER_TOKEN=") {
@@ -44,7 +57,7 @@ func Launch(start protocol.Start, env []string, log *os.File, started func(execu
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	id, err := executor.Identify(cmd.Process.Pid)
+	id, err := processes.Identify(cmd.Process.Pid)
 	if err == nil {
 		err = started(id)
 	}
@@ -56,12 +69,9 @@ func Launch(start protocol.Start, env []string, log *os.File, started func(execu
 		cmd.Wait()
 		return nil, err
 	}
-	return &Process{cmd}, nil
+	return &runnerProcess{cmd}, nil
 }
 
-func (p *Process) Wait() error { return p.cmd.Wait() }
+func (p *runnerProcess) Wait() error { return p.cmd.Wait() }
 
-func (p *Process) Kill() { p.cmd.Process.Kill() }
-
-// name is what the process is listed as, or it would be "exe", after /proc/self/exe.
-func name() { os.WriteFile("/proc/self/comm", []byte("hark-runner"), 0) }
+func (p *runnerProcess) Kill() { p.cmd.Process.Kill() }

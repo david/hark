@@ -1,4 +1,4 @@
-package executor
+package processes
 
 import (
 	"os"
@@ -10,6 +10,9 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// killDelay is how long a process that is asked to end gets for it.
+const killDelay = 2 * time.Second
 
 // Group is a process group that is signalled only while its ID is still its own: once its processes are gone, the
 // system may give the ID to anything.

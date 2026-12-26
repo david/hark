@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 
-	"hark/executor"
+	"hark/runner/bash"
 	"hark/runner/protocol"
 )
 
@@ -37,7 +37,7 @@ func mwRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	}
 	limit := settings.MaxOutput
 	if *maxOutput != "" {
-		if limit, err = executor.ParseSize(*maxOutput); err != nil {
+		if limit, err = bash.ParseSize(*maxOutput); err != nil {
 			return err
 		}
 	}
@@ -52,7 +52,7 @@ func mwRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	req, err := executor.DecodeRequest(input)
+	req, err := bash.DecodeRequest(input)
 	if err != nil {
 		return err
 	}
@@ -66,8 +66,8 @@ func mwRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	chain := executor.Chain{
-		Argv:      executor.ChainArgv(entries, executor.ExecArgv(hark, limit, *spillDir)),
+	chain := bash.Chain{
+		Argv:      bash.ChainArgv(entries, bash.ExecArgv(hark, limit, *spillDir)),
 		Dir:       dir,
 		Env:       append(os.Environ(), "PATH="+filepath.Dir(hark)+string(os.PathListSeparator)+os.Getenv("PATH")),
 		MaxOutput: limit,

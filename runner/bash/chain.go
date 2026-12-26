@@ -1,4 +1,5 @@
-package executor
+// Package bash is how hark runs a command: through the middleware, with hark mw exec innermost.
+package bash
 
 import (
 	"bytes"

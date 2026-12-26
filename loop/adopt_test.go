@@ -13,9 +13,9 @@ import (
 
 	"hark/core"
 	"hark/events"
-	"hark/executor"
 	"hark/harktest"
 	"hark/harktest/storetest"
+	"hark/processes"
 	"hark/runner/protocol"
 )
 
@@ -50,13 +50,13 @@ func (s *servers) next() {
 		Log:            slog.New(slog.DiscardHandler),
 		StopTimeout:    time.Second,
 		ConnectTimeout: 300 * time.Millisecond,
-		Launch: func(start protocol.Start, note func(executor.ProcessID) error) (Process, error) {
+		Launch: func(start protocol.Start, note func(processes.ProcessID) error) (Process, error) {
 			cmd := exec.Command("sleep", "600")
 			if err := cmd.Start(); err != nil {
 				return nil, err
 			}
 			s.t.Cleanup(func() { cmd.Process.Kill() })
-			id, err := executor.Identify(cmd.Process.Pid)
+			id, err := processes.Identify(cmd.Process.Pid)
 			if err == nil {
 				err = note(id)
 			}

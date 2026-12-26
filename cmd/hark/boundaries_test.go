@@ -51,7 +51,20 @@ func TestTheClientPackagesUseOnlyTheStandardLibrary(t *testing.T) {
 	}
 }
 
-// A runner may be a program of another repository, which can only share what doesn't bring the rest of hark along.
+// A runner may be a program of another repository, which builds on these packages without the rest of hark. Their tests
+// have to be able to go with them.
+func TestTheRunnerKitUsesOnlyTheStandardLibrary(t *testing.T) {
+	deps := goList(t, "-deps", "-test", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/runner/...")
+	for _, dep := range deps {
+		if dep != "hark/runner" && !strings.HasPrefix(dep, "hark/runner/") && !strings.HasPrefix(dep, "hark/runner.") && !strings.HasPrefix(dep, "[hark/runner") {
+			t.Errorf("the runner kit depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/runner/bash") {
+		t.Errorf("go list didn't list hark/runner/bash: %v", deps)
+	}
+}
+
 func TestTheRunnerProtocolUsesOnlyTheStandardLibrary(t *testing.T) {
 	deps := goList(t, "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/runner/protocol/...")
 	for _, dep := range deps {

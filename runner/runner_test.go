@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"hark/runner/protocol"
-	"hark/runtimes"
-	"hark/runtimes/scripted"
 )
 
 // fakeServer gives one turn, then stops the runner. answer is what it says to each record, and may take its time.
@@ -44,19 +42,47 @@ func (s *fakeServer) Record(_ context.Context, record protocol.Record) error {
 	return s.answer(record)
 }
 
-// runScript runs a script's first turn, whose commands the shell snippet runs in place of hark mw exec.
-func runScript(t *testing.T, script, snippet string, answer func(protocol.Record) error) (protocol.Outcome, error) {
+// replier is a runtime whose turn runs a command, if any, and then says done. It fails if hark can't run the command.
+type replier struct {
+	command string
+	host    Host
+}
+
+func (r replier) Open(_ context.Context, _ protocol.Session, host Host) (Session, error) {
+	r.host = host
+	return r, nil
+}
+
+func (r replier) Turn(ctx context.Context, _ protocol.TurnInput) (<-chan Event, error) {
+	events := make(chan Event)
+	go func() {
+		defer close(events)
+		if r.command != "" {
+			if _, err := r.host.Bash(ctx, protocol.BashCall{Command: r.command, Description: "Run it"}); err != nil {
+				events <- Event{Type: TurnResult, Errors: []string{err.Error()}}
+				return
+			}
+		}
+		events <- Event{Type: TextDelta, CallID: "1", Kind: KindText, Text: "done"}
+		events <- Event{Type: MessageCompleted, CallID: "1"}
+		events <- Event{Type: TurnResult, StopReason: "end_turn"}
+	}()
+	return events, nil
+}
+
+func (replier) Interrupt(context.Context) error { return nil }
+
+func (replier) Close() error { return nil }
+
+// runTurn runs a turn with the command, which the shell snippet runs in place of hark mw exec.
+func runTurn(t *testing.T, command, snippet string, answer func(protocol.Record) error) (protocol.Outcome, error) {
 	t.Helper()
-	options, err := protocol.Encode(scripted.Options{Script: script})
-	if err != nil {
-		t.Fatal(err)
-	}
 	server := &fakeServer{turn: protocol.Turn{Input: protocol.TurnInput{TurnID: "t", TurnNumber: 1}}, answer: answer, ended: make(chan protocol.Outcome, 1)}
-	err = Run(t.Context(), protocol.Start{
-		Session:    protocol.Session{SessionID: "s", Model: "scripted", Cwd: t.TempDir(), Options: options},
+	err := Run(t.Context(), protocol.Start{
+		Session:    protocol.Session{SessionID: "s", Cwd: t.TempDir()},
 		Middleware: []protocol.Middleware{{Sh: snippet}},
 		MaxOutput:  1 << 10,
-	}, scripted.Runtime{}, os.Environ(), slog.New(slog.DiscardHandler), server)
+	}, replier{command: command}, os.Environ(), slog.New(slog.DiscardHandler), server)
 	select {
 	case outcome := <-server.ended:
 		return outcome, err
@@ -65,8 +91,6 @@ func runScript(t *testing.T, script, snippet string, answer func(protocol.Record
 	}
 }
 
-const oneCommand = `bash {"command":"true","description":"Do nothing"}` + "\nreply done\n"
-
 func TestACommandStartsOnlyOnceTheServerHasRecordedIt(t *testing.T) {
 	ran := filepath.Join(t.TempDir(), "ran")
 	snippet := "touch " + ran + `; echo '{"exitCode":0,"stdout":"","stderr":""}'`
@@ -74,7 +98,7 @@ func TestACommandStartsOnlyOnceTheServerHasRecordedIt(t *testing.T) {
 
 	var seen []string
 	var last int64
-	outcome, err := runScript(t, oneCommand, snippet, func(record protocol.Record) error {
+	outcome, err := runTurn(t, "true", snippet, func(record protocol.Record) error {
 		seen = append(seen, record.Type)
 		if record.Seq != last+1 {
 			t.Errorf("record %d came after %d", record.Seq, last)
@@ -99,7 +123,7 @@ func TestACommandStartsOnlyOnceTheServerHasRecordedIt(t *testing.T) {
 func TestACommandThatIsNotRecordedNeverRuns(t *testing.T) {
 	for _, answer := range []error{protocol.Refused{Reason: "the turn is not open"}, protocol.Failed{Reason: "the disk is full"}} {
 		ran := filepath.Join(t.TempDir(), "ran")
-		outcome, err := runScript(t, oneCommand, "touch "+ran, func(record protocol.Record) error {
+		outcome, err := runTurn(t, "true", "touch "+ran, func(record protocol.Record) error {
 			if record.Type == protocol.RecordToolRequested {
 				return answer
 			}
@@ -116,7 +140,7 @@ func TestACommandThatIsNotRecordedNeverRuns(t *testing.T) {
 
 func TestARunnerWhoseServerIsGoneEnds(t *testing.T) {
 	gone := errors.New("connection refused")
-	if _, err := runScript(t, "reply hi\n", "true", func(protocol.Record) error { return gone }); !errors.Is(err, gone) {
+	if _, err := runTurn(t, "", "true", func(protocol.Record) error { return gone }); !errors.Is(err, gone) {
 		t.Errorf("got %v, want %v", err, gone)
 	}
 }
@@ -140,21 +164,21 @@ type slowToInterrupt struct {
 	reached chan struct{}
 }
 
-func (s *slowToInterrupt) Open(context.Context, protocol.Session, runtimes.Host) (runtimes.Session, error) {
+func (s *slowToInterrupt) Open(context.Context, protocol.Session, Host) (Session, error) {
 	return s, nil
 }
 
-func (s *slowToInterrupt) Turn(_ context.Context, in protocol.TurnInput) (<-chan runtimes.Event, error) {
+func (s *slowToInterrupt) Turn(_ context.Context, in protocol.TurnInput) (<-chan Event, error) {
 	s.mu.Lock()
 	s.turn = in.TurnID
 	s.mu.Unlock()
-	events := make(chan runtimes.Event)
+	events := make(chan Event)
 	go func() {
 		defer close(events)
 		if in.TurnID == "1" {
 			<-s.reached
 		}
-		events <- runtimes.Event{Type: runtimes.TurnResult, StopReason: "end_turn"}
+		events <- Event{Type: TurnResult, StopReason: "end_turn"}
 	}()
 	return events, nil
 }

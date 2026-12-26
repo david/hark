@@ -17,7 +17,7 @@ import (
 	"hark/client"
 	"hark/config"
 	"hark/events"
-	"hark/executor"
+	"hark/processes"
 	"hark/prompt"
 	"hark/runtimes/claudecode"
 	"hark/server"
@@ -93,7 +93,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		return err
 	}
 	// With it, a server that an agent starts could take this one's service for its own.
-	service := executor.ServiceCgroup(os.Getenv(systemdExecPID))
+	service := processes.ServiceCgroup(os.Getenv(systemdExecPID))
 	if err := os.Unsetenv(systemdExecPID); err != nil {
 		return err
 	}
@@ -164,7 +164,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	})
 	// What the sessions' commands detached, with setsid, is known to nobody but the service.
 	if service != "" && ctx.Err() != nil && !errors.Is(context.Cause(ctx), server.ErrRestart) {
-		executor.EndCgroup(service)
+		processes.EndCgroup(service)
 	}
 	return err
 }
