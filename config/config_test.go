@@ -106,10 +106,29 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 		"[stream]\ntext-flush = \"soon\"\n":      `stream.text-flush: invalid duration "soon"`,
 		"[claude]\nthinking = \"disabled\"\n":    "unknown keys claude.thinking",
 		"[claude]\nmodel = \"opus\"\n":           "unknown keys claude.model",
-		"[claude]\nidle-timeout = \"0s\"\n":      `claude.idle-timeout: invalid duration "0s"`,
+		"[claude]\nidle-timeout = \"0s\"\n":      "claude.idle-timeout: want a positive Go duration",
+		"[claude]\nconfig-dir = \"c\"\n":         "claude.config-dir is not an absolute path",
 	} {
 		if _, err := Load(write(t, content), true); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%q: got %v, want %q", content, err, want)
+		}
+	}
+}
+
+func TestAMistakeInTheClaudeTableIsNamedWithoutItsValue(t *testing.T) {
+	for content, want := range map[string]string{
+		"config-dir = 'hunter2'":             "claude.config-dir",
+		"idle-timeout = 'hunter2'":           "claude.idle-timeout",
+		"env = { 'TOKEN=hunter2' = '' }":     "claude.env",
+		"env = 'hunter2'":                    "claude.env",
+		"env = { TOKEN = ['hunter2'] }":      "claude.env.TOKEN",
+		"path = { hunter2 = 'hunter2' }":     "claude.path",
+		"env = ['TOKEN=hunter2']":            "claude.env",
+		"token = 'hunter2'":                  "claude.token",
+		"env = { TOKEN = 'hunter2\nSTOP = 1": "line 2",
+	} {
+		if _, err := Load(write(t, "[claude]\n"+content+"\n"), true); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%q: got %v, want it to name %s alone", content, err, want)
 		}
 	}
 }

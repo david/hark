@@ -76,8 +76,11 @@ func (p Program[T]) Parse(args []string, getenv func(string) string) (T, error) 
 		}
 	}
 	opts = p.Defaults()
-	found, err := load(path, explicit, p.Table, &opts)
+	file, err := Read(path, explicit)
 	if err != nil {
+		return opts, err
+	}
+	if err := file.Table(p.Table, &opts); err != nil {
 		return opts, err
 	}
 	// Again, over the file's values, so that a given flag wins.
@@ -85,7 +88,7 @@ func (p Program[T]) Parse(args []string, getenv func(string) string) (T, error) 
 		return opts, err
 	}
 	if err := p.Check(opts); err != nil {
-		if found {
+		if _, found := file.tables[p.Table]; found {
 			return opts, fmt.Errorf("%w (settings come from the flags, then [%s] in %s)", err, p.Table, path)
 		}
 		return opts, err
@@ -107,37 +110,61 @@ func (p Program[T]) parseFlags(args []string, opts *T) (config string, err error
 	return config, nil
 }
 
-// load decodes only the program's own table, so a mistake inside another's doesn't stop it.
-func load(path string, explicit bool, table string, into any) (bool, error) {
-	var tables map[string]toml.Primitive
-	meta, err := toml.DecodeFile(path, &tables)
+// Tables are those of a hark.toml. Each program reads only its own, so a mistake inside another's doesn't stop it.
+type Tables struct {
+	path   string
+	meta   toml.MetaData
+	tables map[string]toml.Primitive
+}
+
+// Read reads a file with no table when there is none at path, unless that was asked for explicitly.
+func Read(path string, explicit bool) (*Tables, error) {
+	f := &Tables{path: path}
+	var err error
+	f.meta, err = toml.DecodeFile(path, &f.tables)
 	if errors.Is(err, fs.ErrNotExist) && !explicit {
-		return false, nil
+		return f, nil
+	}
+	if broken := (toml.ParseError{}); errors.As(err, &broken) {
+		// Neither the error's text nor its last key: a value may be a secret, and with a quote missing it is taken for a key.
+		at := broken.Position
+		return nil, f.failed(fmt.Errorf("toml: line %d can't be read, from column %d on; what is there isn't shown, as it may be a secret", at.Line, at.Col))
+	}
+	if err == nil {
+		err = CheckTables(f.meta)
 	}
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
+		return nil, f.failed(err)
 	}
-	if err := CheckTables(meta); err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
+	return f, nil
+}
+
+func (f *Tables) failed(err error) error { return fmt.Errorf("%s: %w", f.path, err) }
+
+// Table decodes the table name, if the file has it, by the toml tags of into. A key that these don't have is a mistake,
+// unless it is inside one of checked, whose content the caller checks.
+func (f *Tables) Table(name string, into any, checked ...string) error {
+	table, ok := f.tables[name]
+	if !ok {
+		return nil
 	}
-	own, found := tables[table]
-	if !found {
-		return false, nil
-	}
-	if err := meta.PrimitiveDecode(own, into); err != nil {
-		return false, fmt.Errorf("%s: %w", path, err)
+	if err := f.meta.PrimitiveDecode(table, into); err != nil {
+		return f.failed(err)
 	}
 	var unknown []string
-	for _, key := range meta.Undecoded() {
-		if key[0] == table {
+	for _, key := range f.meta.Undecoded() {
+		if key[0] == name && !(len(key) > 2 && slices.Contains(checked, key[1])) {
 			unknown = append(unknown, key.String())
 		}
 	}
 	if len(unknown) > 0 {
-		return false, fmt.Errorf("%s: unknown keys %s", path, strings.Join(unknown, ", "))
+		return f.failed(fmt.Errorf("unknown keys %s", strings.Join(unknown, ", ")))
 	}
-	return true, nil
+	return nil
 }
+
+// Has says whether the file sets the key of the table.
+func (f *Tables) Has(table, key string) bool { return f.meta.IsDefined(table, key) }
 
 // ClientEnv is getenv for a client of the server: HARK_SERVER falls back to the file's server, and HARK_SERVER_TOKEN
 // to the systemd credential.

@@ -3,15 +3,12 @@ package config
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
 	"net"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/BurntSushi/toml"
 
 	"hark/events"
 	"hark/prompt"
@@ -60,6 +57,7 @@ func Default() Config {
 	return Config{MaxOutput: DefaultMaxOutput, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Claude: Claude{IdleTimeout: 5 * time.Minute}}
 }
 
+// file has each table as it is written.
 type file struct {
 	Server struct {
 		Listen    string         `toml:"listen"`
@@ -68,51 +66,46 @@ type file struct {
 		Socket    string         `toml:"socket"`
 		DB        string         `toml:"db"`
 		ExtraPath []settings.Dir `toml:"extra-path"`
-	} `toml:"server"`
+	}
 	Bash struct {
 		Middleware []any  `toml:"middleware"`
 		MaxOutput  string `toml:"max-output"`
-	} `toml:"bash"`
+	}
 	Context struct {
 		Files  []string `toml:"files"`
 		Skills []string `toml:"skills"`
-	} `toml:"context"`
+	}
 	Stream struct {
 		TextFlush string `toml:"text-flush"`
-	} `toml:"stream"`
+	}
 	Claude struct {
-		Path        string            `toml:"path"`
-		Env         map[string]string `toml:"env"`
-		IdleTimeout string            `toml:"idle-timeout"`
-		ConfigDir   string            `toml:"config-dir"`
-	} `toml:"claude"`
+		Path string `toml:"path"`
+		// Env is any, as toml takes what is no table for an empty map[string]string.
+		Env         any    `toml:"env"`
+		IdleTimeout string `toml:"idle-timeout"`
+		ConfigDir   string `toml:"config-dir"`
+	}
 }
 
 func Load(path string, explicit bool) (Config, error) {
 	cfg := Default()
+	set, err := settings.Read(path, explicit)
+	if err != nil {
+		return Config{}, err
+	}
 	var raw file
-	meta, err := toml.DecodeFile(path, &raw)
-	switch {
-	case errors.Is(err, fs.ErrNotExist) && !explicit:
-		return cfg, nil
-	case err != nil:
-		return Config{}, fmt.Errorf("%s: %w", path, err)
-	}
-	if err := settings.CheckTables(meta); err != nil {
-		return Config{}, fmt.Errorf("%s: %w", path, err)
-	}
-	var unknown []string
-	for _, key := range meta.Undecoded() {
-		// Middleware entries decode as any; parseEntry checks their keys.
-		if strings.HasPrefix(key.String(), "bash.middleware.") || slices.Contains(settings.PolicyTables, key[0]) {
-			continue
+	for _, err := range []error{
+		set.Table("server", &raw.Server),
+		set.Table("bash", &raw.Bash, "middleware"),
+		set.Table("context", &raw.Context),
+		set.Table("stream", &raw.Stream),
+		set.Table("claude", &raw.Claude, "env"),
+	} {
+		if err != nil {
+			return Config{}, err
 		}
-		unknown = append(unknown, key.String())
 	}
-	if len(unknown) > 0 {
-		return Config{}, fmt.Errorf("%s: unknown keys %s", path, strings.Join(unknown, ", "))
-	}
-	if cfg.Server, err = loadServer(raw, meta); err != nil {
+	if cfg.Server, err = loadServer(raw, set); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	for i, value := range raw.Bash.Middleware {
@@ -127,72 +120,81 @@ func Load(path string, explicit bool) (Config, error) {
 			return Config{}, fmt.Errorf("%s: bash.max-output: %w", path, err)
 		}
 	}
-	if meta.IsDefined("context", "files") {
+	if set.Has("context", "files") {
 		cfg.ContextFiles = raw.Context.Files
 	}
-	if meta.IsDefined("context", "skills") {
+	if set.Has("context", "skills") {
 		cfg.ContextSkills = raw.Context.Skills
 	}
-	if meta.IsDefined("stream", "text-flush") {
+	if set.Has("stream", "text-flush") {
 		if cfg.TextFlush, err = parseDuration(raw.Stream.TextFlush); err != nil {
 			return Config{}, fmt.Errorf("%s: stream.text-flush: %w", path, err)
 		}
 	}
-	if err := loadClaude(&cfg.Claude, raw, meta); err != nil {
+	if err := loadClaude(&cfg.Claude, raw, set); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}
 	return cfg, nil
 }
 
-func loadServer(raw file, meta toml.MetaData) (Server, error) {
+func loadServer(raw file, set *settings.Tables) (Server, error) {
 	s := Server(raw.Server)
 	if s.Listen != "" {
 		if _, _, err := net.SplitHostPort(s.Listen); err != nil {
 			return Server{}, fmt.Errorf("server.listen: %q is not host:port", s.Listen)
 		}
 	}
-	if meta.IsDefined("server", "model") {
+	if set.Has("server", "model") {
 		if _, err := events.ParseModelName(s.Model); err != nil {
 			return Server{}, fmt.Errorf("server.model: %w", err)
 		}
 	}
-	if meta.IsDefined("server", "effort") {
+	if set.Has("server", "effort") {
 		if _, err := events.ParseEffort(s.Effort); err != nil {
 			return Server{}, fmt.Errorf("server.effort: %w", err)
 		}
 	}
-	if meta.IsDefined("server", "socket") && !filepath.IsAbs(s.Socket) {
+	if set.Has("server", "socket") && !filepath.IsAbs(s.Socket) {
 		return Server{}, fmt.Errorf("server.socket: %q is not an absolute path", s.Socket)
 	}
-	if meta.IsDefined("server", "db") && !filepath.IsAbs(s.DB) {
+	if set.Has("server", "db") && !filepath.IsAbs(s.DB) {
 		return Server{}, fmt.Errorf("server.db: %q is not an absolute path", s.DB)
 	}
 	return s, nil
 }
 
-func loadClaude(c *Claude, raw file, meta toml.MetaData) error {
-	if meta.IsDefined("claude", "path") {
+// loadClaude never names a value: the table may hold secrets, and one may be in the wrong place.
+func loadClaude(c *Claude, raw file, set *settings.Tables) error {
+	if set.Has("claude", "path") {
 		if strings.TrimSpace(raw.Claude.Path) == "" {
 			return errors.New("claude.path is blank")
 		}
 		c.Path = raw.Claude.Path
 	}
-	for _, name := range slices.Sorted(maps.Keys(raw.Claude.Env)) {
-		if name == "" || strings.Contains(name, "=") {
-			return fmt.Errorf("claude.env: invalid variable name %q", name)
-		}
-		c.Env = append(c.Env, name+"="+raw.Claude.Env[name])
+	env, ok := raw.Claude.Env.(map[string]any)
+	if set.Has("claude", "env") && !ok {
+		return errors.New("claude.env is not a table")
 	}
-	if meta.IsDefined("claude", "config-dir") {
+	for _, name := range slices.Sorted(maps.Keys(env)) {
+		if name == "" || strings.Contains(name, "=") {
+			return errors.New(`claude.env: a variable's name is empty or has a "=" in it`)
+		}
+		value, ok := env[name].(string)
+		if !ok {
+			return fmt.Errorf("claude.env.%s is not a string", name)
+		}
+		c.Env = append(c.Env, name+"="+value)
+	}
+	if set.Has("claude", "config-dir") {
 		if !filepath.IsAbs(raw.Claude.ConfigDir) {
-			return fmt.Errorf("claude.config-dir: %q is not an absolute path", raw.Claude.ConfigDir)
+			return errors.New("claude.config-dir is not an absolute path")
 		}
 		c.ConfigDir = raw.Claude.ConfigDir
 	}
-	if meta.IsDefined("claude", "idle-timeout") {
+	if set.Has("claude", "idle-timeout") {
 		d, err := parseDuration(raw.Claude.IdleTimeout)
 		if err != nil || d == 0 {
-			return fmt.Errorf("claude.idle-timeout: invalid duration %q: want a positive Go duration such as 5m", raw.Claude.IdleTimeout)
+			return errors.New("claude.idle-timeout: want a positive Go duration such as 5m")
 		}
 		c.IdleTimeout = d
 	}
