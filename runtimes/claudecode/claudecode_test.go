@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -192,6 +193,28 @@ func TestAClaudeThatExitsBeforeInitializeIsARefusal(t *testing.T) {
 		if !errors.Is(err, errRefused) || !strings.Contains(err.Error(), "No conversation found") {
 			t.Fatalf("got %v, want a refusal with claude's stderr", err)
 		}
+	}
+}
+
+type groupHost struct {
+	noHost
+	groups []int
+}
+
+func (h *groupHost) Started(group int) { h.groups = append(h.groups, group) }
+
+// The server ends this group when the runner dies, or two claudes could be on one session.
+func TestTheHostIsToldClaudesProcessGroup(t *testing.T) {
+	host := &groupHost{}
+	s := &session{rt: New(Config{Path: fakeExecutable(t, "exec sleep 60"), BaseEnv: []string{}}), spec: protocol.Session{Cwd: t.TempDir()}, host: host}
+	p, err := s.spawn(start{sessionID: "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.stop(0)
+	group, err := syscall.Getpgid(p.cmd.Process.Pid)
+	if err != nil || group == syscall.Getpgrp() || !slices.Equal(host.groups, []int{group}) {
+		t.Errorf("it was told %v, want claude's own group %d, %v", host.groups, group, err)
 	}
 }
 
