@@ -47,7 +47,7 @@ func printVersion(out io.Writer) error {
 var serverVersionCommand = command{
 	name:    "server version",
 	summary: `→ {"version","commit"}. The running server's version; hark --version is this program's.`,
-	about:   `Print the version of the server that is running, {"version","commit"}, over HARK_SERVER like every command, so also from another machine. hark --version prints the same of this program, without a server. When the two differ on the server's machine, hark was updated there and the server still runs the old one until it is restarted: systemctl --user restart hark, which cuts off running turns. A build from a checkout has Go's version for its commit, with +dirty when it had uncommitted changes, or "devel" and "unknown" without one.`,
+	about:   `Print the version of the server that is running, {"version","commit"}, over HARK_SERVER like every command, so also from another machine. hark --version prints the same of this program, without a server. When the two differ on the server's machine, hark was updated there and the server still runs the old one until it is restarted: systemctl --user restart hark. Running turns go on meanwhile, unless the running server is from before that was possible: release/install.sh then says to stop it first, which cuts them off. A build from a checkout has Go's version for its commit, with +dirty when it had uncommitted changes, or "devel" and "unknown" without one.`,
 	run:     serverVersion,
 }
 

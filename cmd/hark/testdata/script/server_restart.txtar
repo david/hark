@@ -1,5 +1,8 @@
 # Running turns go on while the server restarts (SIGUSR1), and also when it is
 # killed. Their log has everything once, as if nothing had happened.
+# release/install.sh tells such a server by its help.
+exec hark server run --help
+stdout 'SIGUSR1 is for a restart: the turns go on'
 env CLAUDE_CONFIG_DIR=$WORK/claude-config
 claude-script wait_go reply_resumed
 exec sh server.sh &one&

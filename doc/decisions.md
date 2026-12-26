@@ -45,13 +45,17 @@ by accident.
   (`RestartPreventExitStatus=`), as a Go panic also exits 2 and a crash would
   then stop the program for good. The defaults are in the programs, never in a unit, and tests
   hold `doc/examples/hark.toml` to them.
-- `install.sh` never starts or restarts anything: a restart cuts off running
+- `install.sh` never starts, stops or restarts anything: a stop cuts off running
   turns, and an agent in a hark session would cut off its own. It prints the
   commands instead, worked out from what systemd and the running server say,
   so a second run, also after a failure, still tells what is left. It records
   the hash of each unit it installs (`~/.local/share/hark/installed`), which
   tells an old unit of hark's, safe to replace, from one somebody edited, which
-  it keeps as `.old`.
+  it keeps as `.old`. It has a server that was made before turns outlived a
+  restart stopped, and then started: such a server ignores the signal that the
+  unit now restarts it with, so `systemctl restart` would wait for its timeout.
+  It tells them apart by the help of the program that runs, `/proc/PID/exe`, as
+  the one on disk is already the new one.
   It records each kept unit too, and tells of it until the file is deleted:
   nothing else shows whether its settings were moved to `hark.toml`. It never
   touches skills: tools made for that install them, and let people choose which.
@@ -133,6 +137,12 @@ by accident.
   unit sends for `systemctl restart`, and SIGTERM. A stop has to leave nothing
   behind, as nobody would be there to end it. A crash needs no signal, so what
   the next server must know is always in the database already.
+- At a stop, the server itself ends what is left in its service's cgroup, such as
+  a program that a command detached with `setsid`. systemd can't: its `KillMode=`
+  is one for stops and restarts, and `ExecStop=` and `ExecStopPost=` run at both.
+  It does so only as the service's main process, by `SYSTEMD_EXEC_PID`, which it
+  keeps from what it starts: a server that an agent runs is in the same cgroup,
+  and would end the real one's turns.
 - Runs end when their server stops or restarts even so: a compaction is short and
   can be asked for again, and `hark run` promises that its command never runs twice.
 - A runner has no parent to end it, so it ends itself when it finds no server for

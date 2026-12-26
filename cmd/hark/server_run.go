@@ -17,6 +17,7 @@ import (
 	"hark/client"
 	"hark/config"
 	"hark/events"
+	"hark/executor"
 	"hark/prompt"
 	"hark/runtimes/claudecode"
 	"hark/server"
@@ -29,7 +30,7 @@ var serverRunCommand = command{
 	summary: `Run the server until SIGINT, SIGTERM, SIGHUP or SIGUSR1; the last leaves the running turns to the next server. The user starts it, usually as a systemd service; agents don't.`,
 	about: `Run the hark server on a Unix socket until SIGINT, SIGTERM, SIGHUP or SIGUSR1. Logs go to stderr.
 
-SIGINT, SIGTERM and SIGHUP, which closing its terminal sends, end every running turn, and all that the sessions' commands left running. Under nohup, SIGHUP does nothing. SIGUSR1 is for a restart: the turns go on, each in a process of its own, hark-runner, and the next server on the same socket and database carries on with them. So they do when the server is killed or crashes. A runner that finds no server for an hour ends its turn and leaves. Compactions and other commands started by hark run end with a server that stops or restarts, but when it is killed or crashes, a program that such a command started may go on. systemctl --user restart sends SIGUSR1, with doc/examples/hark.service in hark's repository.
+SIGINT, SIGTERM and SIGHUP, which closing its terminal sends, end every running turn, and all that the sessions' commands left running; as a systemd service, also what detached itself from them, with setsid. Under nohup, SIGHUP does nothing. SIGUSR1 is for a restart: the turns go on, each in a process of its own, hark-runner, and the next server on the same socket and database carries on with them. So they do when the server is killed or crashes. A runner that finds no server for an hour ends its turn and leaves. Compactions and other commands started by hark run end with a server that stops or restarts, but when it is killed or crashes, a program that such a command started may go on, as a service until the next stop. systemctl --user restart sends SIGUSR1, with doc/examples/hark.service in hark's repository.
 
 Sessions run on the claude-code runtime. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
 
@@ -46,6 +47,8 @@ An unknown key or table stops the server, but the keys of [compactor] and [title
 With --listen or listen it also serves plain HTTP on TCP, for clients on other machines: every request there must carry the server token, and its caller is the user. hark has no TLS, so listen on a private network's address, such as Tailscale's. The socket stays, without the token, and sessions use it. The token is never in hark.toml. It comes from HARK_SERVER_TOKEN, else from the systemd credential hark-server-token (the file of that name in $CREDENTIALS_DIRECTORY). Without one, the server refuses to start. Neither variable reaches claude or the sessions' bash. By hand: HARK_SERVER_TOKEN="$(secret-tool lookup service hark)" hark server run --listen 100.x.y.z:7070. As a service: doc/examples/hark.service in hark's repository, which needs no edits.`,
 	run: serverRun,
 }
+
+const systemdExecPID = "SYSTEMD_EXEC_PID"
 
 func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	// Before anything else, as a signal that comes earlier is lost, or ends the server and leaves its runners.
@@ -89,6 +92,11 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	if err := os.Unsetenv(settings.CredentialsDirectory); err != nil {
 		return err
 	}
+	// With it, a server that an agent starts could take this one's service for its own.
+	service := executor.ServiceCgroup(os.Getenv(systemdExecPID))
+	if err := os.Unsetenv(systemdExecPID); err != nil {
+		return err
+	}
 	if err := settings.ExtendPath(loaded.Server.ExtraPath); err != nil {
 		return err
 	}
@@ -130,7 +138,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		}
 		stop(nil)
 	}()
-	return server.Run(ctx, server.Config{
+	err = server.Run(ctx, server.Config{
 		Version:          buildVersion(),
 		Socket:           *socket,
 		Listen:           *listen,
@@ -154,6 +162,11 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		ContextSkills:    loaded.ContextSkills,
 		TextFlush:        loaded.TextFlush,
 	})
+	// What the sessions' commands detached, with setsid, is known to nobody but the service.
+	if service != "" && ctx.Err() != nil && !errors.Is(context.Cause(ctx), server.ErrRestart) {
+		executor.EndCgroup(service)
+	}
+	return err
 }
 
 func applyServerSettings(fs *flag.FlagSet, s config.Server) error {

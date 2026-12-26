@@ -3,6 +3,7 @@
 # directories added at the end of PATH. The token comes from the systemd
 # credential. HARK_SERVER would override the socket, so it is unset at first.
 env CREDENTIALS_DIRECTORY=$WORK/creds
+env SYSTEMD_EXEC_PID=1
 env HARK_SERVER=
 env FULL_PATH=$PATH
 env PATH=/usr/bin:/bin
@@ -29,17 +30,17 @@ stdout '"model":"sonnet"'
 env HARK_SERVER_TOKEN=
 
 # The sessions' bash gets the extra PATH directory last, and neither the token
-# nor the credentials directory.
+# nor the credentials directory, nor what tells that the server is a service.
 exec sh run-turn.sh --runtime scripted --script agent.txt
 exec hark events --all --type assistant-text-appended,assistant-message-completed
-stdout '"text":"path=[^"]*:/usr/bin:/bin:'$HARK_BIN' token=unset creds=unset\\n"'
+stdout '"text":"path=[^"]*:/usr/bin:/bin:'$HARK_BIN' token=unset creds=unset service=unset\\n"'
 
 # So does claude, which is found only in the extra directory.
 claude-script reply
 exec sh run-turn.sh
 exec cat $FAKE_CLAUDE_DIR/log/1/env
 stdout '^PATH=/usr/bin:/bin:'$HARK_BIN'$'
-! stdout 'CREDENTIALS_DIRECTORY|HARK_SERVER_TOKEN|cred-secret'
+! stdout 'CREDENTIALS_DIRECTORY|SYSTEMD_EXEC_PID|HARK_SERVER_TOKEN|cred-secret'
 kill -INT serve
 wait serve
 ! grep cred-secret log
@@ -163,5 +164,5 @@ for i in $(seq 300); do
 done
 exit 1
 -- agent.txt --
-bash {"command":"echo \"path=$PATH token=${HARK_SERVER_TOKEN-unset} creds=${CREDENTIALS_DIRECTORY-unset}\"","description":"Print the environment"}
+bash {"command":"echo \"path=$PATH token=${HARK_SERVER_TOKEN-unset} creds=${CREDENTIALS_DIRECTORY-unset} service=${SYSTEMD_EXEC_PID-unset}\"","description":"Print the environment"}
 reply-stdout

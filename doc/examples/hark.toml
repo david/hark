@@ -4,7 +4,8 @@
 # or an example where the comment says so.
 #
 # Each program reads the file when it starts, so restart it after a change:
-#   systemctl --user restart hark             # the other two restart with it
+#   systemctl --user restart hark             # the other two restart with it;
+#                                             # running turns go on
 #   systemctl --user restart hark-compactor
 #   systemctl --user restart hark-titler
 # A second later, see that it took the file, as a restart succeeds even when

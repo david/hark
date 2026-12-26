@@ -11,6 +11,12 @@
 # To keep it running while you're logged out: loginctl enable-linger "$(id -un)"
 # Logs: journalctl --user -u hark
 #
+# A restart leaves the running turns alone: each session's runner, claude and
+# commands are processes of their own, and go on under the next server, also
+# when the server crashed. Stopping it ends them all. If it had crashed and
+# isn't running, nobody is there to end them:
+#   systemctl --user kill hark
+#
 # As it is, the server listens on its socket only. To serve other machines
 # too, set listen in hark.toml, and encrypt the server token once as a systemd
 # credential, so it is in no file in plain text. This needs systemd 258 or
@@ -33,7 +39,9 @@ Environment=PATH=%h/.local/bin:/usr/bin:/usr/local/bin
 LoadCredentialEncrypted=hark-server-token:%h/.config/hark/server-token.cred
 SetCredential=hark-server-token:\n
 ExecStart=%h/.local/bin/hark server run
-KillMode=mixed
+KillMode=process
+RestartKillSignal=SIGUSR1
+OOMPolicy=continue
 Restart=on-failure
 RestartSec=5s
 

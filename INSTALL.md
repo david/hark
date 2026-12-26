@@ -10,12 +10,16 @@ machine only talks to a server elsewhere. Run everything as hark's user.
 - **Only the user logs in to Claude Code** (`claude auth login`).
 - **Never print the server token**, or put it in a file in plain text. The user
   provides it, or approves your making one.
-- **Always ask before restarting or stopping `hark`**, even if nothing seems to
-  run: it cuts off every running turn, and none is resumed. Starting it when it
-  isn't running needs no question. Show what is running, subagents included:
+- **Always ask before stopping `hark`**, even if nothing seems to
+  run: it cuts off every running turn, and none is resumed. Show what is running,
+  subagents included:
   `~/.local/bin/hark session list --children | jq '.[] | select(.status=="running") | {sessionId,title}'`.
-  From inside a hark session (`HARK_SESSION_ID` is set), do neither: ask the user
-  to.
+  From inside a hark session (`HARK_SESSION_ID` is set), don't: ask the user to.
+- **Restarting it** leaves the running turns alone, and ends only compactions and
+  commands of `hark run`. Ask before that too. An older `hark` can't do it: when
+  the installer says `stop hark`, follow that, and never `restart` it instead. It
+  would hang for a minute and a half, and cut off every turn anyway.
+- Starting it when it isn't running needs no question.
 
 ## 1. Find out
 
@@ -78,7 +82,8 @@ For a given version, end `url` with `releases/download/vX.Y.Z` (no downgrades).
 If the checksum fails, stop.
 
 **It starts nothing.** Fix each warning it prints, then run the commands under
-`Next` in order, asking before its restart; on a server update, section 5 first.
+`Next` in order, asking before it stops or restarts `hark`; on a server update,
+section 5 first.
 
 If it warned that `~/.local/bin` isn't on `PATH`, see what a new login finds:
 
@@ -239,10 +244,24 @@ machine it runs, a client too: `hark tui --help` describes them.
 Sections 1 to 3, on the server, then each client. `hark`, `hark-compactor` and
 `hark-claude-compact`, which compacts sessions when the server runs it, go
 together: they must be of one version, and `hark` and `hark-compactor` must both
-restart. Restarting `hark` restarts `hark-compactor` too. Until then, a new
+restart. Restarting `hark` restarts `hark-compactor` too. Turns that run meanwhile
+finish on the version they started with. Until then, a new
 `hark session compact` fails, and leaves the session as it was. Do the clients
 before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
+
+From a version whose turns don't outlive a restart, the installer's steps are
+these, in this order, and the first cuts off every running turn:
+
+```sh
+systemctl --user stop hark
+systemctl --user daemon-reload
+systemctl --user enable --now hark hark-compactor    # and hark-titler, if it ran
+```
+
+The first start upgrades the database, and backs it up first: it may take some
+seconds. From then on, an update needs only `daemon-reload`, if a unit changed,
+and `restart hark`.
 
 A `.old` file the installer names is a unit that was edited. **Don't open it:**
 it may hold secrets. Say where it is, ask which settings to carry over, and give
@@ -292,7 +311,9 @@ $hark session archive "$id"
 |---|---|
 | `no hark server at …`, or a unit isn't `active` | `journalctl --user -u hark -n 30` (or `-u hark-compactor`, `-u hark-titler`); often a mistake in `hark.toml`. |
 | `database or disk is full` in the journal, after an update | Upgrading the database needs free space, at most three times its size. Events are not lost. Ask the user to free some, then, asking first, `systemctl --user reset-failed hark && systemctl --user start hark`. |
-| `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing: install the newest release again. |
+| `hark` crashed or was killed, and won't start | Its running turns wait for it for an hour, so fix the cause and start it. To end them instead, asking first: `systemctl --user kill hark`. |
+| `Found left-over process` or `remains running after unit stopped` in the journal | Nothing is wrong: they are the running turns, which outlive a restart. |
+| `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing, and turns that were running wait for an hour: install the newest release again. |
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
 | `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |
 | `status=243/CREDENTIALS` | Rename `server-token.cred` to `server-token.cred.unused` and tell the user. On systemd older than 258, also remove `listen`, then `systemctl --user reset-failed` and start `hark`. Otherwise it was made for another user or machine: ask before making a new one, which every client needs. |

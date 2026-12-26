@@ -267,10 +267,12 @@ storage. The details of defining events are in the `event-modeling` skill.
 - What the runtime is given, its arguments, environment and prompt, is the same
   as if the server launched it.
 - A server that is stopped (SIGTERM, SIGINT, SIGHUP) ends every turn and leaves no
-  runner, runtime or command running. One that restarts (SIGUSR1) or dies leaves
-  them all to the next server, which carries on with each turn. Runs, and so
-  compactions, end with a server that stops or restarts. After a crash, the next
-  server records them as ended, but a program that a run's command started may go on.
+  runner, runtime or command running. As the main process of a systemd service, it
+  ends all else in the service's cgroup too, and it never touches another cgroup.
+  One that restarts (SIGUSR1) or dies leaves all of that to the next server, which
+  carries on with each turn. Runs, and so compactions, end with a server that stops
+  or restarts. After a crash, the next server records them as ended, but a program
+  that a run's command started may go on until the next stop of the service.
 - Each record becomes its event once: the runner sends it again, with the same
   number, until it is answered, and the number of the last one is written in the
   transaction of its event. A turn is never given to a second runner once one

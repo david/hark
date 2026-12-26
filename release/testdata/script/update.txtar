@@ -23,11 +23,11 @@ stdout '^- updated ~/\.config/systemd/user/hark\.service \(the previous one is k
 stdout '^- updated ~/\.config/systemd/user/hark-titler\.service \(it was a symlink to .*dotfiles/hark-titler\.service, which is left as it is; the previous one is kept as ~/\.config/systemd/user/hark-titler\.service\.old\)$'
 ! stdout 'There is no ~/\.config/hark/hark\.toml'
 
-# The compactor comes before the restart, which is warned about.
+# The stop is warned about.
 stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark-titler\.service\.old ~/\.config/systemd/user/hark\.service\.old\.1$'
-stdout '^2\. systemctl --user daemon-reload$'
-stdout '^3\. systemctl --user enable --now hark-compactor$'
-stdout '^4\. systemctl --user restart hark$'
+stdout '^2\. systemctl --user stop hark$'
+stdout '^3\. systemctl --user daemon-reload$'
+stdout '^4\. systemctl --user enable --now hark hark-compactor$'
 stdout 'WARNING: this cuts off every running turn'
 ! stdout 'You are in a hark session'
 ! grep FORBIDDEN systemd/calls
