@@ -117,6 +117,34 @@ by accident.
   now.
 - The agent loop is a process manager reacting to events, and the queue is
   derived from events, so both survive crashes with no extra state.
+- Each session's runtime and commands are in a process of its own, the runner,
+  and not in the server. So what takes that process down costs one turn of one
+  session; another runtime needs no code in the server; and the server holds
+  nothing of a running turn but what it was told, which is what it would take
+  to let turns live through a restart. One runner per session rather than one for
+  all, as one would again take down every turn. It costs a few MB of memory
+  for each active session, and some 10 ms at its first turn.
+- The runner calls the server, on its usual socket, never the other way round:
+  there is no other socket to find, clean up or protect. It is started from
+  `/proc/self/exe`, the program the server itself runs, even once an update has
+  replaced its file, so the two always understand each other.
+- A runner ends with the server, also when that is killed (`Pdeathsig`), and takes
+  its `claude` and running command with it, as before there were runners. A
+  stopping server closes its socket only after its runners have said how their
+  turns ended, though it no longer serves anyone else.
+- The server, not the runner, decides that a session was idle long enough: a
+  runner that left by itself could do so just as its next turn is given to it.
+- The server keeps track of the process groups of commands, not the runner: what a
+  command leaves running, such as a dev server, belongs to the session, whose
+  runner comes and goes. When a runner dies, the server first ends its `claude`
+  and its running command, as the next turn may resume the same Claude session.
+- A process group is signalled through a pidfd of its leader, never by its number
+  alone: hark may end what a command left running weeks later, and the number may
+  be something else's by then. Linux before 6.9 can't do that; there the number is
+  used, unless a process other than the leader has it.
+- The IDs of a turn's messages and commands are derived from the turn's by its
+  runner, which has to name them in its records: a record sent again is then the
+  same record.
 - The scripted runtime is a real runtime, so tests are deterministic, free,
   and exercise everything except Claude.
 - bash is served as an SDK-hosted MCP server on `claude`'s control channel:

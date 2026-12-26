@@ -50,10 +50,15 @@ each command's `--help`, which is complete. Planned work is in GitHub issues
  │ command handlers (Parse → Decide → Append)         │
  │ event store (SQLite) → in-process broadcast        │
  │ process manager (agent loop reacting to events)    │
- │ Runtime: Claude Code (one `claude` per session),   │
+ │ MCP client connections (for `hark mcp`)            │
+ └────────────────────────────────────────────────────┘
+          │  starts one per session, sends it orders
+          │  ▲  records of what happens, on the socket
+          ▼  │
+ ┌──────────── hark runner (one per session) ─────────┐
+ │ Runtime: Claude Code (one `claude`),               │
  │   bash served to it over its control channel (MCP) │
  │ bash executor: middleware chain → hark mw exec     │
- │ MCP client connections (for `hark mcp`)            │
  └────────────────────────────────────────────────────┘
 ```
 
@@ -61,11 +66,12 @@ The server serves plain HTTP on a Unix socket, and optionally on TCP. Each
 command is a handler that parses the request, decides on the events from the
 facts it read, and appends them. The event store is SQLite; after each commit
 the server broadcasts the new events in-process, to SSE streams and to the
-process manager. Transient events go straight to the SSE streams. The process manager runs a session's turns on its runtime,
-Claude Code, which runs the agent loop and calls hark's one tool, `bash`.
-hark runs each call through the middleware chain, with `hark mw exec` innermost.
-The MCP client connections are
-planned.
+process manager. Transient events go straight to the SSE streams. The process manager
+has a session's turns run by its runner, a process of its own, which opens the
+session's runtime, Claude Code. That runs the agent loop and calls hark's one
+tool, `bash`. The runner runs each call through the middleware chain, with
+`hark mw exec` innermost, and sends the server a record of everything that
+happens. The MCP client connections are planned.
 
 | Area | Where |
 |---|---|
@@ -76,6 +82,7 @@ planned.
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
+| Runners: what they and the server send each other, a turn as the runner runs it, starting one | `runner`, `runner/process`; the server's side is in `loop` |
 | Runtimes | `runtimes`, `runtimes/claudecode`, `runtimes/scripted` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run` | `executor` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
@@ -245,6 +252,23 @@ storage. The details of defining events are in the `event-modeling` skill.
   if a matching event was written after the facts were read.
 - The actor is stored in event metadata.
 
+### Runners
+
+- A runner decides nothing and records nothing itself. The server gives it
+  orders, and turns each of its records into at most one event.
+- A command starts only after the server has recorded its request, so the log
+  has every command that ran.
+- A turn's end is recorded after all else of that turn. When its runner died, that
+  is once the runtime and the command it left behind are ended too: the next turn
+  may go on in the same runtime session.
+- The endpoints for runners are on the Unix socket only, and each runner has its
+  own secret. Secrets go to a runner on its stdin, never in arguments or logs.
+- What the runtime is given, its arguments, environment and prompt, is the same
+  as if the server launched it.
+- A server that stops leaves no runner, runtime or command running. When it is
+  killed (`kill -9`), its runners and runtimes still end with it, but a program
+  that a command started may go on.
+
 ### Account safety
 
 - hark drives the unmodified `claude` CLI and never reads credentials.
@@ -280,6 +304,8 @@ the network. It covers:
    `cmd/hark-worktree/testdata/script`;
 4. middleware tests;
 5. the Claude Code adapter against a fake `claude` (`harktest/fakeclaude`);
+   a server in a test starts real runners, from the test's own binary, but
+   `loop`'s unit tests run them in-process;
 6. the TUI, with teatest.
 
 Opt-in: a local model (`go test -tags local`) and live Claude (`go test -tags
@@ -301,6 +327,10 @@ live`).
 - A **fork** is a hark session made from another one's history, with
   `hark session fork`; the other one is its **original**, and the **fork point**
   the last position of the log that they share.
+- A **runner** is the process, `hark runner`, that holds one session's runtime and
+  runs its commands. The server starts it for a turn and stops it once the session
+  has been idle for a while. An **order** is what the server sends it, a **record**
+  what it sends back.
 - A **copy** is a Claude Code session made from another, with `--fork-session`:
   for a turn to run on, or for `hark-claude-compact` to compact and hand over
   (a **compacted copy**).
