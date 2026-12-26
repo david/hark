@@ -160,7 +160,8 @@ by accident.
   that a record is sent again until it is answered; what an order or a record
   type, or one of their fields, means; the arguments of `hark mw exec` and its
   JSON. A runner ignores an order it doesn't know; a server answers a record it
-  doesn't know with `failed`.
+  doesn't know with `failed`. `server/testdata/runners` has a conversation of each
+  version that changed something, and a test has the server answer each as then.
 - Going back to an older hark: one that doesn't know the database's newest
   migration refuses to start and changes nothing. Runners go on without it for
   an hour, so starting the newer one again loses nothing. For good, the way back is

@@ -1,0 +1,4 @@
+{"order":{"type":"welcome"}}
+{"record":{"seq":1,"type":"text","turnId":"01a2b33c-5de2-7d9c-a1d9-da443310b3c2","messageId":"c614c90b-f161-8d28-a1ea-05c19f6deee4","text":"known","mood":"unknown"},"answer":{}}
+{"record":{"seq":2,"type":"daydream","turnId":"01a2b33c-5de2-7d9c-a1d9-da443310b3c2","about":{"unknown":true}},"answer":{"failed":"the record is incomplete"}}
+{"record":{"seq":3,"type":"turn-ended","turnId":"01a2b33c-5de2-7d9c-a1d9-da443310b3c2","outcome":{"stopReason":"end_turn","usage":{"inputTokens":1,"outputTokens":1,"cacheReadTokens":0,"cacheCreationTokens":0,"dreamTokens":5},"contextTokens":1,"received":true}},"answer":{}}
