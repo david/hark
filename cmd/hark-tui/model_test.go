@@ -330,13 +330,13 @@ func TestScrolledUpTheViewStaysPutUntilItIsBackAtTheEnd(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.Update(tea.WindowSizeMsg{Width: 40, Height: 10})
 	m.messages(1, 20)
-	if !m.view.AtBottom() || strings.Contains(m.snapshot, "new messages") {
+	if !m.view.AtBottom() || m.edgeLabel(t) != "" {
 		t.Fatalf("not following the end at first")
 	}
 	m.press("pgup")
 	offset := m.view.YOffset()
 	m.messages(21, 22)
-	if m.view.YOffset() != offset || !strings.Contains(m.snapshot, "· ↓ new messages (End)") {
+	if m.view.YOffset() != offset || !strings.HasPrefix(m.edgeLabel(t), "↓ new messages · ") {
 		t.Errorf("new content moved the view (%d, was %d) or isn't announced:\n%s", m.view.YOffset(), offset, m.snapshot)
 	}
 	top := m.topLine()
@@ -345,7 +345,7 @@ func TestScrolledUpTheViewStaysPutUntilItIsBackAtTheEnd(t *testing.T) {
 		t.Errorf("a resize moved the view: its top is %q, was %q", m.topLine(), top)
 	}
 	m.press("pgdown", "pgdown", "pgdown", "pgdown", "pgdown")
-	if !m.view.AtBottom() || strings.Contains(m.snapshot, "new messages") {
+	if !m.view.AtBottom() || m.edgeLabel(t) != "" {
 		t.Fatalf("PgDn to the end doesn't follow again:\n%s", m.snapshot)
 	}
 	m.messages(23, 23)
@@ -403,14 +403,14 @@ func TestWideningToTheEndFollowsItAgain(t *testing.T) {
 	m.long(1, 6)
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelUp})
 	m.long(7, 7)
-	if !strings.Contains(m.snapshot, "new messages") {
+	if m.edgeLabel(t) == "" || m.seen == m.conv.Revision() {
 		t.Fatal("set up: not scrolled up with new messages")
 	}
 	m.Update(tea.WindowSizeMsg{Width: 200, Height: 20})
 	if m.view.TotalLineCount() <= m.view.Height() {
 		t.Fatal("set up: the conversation fits the window, so it would end at the bottom anyway")
 	}
-	if !m.view.AtBottom() || strings.Contains(m.snapshot, "new messages") {
+	if !m.view.AtBottom() || m.edgeLabel(t) != "" {
 		t.Fatalf("widened to the end, it isn't following:\n%s", m.snapshot)
 	}
 	m.long(8, 9)
@@ -479,13 +479,6 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 		t.Errorf("keys in the plain view's status: %q", status)
 	}
 	m.Update(streamMsg{state: client.Live})
-	m.press("pgup")
-	m.messages(1, 30)
-	m.press("pgup")
-	m.messages(31, 31)
-	if line := m.statusLine(40); !strings.Contains(line, "↓ new messages") {
-		t.Errorf("at 40 columns the new-messages marker is gone: %q", line)
-	}
 	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "reconnecting: no hark server at /a/rather/long/path") {
 		t.Errorf("the reason isn't on its own line:\n%s", view)
@@ -574,7 +567,7 @@ func TestEnterGoesBackToTheEnd(t *testing.T) {
 	}
 	m.enter("hello")
 	m.messages(21, 21)
-	if !m.view.AtBottom() || strings.Contains(m.snapshot, "new messages") {
+	if !m.view.AtBottom() || m.edgeLabel(t) != "" {
 		t.Errorf("sending while scrolled up didn't go back to the end and follow it")
 	}
 }

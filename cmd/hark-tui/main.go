@@ -45,10 +45,13 @@ Keys:
   Ctrl-R                        send the latest message that wasn't sent again,
                                 once the stream is live and caught up
   Esc                           interrupt the running turn
-  PgUp, PgDn, the mouse wheel   scroll; scrolled up, the view stays put; your
-                                message that the replies on screen answer
-                                stays at the top, cut to two lines, unless
-                                the window is short
+  PgUp, PgDn, the mouse wheel   scroll; scrolled up, the view stays put, and
+                                the input box's top edge (in a very short
+                                window, the status bar) says how many lines
+                                are below, in amber once something new
+                                arrives; your message that the replies on
+                                screen answer stays at the top, cut to two
+                                lines, unless the window is short
   End (empty input), Ctrl-End   go back to the end, and follow it again
   drag with the mouse           select text; at the top or bottom edge it
                                 scrolls; most terminals still select natively

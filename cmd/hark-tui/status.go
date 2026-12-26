@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -76,7 +77,7 @@ func (m *model) expire(msg noticeExpired) {
 	}
 }
 
-func (m *model) segments(drawn bool) []segment {
+func (m *model) segments(drawn bool, width int) []segment {
 	segments := []segment{
 		m.limitSegment("five_hour", "5h", fiveHourIcon, drawn),
 		m.limitSegment("seven_day", "week", weekIcon, drawn),
@@ -92,8 +93,14 @@ func (m *model) segments(drawn bool) []segment {
 	if m.conn != "" {
 		segments = append(segments, segment{text: m.conn, rank: 2})
 	}
-	if !m.atEnd && m.seen != m.conv.Revision() {
-		segments = append(segments, segment{text: "↓ new messages (End)"})
+	if m.edges() == 0 {
+		if text, fresh := m.scrollLabel(width); text != "" {
+			s := segment{text: text}
+			if fresh {
+				s.paint = colored.warning
+			}
+			segments = append(segments, s)
+		}
 	}
 	if m.isNew() {
 		return segments
@@ -145,7 +152,7 @@ func (m *model) statusText() string {
 	if a := m.covering(); a.text != "" {
 		return a.text
 	}
-	segments := m.segments(false)
+	segments := m.segments(false, math.MaxInt)
 	texts := make([]string, len(segments))
 	for i, s := range segments {
 		texts[i] = s.text
@@ -183,7 +190,7 @@ func (m *model) statusLine(width int) string {
 	if a := m.covering(); a.text != "" {
 		return ansi.Truncate(a.drawn, width, "…")
 	}
-	segments := m.segments(true)
+	segments := m.segments(true, width)
 	shown := make([]string, len(segments))
 	used := func() int {
 		left, right := sides(segments, shown)

@@ -124,8 +124,8 @@ func TestTheStatusBarsPassingTextsComeAfterTheLimitsAndTheSessionCount(t *testin
 	m := limitsModel(t)
 	m.lifecycle(created("s1", ""), created("c1", "s1"))
 	m.reports(t, fiveHours(0.42), week(0.18))
-	m.conn, m.atEnd, m.seen = "offline", false, m.conv.Revision()+1
-	if status, want := m.statusText(), "5h 42% · week 18% · sessions 1 · offline · ↓ new messages (End)   workers 1 · opus · context 100%"; status != want {
+	m.conn = "offline"
+	if status, want := m.statusText(), "5h 42% · week 18% · sessions 1 · offline   workers 1 · opus · context 100%"; status != want {
 		t.Errorf("got  %q\nwant %q", status, want)
 	}
 }

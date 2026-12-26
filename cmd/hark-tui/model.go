@@ -1084,7 +1084,7 @@ func (m *model) box() []string {
 	faint := lipgloss.NewStyle().Foreground(defaultTheme.box.placeholder).Background(defaultTheme.box.fill).Render
 	var rows []string
 	if m.edges() > 0 {
-		rows = append(rows, fill(strings.Repeat("▄", m.width)))
+		rows = append(rows, m.topEdge(fill))
 	}
 	for _, row := range strings.Split(m.input.View(), "\n") {
 		rows = append(rows, row+back(strings.Repeat(" ", max(0, m.width-ansi.StringWidth(row)))))
@@ -1101,6 +1101,47 @@ func (m *model) box() []string {
 		rows = append(rows, fill(strings.Repeat("▀", m.width)))
 	}
 	return rows
+}
+
+// The top edge holds the label of a view scrolled up, so that it takes no row and covers no text.
+func (m *model) topEdge(fill func(...string) string) string {
+	text, fresh := m.scrollLabel(m.width - 4)
+	if text == "" {
+		return fill(strings.Repeat("▄", m.width))
+	}
+	paint := colored.status
+	if fresh {
+		paint = colored.warning
+	}
+	rest := m.width - ansi.StringWidth(text) - 2
+	return fill(strings.Repeat("▄", rest/2)) + " " + paint(text) + " " + fill(strings.Repeat("▄", rest-rest/2))
+}
+
+func (m *model) scrollLabel(width int) (text string, fresh bool) {
+	below := len(m.lines) - m.view.YOffset() - m.view.Height()
+	if below <= 0 {
+		return "", false
+	}
+	fresh = m.seen != m.conv.Revision()
+	// With text in the input, End only moves the cursor.
+	key := "End"
+	if m.input.Value() != "" {
+		key = "Ctrl-End"
+	}
+	more := fmt.Sprintf("%d more lines", below)
+	if below == 1 {
+		more = "1 more line"
+	}
+	forms := []string{"↓ " + more + dotSep + key, fmt.Sprintf("↓ %d%s%s", below, dotSep, key), fmt.Sprintf("↓ %d", below)}
+	if fresh {
+		forms = slices.Insert(forms, 0, "↓ new messages"+dotSep+more+dotSep+key)
+	}
+	for _, form := range forms {
+		if ansi.StringWidth(form) <= width {
+			return form, fresh
+		}
+	}
+	return "", false
 }
 
 // The bottom row is plain text on the terminal's own background, a space in from each side.
