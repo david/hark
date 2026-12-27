@@ -9,7 +9,7 @@ exec sh -c 'mkdir copy && cp hark.db* copy/ && rm copy/hark.db.lock'
 exec sh server.sh copy/hark.sock copy/hark.db &two&
 ready $WORK/copy/hark.sock
 exec grep 'the database is a copy' copy/hark.db.log
-exec sh -c 'HARK_SERVER=copy/hark.sock hark events $(cat id) --type turn-ended'
+exec sh -c 'for i in $(seq 300); do HARK_SERVER=copy/hark.sock hark events $(cat id) --type turn-ended | grep . && exit 0; sleep 0.05; done; exit 1'
 stdout 'the server stopped during the turn'
 exec sh -c 'HARK_SERVER=copy/hark.sock hark session kill $(cat id)'
 exec sh -c 'kill -TERM $(cat copy/hark.db.pid)'
