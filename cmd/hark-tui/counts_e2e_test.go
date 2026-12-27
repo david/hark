@@ -22,7 +22,7 @@ func (s *testServer) tokenOf(c *client.Client, id string) *client.Client {
 		s.t.Fatal(err)
 	}
 	s.await(id, "turn-ended", 1)
-	as, err := client.New(s.cfg.Socket, "test", readFile(s.t, filepath.Join(s.dir, id+".token")), "")
+	as, err := client.New(s.Socket, "test", readFile(s.t, filepath.Join(s.dir, id+".token")), "")
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -155,8 +155,6 @@ func TestTheCountsAppearOnceAlreadyRight(t *testing.T) {
 // limitTurns makes the fake claude's turns, each reporting both of the subscription's limits.
 func (s *testServer) limitTurns(t *testing.T, used ...float64) {
 	t.Helper()
-	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
 	resets := time.Now().Add(time.Hour).Unix()
 	var script strings.Builder
 	for _, u := range used {
@@ -170,7 +168,7 @@ func (s *testServer) limitTurns(t *testing.T, used ...float64) {
 }
 
 func TestNoLimitAndNoSessionCountShowWhateverTheServerReports(t *testing.T) {
-	s := startServer(t, false)
+	s := startWithFakeClaude(t)
 	s.limitTurns(t, 0.42, 0.43)
 	c := s.client()
 	root := s.newSession(c, s.saveToken())

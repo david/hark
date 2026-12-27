@@ -6,10 +6,8 @@ import (
 	"testing"
 
 	"hark/client"
-
+	"hark/client/clienttest"
 	"hark/client/conversation"
-	"hark/core"
-	server "hark/events"
 )
 
 const (
@@ -17,19 +15,20 @@ const (
 	someTurn    = "00000000-0000-7000-8000-000000000002"
 )
 
-func turnEnded(reason, errors string) core.StoredEvent {
-	return core.StoredEvent{Type: "turn-ended.v1", Metadata: []byte(`{"actor":"system","client":"none"}`), Data: []byte(`{"sessionId":"` + someSession + `","turnId":"` + someTurn + `","reason":"` + reason + `","errors":` + errors + `,"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"received"}`)}
+func turnEnded(reason, errors string) clienttest.Event {
+	return clienttest.Event{Type: "turn-ended.v1", Metadata: `{"actor":"system","client":"none"}`, Data: `{"sessionId":"` + someSession + `","turnId":"` + someTurn + `","reason":"` + reason + `","errors":` + errors + `,"stopReason":"none","usage":{"inputTokens":0,"outputTokens":0,"cacheReadTokens":0,"cacheCreationTokens":0},"contextTokens":0,"runtimeCostUsd":"none","costUsd":0,"durationMs":5,"runtimeApiDurationMs":"none","apiDurationMs":0,"prompt":"received"}`}
 }
 
-func stoppedBy(eventType, actor string) core.StoredEvent {
-	return core.StoredEvent{Type: eventType, Metadata: []byte(`{"actor":"` + actor + `","client":"terminal"}`), Data: []byte(`{"sessionId":"` + someSession + `"}`)}
+func stoppedBy(eventType, actor string) clienttest.Event {
+	return clienttest.Event{Type: eventType, Metadata: `{"actor":"` + actor + `","client":"terminal"}`, Data: `{"sessionId":"` + someSession + `"}`}
 }
 
 // The notices are what the server really sends, so a field added there fails here rather than showing raw JSON. Each
 // names the subagent by its title, and reads as before when the title couldn't be learned.
 func TestEveryNoticeTheServerSendsIsRecognised(t *testing.T) {
+	server := clienttest.New(t, clienttest.Dir(t))
 	for name, c := range map[string]struct {
-		stored        core.StoredEvent
+		stored        clienttest.Event
 		titled, plain string
 	}{
 		"completed":   {turnEnded("completed", `[]`), `Subagent "builder" turn finished`, "Subagent finished its turn"},

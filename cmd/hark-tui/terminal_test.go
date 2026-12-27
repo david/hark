@@ -55,7 +55,7 @@ func startInTerminal(t *testing.T, s *testServer, controlling bool, grace time.D
 	p.resize(100, 30)
 	p.before = p.mode()
 	p.cmd = exec.Command("hark-tui", id)
-	p.cmd.Env = append(os.Environ(), "HOME="+s.cfg.Home, "XDG_CONFIG_HOME=", "HARK_SERVER="+s.address, "HARK_CLIENT=", "TERM=xterm-256color", "TEST_QUIT_GRACE="+grace.String())
+	p.cmd.Env = append(os.Environ(), "HOME="+s.Home, "XDG_CONFIG_HOME=", "HARK_SERVER="+s.address, "HARK_CLIENT=", "TERM=xterm-256color", "TEST_QUIT_GRACE="+grace.String())
 	p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = near, near, near
 	p.cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: controlling}
 	if err := p.cmd.Start(); err != nil {

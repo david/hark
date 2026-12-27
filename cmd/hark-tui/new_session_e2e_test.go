@@ -65,7 +65,7 @@ func TestTheWindowTitleIsRightBeforeTheSessionExists(t *testing.T) {
 		args []string
 		want string
 	}{
-		{nil, "[" + filepath.Base(s.cfg.Home) + "] New session"},
+		{nil, "[" + filepath.Base(s.Home) + "] New session"},
 		{[]string{"--title", "Fix login", "--cwd", s.dir}, "[" + filepath.Base(s.dir) + "] Fix login"},
 	} {
 		a := attach(t, s.env(), test.args...)
@@ -104,7 +104,7 @@ func TestTheFirstMessageCreatesTheSessionWithTheFlags(t *testing.T) {
 
 	id := a.id()
 	session, err := s.client().Session(t.Context(), id)
-	if want := (client.Session{SessionID: id, Title: "My work", Runtime: "scripted", Model: "my-model", Effort: "low", Cwd: cwd, SystemPrompt: "test base prompt\n\nBe brief.", SpawnedBy: "none", Status: "idle", Home: s.cfg.Home}); err != nil || session != want {
+	if want := (client.Session{SessionID: id, Title: "My work", Runtime: "scripted", Model: "my-model", Effort: "low", Cwd: cwd, SystemPrompt: "test base prompt\n\nBe brief.", SpawnedBy: "none", Status: "idle", Home: s.Home}); err != nil || session != want {
 		t.Errorf("got %+v, %v; want %+v", session, err, want)
 	}
 	if shown, err := s.client().Call(t.Context(), "GET", "/sessions/"+id, nil); err != nil || !strings.Contains(string(shown), `Be brief."`) {
@@ -410,7 +410,11 @@ func TestAMessageEnteredWhileTheQueueGoesOutJoinsItsEnd(t *testing.T) {
 	id := a.id()
 	s.await(id, "message-received", 1)
 	a.typeLine("four")
-	a.waitFor(t, "you: two (sending…)\nyou: three (sending…)\nyou: four (sending…)")
+	// The reply to one may already be there, below two.
+	a.wait(t, "four at the end of the queue", func(text string) bool {
+		_, after, found := strings.Cut(text, "you: two (sending…)\n")
+		return found && strings.Contains(after, "you: three (sending…)\nyou: four (sending…)")
+	})
 	close(second)
 	for i, e := range s.await(id, "message-received", 4) {
 		if want := []string{`"one"`, `"two"`, `"three"`, `"four"`}[i]; !strings.Contains(string(e.Data), want) {

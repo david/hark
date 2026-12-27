@@ -22,80 +22,53 @@ import (
 
 	"hark/client"
 	"hark/client/clienttest"
-	"hark/harktest"
-	"hark/harktest/servertest"
-	"hark/server"
 )
 
 // Generous, because a stress run under -race slows everything down; a passing wait returns at once.
 const waitTimeout = 30 * time.Second
 
 type testServer struct {
+	*clienttest.Server
 	t       *testing.T
 	dir     string
-	cfg     server.Config
+	options clienttest.Options
 	address string
 	token   string
-	stop    context.CancelFunc
-	stopped chan struct{}
-	err     error
 }
 
-// A short directory keeps the socket path under 100 bytes.
 func startServer(t *testing.T, tcp bool) *testServer {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ha")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	if err := os.Mkdir(filepath.Join(dir, "home"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s := &testServer{t: t, dir: dir, cfg: servertest.Config(dir, harktest.IDs(), harktest.Clock())}
-	s.address = s.cfg.Socket
-	if len(s.address) >= 100 {
-		t.Fatalf("socket path %s is 100 bytes or more; set TMPDIR to a shorter directory", s.address)
-	}
+	s := newServer(t, tcp)
+	s.start()
+	return s
+}
+
+// newServer is for a test that has something to prepare in the server's directory or environment first.
+func newServer(t *testing.T, tcp bool) *testServer {
+	t.Helper()
+	server := clienttest.New(t, clienttest.Dir(t))
+	s := &testServer{Server: server, t: t, dir: server.Dir, address: server.Socket}
 	if tcp {
 		s.token = "server-secret"
-		s.cfg.ServerToken = s.token
+		s.options.Token = s.token
 	}
-	s.start()
-	t.Cleanup(s.shutdown)
 	return s
 }
 
 func (s *testServer) start() {
 	s.t.Helper()
-	if s.cfg.ServerToken != "" {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			s.t.Fatal(err)
-		}
-		s.cfg.Listener = listener
-		s.address = "http://" + listener.Addr().String()
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	s.stop, s.stopped = cancel, make(chan struct{})
-	go func(stopped chan struct{}) {
-		s.err = server.Run(ctx, s.cfg)
-		close(stopped)
-	}(s.stopped)
-	if err := clienttest.WaitReady(s.cfg.Socket, s.stopped); err != nil {
+	if err := s.Start(s.options); err != nil {
 		s.t.Fatal(err)
+	}
+	if s.URL != "" {
+		s.address = s.URL
 	}
 }
 
 func (s *testServer) shutdown() {
-	if s.stopped == nil {
-		return
-	}
-	s.stop()
-	<-s.stopped
-	s.stopped = nil
-	if s.err != nil {
-		s.t.Errorf("server: %v", s.err)
+	s.t.Helper()
+	if err := s.Stop(); err != nil {
+		s.t.Fatal(err)
 	}
 }
 
@@ -105,7 +78,7 @@ func (s *testServer) env() map[string]string {
 
 func (s *testServer) client() *client.Client {
 	s.t.Helper()
-	c, err := client.New(s.cfg.Socket, "test", "", "")
+	c, err := client.New(s.Socket, "test", "", "")
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -548,8 +521,8 @@ func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {
 	a.tm.Send(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	a.waitFor(t, "status: copied")
 	session, err := s.client().Session(t.Context(), a.id())
-	if err != nil || session.Cwd != s.cfg.Home || session.Home != s.cfg.Home {
-		t.Errorf("cwd %q, home %q, %v; want the server's home %s for both", session.Cwd, session.Home, err, s.cfg.Home)
+	if err != nil || session.Cwd != s.Home || session.Home != s.Home {
+		t.Errorf("cwd %q, home %q, %v; want the server's home %s for both", session.Cwd, session.Home, err, s.Home)
 	}
 }
 
@@ -682,7 +655,7 @@ func TestASubagentsNoticeNamesItByItsTitle(t *testing.T) {
 	for deadline := time.Now().Add(waitTimeout); len(secret) == 0 && time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		secret, _ = os.ReadFile(token)
 	}
-	parent, err := client.New(s.cfg.Socket, "", string(secret), "")
+	parent, err := client.New(s.Socket, "", string(secret), "")
 	if err != nil {
 		t.Fatal(err)
 	}

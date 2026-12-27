@@ -12,11 +12,17 @@ import (
 	"hark/client/clienttest"
 )
 
+// startWithFakeClaude starts a server whose sessions on Claude Code get what the test puts in the file script.jsonl.
+func startWithFakeClaude(t *testing.T) *testServer {
+	t.Helper()
+	s := newServer(t, false)
+	s.options.Env = []string{"FAKE_CLAUDE_DIR=" + s.dir, "WORK=" + s.dir, "CLAUDE_CONFIG_DIR=" + filepath.Join(s.dir, "claude-config")}
+	s.start()
+	return s
+}
+
 func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
-	s := startServer(t, false)
-	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
-	t.Setenv("WORK", s.dir)
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
+	s := startWithFakeClaude(t)
 	script := ""
 	for _, name := range []string{"reply", "compact_manual", "wait_go", "reply_resumed"} {
 		script += clienttest.Output(t, "claude", "fixture", name)
@@ -77,9 +83,7 @@ func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 }
 
 func TestTheWindowShowsAReplacedContextAndNoneOfTheTextsTheModelGets(t *testing.T) {
-	s := startServer(t, false)
-	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
-	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
+	s := startWithFakeClaude(t)
 	reply := clienttest.Output(t, "claude", "fixture", "reply")
 	if err := os.WriteFile(filepath.Join(s.dir, "script.jsonl"), []byte(reply+reply), 0o600); err != nil {
 		t.Fatal(err)
