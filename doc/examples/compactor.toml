@@ -1,0 +1,29 @@
+# When hark-compactor compacts sessions. Copy it to ~/.config/hark/compactor.toml
+# and uncomment what you want to change: every setting is optional, and a
+# commented one shows its default, or an example where the comment says so. A
+# flag given to hark-compactor wins over this file, and so does HARK_SERVER in
+# its environment over server. hark-compactor --help has the details.
+#
+# It reads the file when it starts, so restart it after a change. A second
+# later, see that it took the file, as a restart succeeds even when it goes on
+# to refuse its settings; the journal has the error:
+#   systemctl --user restart hark-compactor
+#   systemctl --user is-active hark-compactor
+#   journalctl --user -u hark-compactor -n 5
+
+# Compact a session this long after it last used its prompt cache, but don't
+# ask from the deadline on: the cache expires after 1h.
+#idle = "55m"
+#deadline = "57m"
+# Leave idle sessions with a smaller context alone.
+#min-tokens = 100000
+# true: compact idle subagents too.
+#children = false
+# Compact any session whose turn ends with this much context, or with this much
+# of its context window in percent. 0 turns either off.
+#max-tokens = 350000
+#max-percent = 50
+# A server on another machine (example; by default this machine's socket). Its
+# token is a systemd credential, which takes systemd 258 or later: see
+# hark-compactor.service.
+#server = "http://100.x.y.z:7070"

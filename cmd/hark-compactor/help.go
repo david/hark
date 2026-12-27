@@ -22,12 +22,12 @@ session, when:
         for a long one. Any session, subagents included, also when its next
         turn has started: the compaction then waits for that turn's end.
 
-Settings are the flags below, or the same names without the dashes in the
-[compactor] table of hark.toml, such as idle = "55m" or min-tokens = 100000;
-a flag wins over the file. The file is read at start: restart to apply a
-change. A mistake in the table, or a table no program knows, is refused;
-mistakes inside the other tables are ignored.
-doc/examples/hark.toml has the whole table. It also takes
+Settings are the flags below, or the same names without the dashes in
+compactor.toml, such as idle = "55m" or min-tokens = 100000; a flag wins over
+the file. It is read at start: restart to apply a change. A mistake in it is
+refused, and so are settings that are left in a [compactor] table of hark.toml,
+where they once were. doc/examples/compactor.toml has every setting. It also
+takes
 
   server = "http://100.x.y.z:7070"   the server, when HARK_SERVER isn't set
 
@@ -55,7 +55,9 @@ window of 1,000,000, at 100,000 on one of 200,000 and at 50,000 on one of
                     limit off.
   --max-percent P   default 50, from 1 to 100, or 0 to turn this limit off.
                     With both limits off, only idle sessions are compacted.
-  --config FILE     the hark.toml to read (default as for hark server run).
+  --config FILE     the file to read instead of
+                    $XDG_CONFIG_HOME/hark/compactor.toml, else
+                    ~/.config/hark/compactor.toml.
 
 The last use of the cache is taken to be the end of the model's last answer
 (assistant-message-completed) in the last turn it answered in, not the turn's
@@ -84,5 +86,5 @@ it, hark-claude-compact, and position that of its run-requested event; its
 run-ended event tells how it ended (hark session compact --help). Logs,
 a refusal by the server included, go to stderr. It exits on SIGINT or SIGTERM,
 and with status 1 when the server can't be reached at start; later it
-reconnects by itself. Usage errors, and mistakes in hark.toml, exit 2.
+reconnects by itself. Usage errors, and mistakes in the file, exit 2.
 `

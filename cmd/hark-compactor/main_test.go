@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"hark/harktest"
-	"hark/settings"
 )
 
 func noFile(name string) string {
@@ -18,7 +17,7 @@ func noFile(name string) string {
 }
 
 func parse(args ...string) (options, error) {
-	return program.Parse(args, noFile)
+	return parseSettings(args, noFile)
 }
 
 func runArgs(args ...string) (int, string, string) {
@@ -34,7 +33,7 @@ func TestHelp(t *testing.T) {
 }
 
 func TestDefaults(t *testing.T) {
-	want := options{Idle: settings.Duration{Duration: 55 * time.Minute}, Deadline: settings.Duration{Duration: 57 * time.Minute}, MinTokens: 100000, MaxTokens: 350000, MaxPercent: 50}
+	want := options{Idle: duration{55 * time.Minute}, Deadline: duration{57 * time.Minute}, MinTokens: 100000, MaxTokens: 350000, MaxPercent: 50}
 	if got, err := parse(); err != nil || got != want {
 		t.Errorf("parse() = %+v, %v; want %+v", got, err, want)
 	}
@@ -92,10 +91,10 @@ func TestWhicheverSizeLimitIsReachedFirstCounts(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	path := harktest.ExampleSettings(t, "hark.toml")
-	harktest.WantTableKeys(t, path, "compactor", options{})
+	path := harktest.ExampleSettings(t, "compactor.toml")
+	harktest.WantKeys(t, path, options{})
 	got, err := parse("--config", path)
-	want := program.Defaults()
+	want := defaults()
 	want.Server = "http://100.x.y.z:7070"
 	if err != nil || got != want {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
@@ -103,41 +102,63 @@ func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
 }
 
 func TestAFlagWinsOverTheFile(t *testing.T) {
-	path := writeSettings(t, "[compactor]\nidle = \"30m\"\nmin-tokens = 0\nchildren = true\nmax-tokens = 200000\n")
+	path := writeSettings(t, "idle = \"30m\"\nmin-tokens = 0\nchildren = true\nmax-tokens = 200000\n")
 	got, err := parse("--config", path, "--idle", "40m", "--children=false")
-	want := program.Defaults()
+	want := defaults()
 	want.Idle.Duration, want.MinTokens, want.MaxTokens = 40*time.Minute, 0, 200000
 	if err != nil || got != want {
 		t.Errorf("got %+v, %v; want %+v", got, err, want)
 	}
 }
 
-func TestAMistakeInTheTableIsRefused(t *testing.T) {
+func TestAMistakeInTheFileIsRefusedWithoutItsValue(t *testing.T) {
 	for content, want := range map[string]string{
-		"[compacter]\nidle = \"30m\"\n":        "unknown tables compacter: want server, bash, context, stream, claude, compactor, titler\n",
-		"[Compactor]\nidle = \"30m\"\n":        "unknown tables Compactor: ",
-		"[compactor]\nidel = \"30m\"\n":        "unknown keys compactor.idel\n",
-		"[compactor]\nidle = 55\n":             `(last key "compactor.idle"): invalid duration "55": want a Go duration such as 55m`,
-		"[compactor]\nmin-tokens = \"100k\"\n": `(last key "compactor.min-tokens"): incompatible types`,
-		"[compactor]\nserver = \"h:7070\"\n":   `"h:7070" is neither http://host:port nor a socket's absolute path`,
-		"[compactor]\nidle = \"58m\"\n":        "invalid --deadline 57m0s: want more than --idle, 58m0s (settings come from the flags, then [compactor] in ",
+		"[compactor]\nidle = \"30m\"\n":   "unknown keys compactor, compactor.idle\n",
+		"idel = \"30m\"\n":                "unknown keys idel\n",
+		"idle = 55\n":                     `(last key "idle"): want a Go duration such as 55m`,
+		"min-tokens = \"hunter2\"\n":      `(last key "min-tokens"): incompatible types`,
+		"server = \"hunter2:7070\"\n":     "want http://host:port or a socket's absolute path",
+		"children = false\nx = hunter2\n": "toml: line 2 can't be read, from column ",
+		"idle = \"58m\"\n":                "invalid --deadline 57m0s: want more than --idle, 58m0s (settings come from the flags, then /",
 	} {
-		if code, _, stderr := runArgs("--config", writeSettings(t, content)); code != 2 || !strings.Contains(stderr, want) {
+		if code, _, stderr := runArgs("--config", writeSettings(t, content)); code != 2 || !strings.Contains(stderr, want) || strings.Contains(stderr, "hunter2") {
 			t.Errorf("%q: %d %q, want 2 %q", content, code, stderr, want)
 		}
 	}
 }
 
-func TestAMistakeInAnotherTableIsIgnored(t *testing.T) {
-	path := writeSettings(t, "[server]\nmodle = 3\n[titler]\nllm = 4\n")
-	if got, err := parse("--config", path); err != nil || got != program.Defaults() {
+func TestSettingsThatAreLeftInHarkTOMLAreRefused(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, content string) {
+		if err := os.WriteFile(filepath.Join(dir, "hark", name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(dir, "hark"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) string { return map[string]string{"XDG_CONFIG_HOME": dir}[name] }
+	write("hark.toml", "[server]\nmodel = 'a mistake\n[compactor]\n# idle = '30m'\n")
+	if got, err := parseSettings(nil, getenv); err != nil || got != defaults() {
+		t.Errorf("an empty table: got %+v, %v", got, err)
+	}
+	write("hark.toml", "[compactor]\nidle = '31m'\n")
+	for _, content := range []string{"", "# idle = '55m'\n"} {
+		_, err := parseSettings(nil, getenv)
+		if want := "the settings in the [compactor] table of " + dir + "/hark/hark.toml aren't read any more: move them to " + dir + "/hark/compactor.toml, without the heading, or delete the table"; err == nil || err.Error() != want {
+			t.Errorf("got %v, want %s", err, want)
+		}
+		write("compactor.toml", content)
+	}
+	write("compactor.toml", "idle = '30m'\n")
+	if got, err := parseSettings(nil, getenv); err != nil || got.Idle.Duration != 30*time.Minute {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
 
 func writeSettings(t *testing.T, content string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "hark.toml")
+	path := filepath.Join(t.TempDir(), "compactor.toml")
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}

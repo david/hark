@@ -12,45 +12,12 @@ import (
 	"time"
 
 	"hark/client"
-	"hark/settings"
 )
 
 const (
 	label         = "hark-compactor"
 	cacheLifetime = time.Hour
 )
-
-type options struct {
-	Server     settings.Server   `toml:"server"`
-	Idle       settings.Duration `toml:"idle"`
-	Deadline   settings.Duration `toml:"deadline"`
-	MinTokens  int64             `toml:"min-tokens"`
-	Children   bool              `toml:"children"`
-	MaxTokens  int64             `toml:"max-tokens"`
-	MaxPercent int64             `toml:"max-percent"`
-}
-
-var program = settings.Program[options]{
-	Table: "compactor",
-	Defaults: func() options {
-		return options{
-			Idle:       settings.Duration{Duration: 55 * time.Minute},
-			Deadline:   settings.Duration{Duration: 57 * time.Minute},
-			MinTokens:  100_000,
-			MaxTokens:  350_000,
-			MaxPercent: 50,
-		}
-	},
-	Flags: func(fs *flag.FlagSet, opts *options) {
-		fs.DurationVar(&opts.Idle.Duration, "idle", opts.Idle.Duration, "")
-		fs.DurationVar(&opts.Deadline.Duration, "deadline", opts.Deadline.Duration, "")
-		fs.Int64Var(&opts.MinTokens, "min-tokens", opts.MinTokens, "")
-		fs.Int64Var(&opts.MaxTokens, "max-tokens", opts.MaxTokens, "")
-		fs.Int64Var(&opts.MaxPercent, "max-percent", opts.MaxPercent, "")
-		fs.BoolVar(&opts.Children, "children", opts.Children, "")
-	},
-	Check: check,
-}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -59,7 +26,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	opts, err := program.Parse(args, getenv)
+	opts, err := parseSettings(args, getenv)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(stdout, help)
 		return 0

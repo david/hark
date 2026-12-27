@@ -7,6 +7,7 @@ snapshot home before.txt
 ! exec v1.0.0/install.sh --server
 stderr '^error: the settings in the \[claude\] table of ~/\.config/hark/hark\.toml aren''t read any more: run /.*/v1\.0\.0/copy-settings\.sh, which copies them to ~/\.config/hark/claude\.toml and shows none of them, or delete the table$'
 stderr '^Nothing was changed\.$'
+stderr '^error: the settings in the \[compactor\] table of .* copies them to ~/\.config/hark/compactor\.toml'
 ! stderr hunter2
 ! stdout .
 snapshot home after.txt
@@ -27,11 +28,13 @@ stdout '^copied the settings of the \[claude\] table of .*/hark\.toml to .*/clau
 exec sh copy.sh
 stdout '/claude\.toml has settings already, so it is left as it is$'
 cmp home/.config/hark/claude.toml claude.toml
+cmp home/.config/hark/compactor.toml compactor.toml
 exec v1.0.0/install.sh --server
 
 # Tables with nothing in them are fine.
 cp none.toml home/.config/hark/hark.toml
 rm home/.config/hark/claude.toml
+rm home/.config/hark/compactor.toml
 exec v1.0.0/install.sh --server
 exec sh copy.sh
 ! stdout .
@@ -94,6 +97,8 @@ path = "/opt/claude"
 [env]
 TOKEN = "hunter2"
 LIST = "[b]"
+-- compactor.toml --
+idle = "40m"
 -- empty.toml --
 # path = "claude"
 -- none.toml --

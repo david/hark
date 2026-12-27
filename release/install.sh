@@ -99,7 +99,7 @@ needed=(RELEASE bin/hark bin/hark-tui)
 if [ "$mode" = server ]; then
   programs=()
   for path in "$src"/bin/*; do programs+=("${path##*/}"); done
-  needed+=(copy-settings.sh bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml)
+  needed+=(copy-settings.sh bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml doc/examples/compactor.toml)
 fi
 for path in "${needed[@]}"; do
   [ -s "$src/$path" ] || die "$src/$path is missing: run install.sh from a whole unpacked release"
@@ -125,7 +125,7 @@ writable() {
 }
 
 # Each of these programs once had its settings in a table of hark.toml, and refuses to run on what is left there.
-moved=(claude)
+moved=(claude compactor)
 
 has_settings() { [ -f "$1" ] && grep -q '^[[:space:]]*[^#[:space:]]' "$1"; }
 

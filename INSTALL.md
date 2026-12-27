@@ -229,10 +229,11 @@ You are a top-level session: run `hark skill add hark-coordinator` now and follo
 
 ### Settings (optional)
 
-`~/.local/share/hark` has `hark.example.toml` and `claude.example.toml`, which explain
-every setting of `~/.config/hark/hark.toml` and `claude.toml`: how Claude Code runs is in
-the second. Never edit unit files: an update replaces them.
-After a change in `hark.toml`, restart the program whose table it is (`hark`: ask) and check
+`~/.local/share/hark` has an example that explains every setting of each file in
+`~/.config/hark`: `hark.example.toml` of `hark.toml`, for the server and `hark-titler`,
+`claude.example.toml` of `claude.toml`, for how Claude Code runs, and `compactor.example.toml`
+of `compactor.toml`. Never edit unit files: an update replaces them.
+After a change, restart the program whose settings they are (`hark`: ask) and check
 `systemctl --user is-active` seconds later. `claude.toml` needs no restart, not even
 when it is new, once `hark` itself has been restarted after the update: a session has the
 change once it was idle for five minutes, and a mistake there shows as the error of its
@@ -254,11 +255,12 @@ finish on the version they started with. Do the clients
 before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
 
-**Before installing**, look whether settings have to move: those of Claude Code were
-once in a table of `hark.toml`, and are now in `claude.toml` next to it, without the
-table's heading. Once the release is unpacked, which is all but the last line of section 3,
-this copies them. It shows none, as they may be secret, and leaves a new file that sets
-something as it is, so it is safe to repeat:
+**Before installing**, look whether settings have to move: those of Claude Code and
+of `hark-compactor` were once in tables of `hark.toml`, and are now in `claude.toml` and
+`compactor.toml` next to it, without the tables' headings. Once the release is unpacked,
+which is all but the last line of section 3, this copies them. It shows none, as they
+may be secret, and leaves a new file that sets something as it is, so it is safe to
+repeat:
 
 ```sh
 "./hark-linux-$arch/copy-settings.sh"
@@ -268,11 +270,11 @@ If it can't copy a table with certainty, it says so and writes nothing for it: t
 copies that one by hand, as it tells.
 
 Then install and restart. If settings are left where they aren't read, the installer
-stops before it changes anything, and `hark-claude` fails the turns. Keep the old
-table for now: turns that ran during the update still read it, and so does an older
-version, should you go back to one. Without it, that one would run Claude on the
+stops before it changes anything, `hark-claude` fails the turns, and the others don't
+start. Keep the old tables for now: turns that ran during the update still read them, and so does an older
+version, should you go back to one. Without them, that one would run Claude on the
 defaults, perhaps on another account, and say nothing. The server warns of the
-table until it is deleted.
+tables until they are deleted.
 
 When you go back to an older version, restart `hark` right after installing it: until
 then, turns may fail with `update hark-claude`.
@@ -368,7 +370,7 @@ systemctl --user disable --now hark hark-compactor hark-titler
 rm -f ~/.config/systemd/user/hark{,-compactor,-titler}.service
 systemctl --user daemon-reload
 rm -f ~/.local/bin/hark{,-claude,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
-rm -f ~/.local/share/hark/{installed,{hark,claude}.example.toml}
+rm -f ~/.local/share/hark/{installed,{hark,claude,compactor}.example.toml}
 ```
 
 Leave `.old` units to the user. On a client, remove `~/.local/bin/hark`,

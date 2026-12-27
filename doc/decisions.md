@@ -38,7 +38,7 @@ by accident.
   machine and never edited, so an update can simply replace them. What differs
   between machines is a setting in `hark.toml`, which belongs to the user and
   survives updates. Each program reads and checks only its own table (the
-  server's are all but `[compactor]` and `[titler]`), so a mistake in one
+  server's are all but `[titler]`), so a mistake in one
   doesn't stop the others. But each refuses a table that no program knows: a
   misspelt one would silently leave its program on the defaults. The units
   retry after a mistake too, never excluding exit status 2

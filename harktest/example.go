@@ -37,6 +37,11 @@ func WantTableKeys(t *testing.T, path, table string, settings any) {
 	if _, err := toml.DecodeFile(path, &tables); err != nil {
 		t.Fatal(err)
 	}
+	wantKeys(t, "["+table+"]", tables[table], settings)
+}
+
+func wantKeys(t *testing.T, where string, keys map[string]any, settings any) {
+	t.Helper()
 	var want []string
 	for _, field := range reflect.VisibleFields(reflect.TypeOf(settings)) {
 		if key := field.Tag.Get("toml"); key != "" {
@@ -44,7 +49,17 @@ func WantTableKeys(t *testing.T, path, table string, settings any) {
 		}
 	}
 	slices.Sort(want)
-	if got := slices.Sorted(maps.Keys(tables[table])); !slices.Equal(got, want) {
-		t.Errorf("[%s] has %q, want %q", table, got, want)
+	if got := slices.Sorted(maps.Keys(keys)); !slices.Equal(got, want) {
+		t.Errorf("%s has %q, want %q", where, got, want)
 	}
+}
+
+// WantKeys checks that the file has exactly the keys in the toml tags of settings.
+func WantKeys(t *testing.T, path string, settings any) {
+	t.Helper()
+	var file map[string]any
+	if _, err := toml.DecodeFile(path, &file); err != nil {
+		t.Fatal(err)
+	}
+	wantKeys(t, path, file, settings)
 }

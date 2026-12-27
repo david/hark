@@ -42,7 +42,7 @@ Settings live in hark.toml, read at start: restart the server to apply a change.
   db = "/abs/hark.db"         # as --db
   extra-path = ["/abs/bin"]   # directories added at the end of PATH, for claude, middleware and the sessions' bash
   idle-timeout = "5m"         # how long an idle session's claude keeps running
-An unknown key or table stops the server, but the keys of [compactor] and [titler] are left to those programs. doc/examples/hark.toml in hark's repository has every table, with the defaults.
+An unknown key or table stops the server, but the keys of [titler] are left to that program. doc/examples/hark.toml in hark's repository has every table, with the defaults.
 
 With --listen or listen it also serves plain HTTP on TCP, for clients on other machines: every request there must carry the server token, and its caller is the user. hark has no TLS, so listen on a private network's address, such as Tailscale's. The socket stays, without the token, and sessions use it. The token is never in hark.toml. It comes from HARK_SERVER_TOKEN, else from the systemd credential hark-server-token (the file of that name in $CREDENTIALS_DIRECTORY). Without one, the server refuses to start. Neither variable reaches claude or the sessions' bash. By hand: HARK_SERVER_TOKEN="$(secret-tool lookup service hark)" hark server run --listen 100.x.y.z:7070. As a service: doc/examples/hark.service in hark's repository, which needs no edits.`,
 	run: serverRun,

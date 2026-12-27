@@ -1,6 +1,6 @@
 #!/bin/sh
-# Copies the settings of Claude Code from their table in ~/.config/hark/hark.toml, where they once were, to a file of
-# their own next to it. It is safe to repeat, and shows no setting, as it may be secret.
+# Copies the settings of Claude Code and hark-compactor from their tables in ~/.config/hark/hark.toml, where they once
+# were, to files of their own next to it. It is safe to repeat, and shows no setting, as it may be secret.
 set -eu
 umask 077
 dir=$HOME/.config/hark
@@ -10,8 +10,7 @@ if [ ! -r "$dir/hark.toml" ]; then
   exit 1
 fi
 status=0
-# shellcheck disable=SC2043
-for name in claude; do
+for name in claude compactor; do
   new=$dir/$name.toml
   if grep -qs '^[[:space:]]*[^#[:space:]]' "$new"; then
     echo "$new has settings already, so it is left as it is"
