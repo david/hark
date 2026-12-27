@@ -5,14 +5,16 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/BurntSushi/toml"
 
 	"hark/events"
 	"hark/prompt"
 	"hark/runner/bash"
 	"hark/runner/protocol"
-	"hark/settings"
 )
 
 const SystemPromptName = "system-prompt.md"
@@ -23,7 +25,9 @@ const (
 
 type Config struct {
 	// Found is whether there is a hark.toml. Without one, all else is the defaults.
-	Found         bool
+	Found bool
+	// Leftover are the tables that are other programs', which don't read them any more.
+	Leftover      []string
 	Server        Server
 	Middleware    []protocol.Middleware
 	MaxOutput     int64
@@ -39,7 +43,7 @@ type Server struct {
 	Effort    string
 	Socket    string
 	DB        string
-	ExtraPath []settings.Dir
+	ExtraPath []Dir
 	// IdleTimeout is how long a session's process waits for its next turn.
 	IdleTimeout time.Duration
 }
@@ -48,46 +52,18 @@ func Default() Config {
 	return Config{MaxOutput: bash.DefaultMaxOutput, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Server: Server{IdleTimeout: 5 * time.Minute}}
 }
 
-// file has each table as it is written.
-type file struct {
-	Server struct {
-		Listen      string         `toml:"listen"`
-		Model       string         `toml:"model"`
-		Effort      string         `toml:"effort"`
-		Socket      string         `toml:"socket"`
-		DB          string         `toml:"db"`
-		ExtraPath   []settings.Dir `toml:"extra-path"`
-		IdleTimeout string         `toml:"idle-timeout"`
-	}
-	Bash struct {
-		Middleware []any  `toml:"middleware"`
-		MaxOutput  string `toml:"max-output"`
-	}
-	Context struct {
-		Files  []string `toml:"files"`
-		Skills []string `toml:"skills"`
-	}
-	Stream struct {
-		TextFlush string `toml:"text-flush"`
-	}
-}
-
-func Load(path string, explicit bool) (Config, error) {
+// Load reads the server's settings. Tables called moved are other programs', from before these had files of their own: they
+// are allowed, and those that set anything are in Leftover.
+func Load(path string, explicit bool, moved ...string) (Config, error) {
 	cfg := Default()
-	set, err := settings.Read(path, explicit)
-	if err != nil {
-		return Config{}, err
+	raw, set, err := read(path, explicit, moved)
+	if err != nil || set == nil {
+		return cfg, err
 	}
-	cfg.Found = set.Found
-	var raw file
-	for _, err := range []error{
-		set.Table("server", &raw.Server),
-		set.Table("bash", &raw.Bash, "middleware"),
-		set.Table("context", &raw.Context),
-		set.Table("stream", &raw.Stream),
-	} {
-		if err != nil {
-			return Config{}, err
+	cfg.Found = true
+	for _, name := range moved {
+		if slices.ContainsFunc(set.Keys(), func(key toml.Key) bool { return key[0] == name && len(key) > 1 }) {
+			cfg.Leftover = append(cfg.Leftover, name)
 		}
 	}
 	if cfg.Server, err = loadServer(raw, set); err != nil {
@@ -105,13 +81,13 @@ func Load(path string, explicit bool) (Config, error) {
 			return Config{}, fmt.Errorf("%s: bash.max-output: %w", path, err)
 		}
 	}
-	if set.Has("context", "files") {
+	if set.IsDefined("context", "files") {
 		cfg.ContextFiles = raw.Context.Files
 	}
-	if set.Has("context", "skills") {
+	if set.IsDefined("context", "skills") {
 		cfg.ContextSkills = raw.Context.Skills
 	}
-	if set.Has("stream", "text-flush") {
+	if set.IsDefined("stream", "text-flush") {
 		if cfg.TextFlush, err = parseDuration(raw.Stream.TextFlush); err != nil {
 			return Config{}, fmt.Errorf("%s: stream.text-flush: %w", path, err)
 		}
@@ -119,7 +95,7 @@ func Load(path string, explicit bool) (Config, error) {
 	return cfg, nil
 }
 
-func loadServer(raw file, set *settings.Tables) (Server, error) {
+func loadServer(raw tables, set *toml.MetaData) (Server, error) {
 	r := raw.Server
 	s := Server{Listen: r.Listen, Model: r.Model, Effort: r.Effort, Socket: r.Socket, DB: r.DB, ExtraPath: r.ExtraPath, IdleTimeout: Default().Server.IdleTimeout}
 	if s.Listen != "" {
@@ -127,23 +103,23 @@ func loadServer(raw file, set *settings.Tables) (Server, error) {
 			return Server{}, fmt.Errorf("server.listen: %q is not host:port", s.Listen)
 		}
 	}
-	if set.Has("server", "model") {
+	if set.IsDefined("server", "model") {
 		if _, err := events.ParseModelName(s.Model); err != nil {
 			return Server{}, fmt.Errorf("server.model: %w", err)
 		}
 	}
-	if set.Has("server", "effort") {
+	if set.IsDefined("server", "effort") {
 		if _, err := events.ParseEffort(s.Effort); err != nil {
 			return Server{}, fmt.Errorf("server.effort: %w", err)
 		}
 	}
-	if set.Has("server", "socket") && !filepath.IsAbs(s.Socket) {
+	if set.IsDefined("server", "socket") && !filepath.IsAbs(s.Socket) {
 		return Server{}, fmt.Errorf("server.socket: %q is not an absolute path", s.Socket)
 	}
-	if set.Has("server", "db") && !filepath.IsAbs(s.DB) {
+	if set.IsDefined("server", "db") && !filepath.IsAbs(s.DB) {
 		return Server{}, fmt.Errorf("server.db: %q is not an absolute path", s.DB)
 	}
-	if set.Has("server", "idle-timeout") {
+	if set.IsDefined("server", "idle-timeout") {
 		d, err := parseDuration(r.IdleTimeout)
 		if err != nil || d == 0 {
 			return Server{}, fmt.Errorf("server.idle-timeout: %q is not a positive Go duration such as 5m", r.IdleTimeout)

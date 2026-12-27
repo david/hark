@@ -91,8 +91,7 @@ client connections are planned.
 | The bash tool, middleware, `hark mw exec`, `hark mw run`, the environment of commands | `runner/bash` |
 | The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
-| `hark.toml`: the server's tables | `config` |
-| A program's own table of `hark.toml` under its flags | `settings` |
+| `hark.toml`, the server's settings; the other programs each read a file of their own next to it | `config` |
 | Skills shipped with hark; copied by hand to `~/.agents/skills`, and in no release | `skills` |
 | The systemd user units, and an example of each settings file, with every setting | `doc/examples` |
 | `hark tui` | `cmd/hark-tui` |

@@ -118,31 +118,18 @@ func TestHarkScheduleUsesNothingFromHark(t *testing.T) {
 	}
 }
 
-// A policy is built on hark, so it uses only what every client does, and its own table of hark.toml.
-func TestThePoliciesUseOnlyTheClientAndSettingsPackages(t *testing.T) {
+// A policy is built on hark, so it uses only what every client does.
+func TestThePoliciesUseOnlyTheClientPackage(t *testing.T) {
 	for _, name := range []string{"hark-titler", "hark-compactor"} {
 		imports := goList(t, "-f", `{{join .Imports "\n"}}`, "hark/cmd/"+name)
 		for _, path := range imports {
-			if isHark(path) && path != "hark/client" && path != "hark/settings" {
+			if isHark(path) && path != "hark/client" {
 				t.Errorf("%s imports %s", name, path)
 			}
 		}
 		if !slices.Contains(imports, "hark/client") {
 			t.Errorf("go list didn't list %s's imports: %v", name, imports)
 		}
-	}
-}
-
-// The policies link this package, so it must not bring the server's code into them.
-func TestTheSettingsPackageUsesNothingFromHark(t *testing.T) {
-	deps := goList(t, "-deps", "hark/settings")
-	for _, dep := range deps {
-		if isHark(dep) && dep != "hark/settings" {
-			t.Errorf("hark/settings depends on %s", dep)
-		}
-	}
-	if !slices.Contains(deps, "hark/settings") {
-		t.Errorf("go list didn't list hark/settings: %v", deps)
 	}
 }
 
@@ -184,10 +171,10 @@ func TestTheServerKnowsNothingOfClaude(t *testing.T) {
 	}
 }
 
-func TestTheClaudeProgramsUseOnlyTheRunnerKitTheClientAndSettings(t *testing.T) {
+func TestTheClaudeProgramsUseOnlyTheRunnerKitAndTheClient(t *testing.T) {
 	deps := goList(t, "-deps", "-test", "-f", "{{.ImportPath}}", "hark/claude/...", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact")
 	for _, dep := range deps {
-		allowed := slices.ContainsFunc([]string{"hark/claude", "hark/runner", "hark/client", "hark/settings", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact"}, func(name string) bool {
+		allowed := slices.ContainsFunc([]string{"hark/claude", "hark/runner", "hark/client", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact"}, func(name string) bool {
 			return dep == name || strings.HasPrefix(dep, name+"/") || strings.HasPrefix(dep, name+".") || strings.HasPrefix(dep, name+"_test")
 		})
 		if isHark(dep) && !allowed {

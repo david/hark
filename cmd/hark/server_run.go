@@ -20,7 +20,6 @@ import (
 	"hark/processes"
 	"hark/prompt"
 	"hark/server"
-	"hark/settings"
 )
 
 var serverRunCommand = command{
@@ -33,7 +32,7 @@ SIGINT, SIGTERM and SIGHUP, which closing its terminal sends, end every running 
 
 Sessions run on the claude-code runtime, which is in the program hark-claude: the server looks for it next to hark, never on PATH. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
 
-Settings live in hark.toml, read at start: restart the server to apply a change. How Claude Code runs is in claude.toml, in the same directory, which hark-claude --help describes. Its [server] table takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
+Settings live in hark.toml, read at start: restart the server to apply a change. How Claude Code runs is in claude.toml, in the same directory, which hark-claude --help describes. The [server] table of hark.toml takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
   [server]
   listen = "100.x.y.z:7070"   # as --listen
   model = "opus"              # as --model
@@ -42,7 +41,7 @@ Settings live in hark.toml, read at start: restart the server to apply a change.
   db = "/abs/hark.db"         # as --db
   extra-path = ["/abs/bin"]   # directories added at the end of PATH, for claude, middleware and the sessions' bash
   idle-timeout = "5m"         # how long an idle session's claude keeps running
-An unknown key or table stops the server. doc/examples/hark.toml in hark's repository has every setting, with the defaults.
+An unknown key or table stops the server. It warns of settings in [claude], [compactor] or [titler], which moved to claude.toml, compactor.toml and titler.toml in the same directory. doc/examples/hark.toml in hark's repository has every setting, with the defaults.
 
 With --listen or listen it also serves plain HTTP on TCP, for clients on other machines: every request there must carry the server token, and its caller is the user. hark has no TLS, so listen on a private network's address, such as Tailscale's. The socket stays, without the token, and sessions use it. The token is never in hark.toml. It comes from HARK_SERVER_TOKEN, else from the systemd credential hark-server-token (the file of that name in $CREDENTIALS_DIRECTORY). Without one, the server refuses to start. Neither variable reaches claude or the sessions' bash. By hand: HARK_SERVER_TOKEN="$(secret-tool lookup service hark)" hark server run --listen 100.x.y.z:7070. As a service: doc/examples/hark.service in hark's repository, which needs no edits.`,
 	run: serverRun,
@@ -103,7 +102,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	if err := os.Unsetenv(systemdExecPID); err != nil {
 		return err
 	}
-	if err := settings.ExtendPath(loaded.Server.ExtraPath); err != nil {
+	if err := config.ExtendPath(loaded.Server.ExtraPath); err != nil {
 		return err
 	}
 	if *socket == "" {
@@ -121,7 +120,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	}
 	configPath := *configFile
 	if configPath == "" {
-		if configPath, err = settings.DefaultPath(os.Getenv); err != nil {
+		if configPath, err = config.DefaultPath(os.Getenv); err != nil {
 			return err
 		}
 	}
@@ -131,6 +130,10 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	settingsRead := configPath
 	if !loaded.Found {
 		settingsRead = ""
+	}
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	for _, name := range loaded.Leftover {
+		log.Warn("settings in hark.toml that only an older hark reads: this one has them in a file of their own", "table", name, "file", filepath.Join(filepath.Dir(configPath), name+".toml"))
 	}
 	hark, err := os.Executable()
 	if err != nil {
@@ -166,7 +169,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		SystemPromptFile: filepath.Join(filepath.Dir(configPath), config.SystemPromptName),
 		NewID:            uuid.NewV7,
 		Now:              time.Now,
-		Log:              slog.New(slog.NewTextHandler(os.Stderr, nil)),
+		Log:              log,
 		HarkPath:         hark,
 		Middleware:       loaded.Middleware,
 		MaxOutput:        loaded.MaxOutput,
@@ -217,15 +220,19 @@ func basePrompt() events.SystemPrompt {
 	return base
 }
 
+// movedTables were those of programs that have files of their own by now, each named after its table. An older hark still
+// reads them there.
+var movedTables = []string{"claude", "compactor", "titler"}
+
 func loadConfig(path string) (config.Config, error) {
 	if path != "" {
-		return config.Load(path, true)
+		return config.Load(path, true, movedTables...)
 	}
-	path, err := settings.DefaultPath(os.Getenv)
+	path, err := config.DefaultPath(os.Getenv)
 	if err != nil {
 		return config.Config{}, err
 	}
-	return config.Load(path, false)
+	return config.Load(path, false, movedTables...)
 }
 
 func defaultDB() (string, error) {

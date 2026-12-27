@@ -11,7 +11,6 @@ import (
 	"hark/harktest"
 	"hark/runner/bash"
 	"hark/runner/protocol"
-	"hark/settings"
 )
 
 func TestAMissingFileMeansTheDefaults(t *testing.T) {
@@ -65,16 +64,34 @@ db = "/data/hark.db"
 extra-path = ["/opt/a/bin", "/opt/b/bin"]
 idle-timeout = "30s"
 `), true)
-	want := Server{Listen: "100.64.0.1:7070", Model: "sonnet", Effort: "high", Socket: "/run/hark.sock", DB: "/data/hark.db", ExtraPath: []settings.Dir{"/opt/a/bin", "/opt/b/bin"}, IdleTimeout: 30 * time.Second}
+	want := Server{Listen: "100.64.0.1:7070", Model: "sonnet", Effort: "high", Socket: "/run/hark.sock", DB: "/data/hark.db", ExtraPath: []Dir{"/opt/a/bin", "/opt/b/bin"}, IdleTimeout: 30 * time.Second}
 	if err != nil || !reflect.DeepEqual(cfg.Server, want) {
 		t.Errorf("got %+v, %v; want %+v", cfg.Server, err, want)
 	}
 }
 
-func TestOtherProgramsTablesAreLeftToThem(t *testing.T) {
-	cfg, err := Load(write(t, "[claude]\npath = 3\n[compactor]\nidle = \"40m\"\n[titler]\nllm = \"x\"\n"), true)
-	if err != nil || !reflect.DeepEqual(cfg, defaultsOfAFile()) {
+func TestTablesThatMovedAreLeftAlone(t *testing.T) {
+	path := write(t, "[claude]\npath = 3\n[compactor]\n# idle = 1\n[titler.x]\nllm = 'x'\n[server]\nmodel = 'sonnet'\n")
+	cfg, err := Load(path, true, "claude", "compactor", "titler")
+	if err != nil || !reflect.DeepEqual(cfg.Leftover, []string{"claude", "titler"}) || cfg.Server.Model != "sonnet" {
 		t.Errorf("got %+v, %v", cfg, err)
+	}
+	if _, err := Load(path, true, "claude", "titler"); err == nil || !strings.HasSuffix(err.Error(), "unknown tables compactor: want server, bash, context, stream") {
+		t.Errorf("got %v", err)
+	}
+}
+
+func TestAFileThatIsNotTOMLIsRefusedWithoutWhatItSays(t *testing.T) {
+	for content, line := range map[string]string{
+		"[claude.env]\nTOKEN = hunter2\n":          "line 2 ",
+		"[claude.env]\nTOKEN = \"hunter2\n":        "line 2 ",
+		"[claude.env]\nhunter2 = 1\nhunter2 = 2\n": "line 3 ",
+		"[claude.env\nTOKEN = \"hunter2\"\n":       "line ",
+	} {
+		path := write(t, content)
+		if _, err := Load(path, true, "claude"); err == nil || strings.Contains(err.Error(), "hunter2") || !strings.HasPrefix(err.Error(), path+": toml: "+line) {
+			t.Errorf("%q: got %v", content, err)
+		}
 	}
 }
 
@@ -88,13 +105,14 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 		"[server]\nsocket = \"hark.sock\"\n":     `server.socket: "hark.sock" is not an absolute path`,
 		"[server]\ndb = \"~/hark.db\"\n":         `server.db: "~/hark.db" is not an absolute path`,
 		"[server]\nextra-path = [\"/a:/b\"]\n":   `(last key "server.extra-path"): "/a:/b" is not the absolute path of one directory`,
-		"[compacter]\nidle = \"40m\"\n":          "unknown tables compacter: want server, bash,",
+		"[compactor]\nidle = \"40m\"\n":          "unknown tables compactor: want server, bash,",
 		"[Server]\nmodel = \"x\"\n":              "unknown tables Server",
 		"idle = 3\n":                             "unknown tables idle",
 		"[other]\n":                              "unknown tables other",
 		"[bash]\nmiddleware = [{ run = 'x' }]\n": "bash.middleware[0]: want a program name or { sh = '...' }",
 		"[bash]\nmiddleware = [3]\n":             "bash.middleware[0]: want a program name or { sh = '...' }",
 		"[bash]\nmax-output = \"1MB\"\n":         `bash.max-output: invalid size "1MB"`,
+		"[bash]\nmax-outptu = \"1KiB\"\n":        "unknown keys bash.max-outptu",
 		"[bash\n":                                "toml:",
 		"[stream]\ntext-flush = \"soon\"\n":      `stream.text-flush: invalid duration "soon"`,
 		"[server]\nidle-timeout = \"0s\"\n":      `server.idle-timeout: "0s" is not a positive Go duration`,
@@ -117,8 +135,8 @@ func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
 		t.Errorf("as it is, it gives %+v, %v; want the defaults", cfg, err)
 	}
 	path := harktest.ExampleSettings(t, "hark.toml")
-	var tables file
-	for table, keys := range map[string]any{"server": tables.Server, "bash": tables.Bash, "context": tables.Context, "stream": tables.Stream} {
+	var raw tables
+	for table, keys := range map[string]any{"server": raw.Server, "bash": raw.Bash, "context": raw.Context, "stream": raw.Stream} {
 		harktest.WantTableKeys(t, path, table, keys)
 	}
 	got, err := Load(path, true)

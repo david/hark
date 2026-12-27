@@ -114,16 +114,36 @@ kill -INT old
 wait old
 stderr 'listen=127\.0\.0\.1:[0-9]+ '
 
-# An unknown key stops the server; another program's table doesn't.
+# An unknown key stops the server. A table from before its program had a file of
+# its own doesn't: it is told of when it sets something, without what that is.
 mkdir bad
 cp unknown.toml bad/hark.toml
 ! exec hark server run --config bad/hark.toml
 stderr '^error: bad/hark.toml: unknown keys server.modle$'
+cp table.toml bad/hark.toml
+! exec hark server run --config bad/hark.toml
+stderr '^error: bad/hark.toml: unknown tables compacter: want server, bash, context, stream$'
+! stderr 40m
+cp moved.toml bad/hark.toml
+exec hark server run --config bad/hark.toml --db $WORK/flag.db &moved&
+ready $WORK/env.sock
+kill -INT moved
+wait moved
+stderr -count=1 'level=WARN msg="settings in hark.toml that only an older hark reads: this one has them in a file of their own" table=claude file='$WORK'/bad/claude.toml$'
+! stderr 'table=titler|hunter2'
 
 -- creds/hark-server-token --
 cred-secret
 -- blank --
 
+-- table.toml --
+[compacter]
+idle = "40m"
+-- moved.toml --
+[claude.env]
+TOKEN = "hunter2"
+[titler]
+# llm = "x"
 -- unknown.toml --
 [compactor]
 idle = "40m"

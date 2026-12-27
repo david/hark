@@ -28,7 +28,7 @@ type menuEntry struct {
 
 func defaultConfig() config { return config{TimeFormat: defaultTimeFormat} }
 
-// loadConfig reads tui.toml, next to hark.toml. It is found here rather than with hark's settings package, since
+// loadConfig reads tui.toml, next to hark.toml. It is found here rather than with hark's config package, since
 // hark tui uses only the client packages.
 func loadConfig(getenv func(string) string) (config, error) {
 	cfg := defaultConfig()
