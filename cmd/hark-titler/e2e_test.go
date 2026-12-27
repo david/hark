@@ -16,13 +16,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rogpeppe/go-internal/testscript"
-
 	"hark/client"
 	"hark/client/clienttest"
-	"hark/harktest"
-	"hark/harktest/servertest"
-	"hark/server"
 )
 
 const waitTimeout = 30 * time.Second
@@ -56,11 +51,6 @@ type buffer struct {
 	b  bytes.Buffer
 }
 
-func TestMain(m *testing.M) {
-	clienttest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec})
-}
-
 func (b *buffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -73,15 +63,10 @@ func (b *buffer) String() string {
 	return b.b.String()
 }
 
-// A short directory keeps the socket path under 100 bytes.
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "ht")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	for _, sub := range []string{"home", "llm", "config/hark"} {
+	dir := clienttest.Dir(t)
+	for _, sub := range []string{"llm", "config/hark"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 			t.Fatal(err)
 		}
@@ -89,29 +74,15 @@ func newHarness(t *testing.T) *harness {
 	if err := os.WriteFile(filepath.Join(dir, "llm", "my-script"), []byte(fakeLLM), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cfg := servertest.Config(dir, harktest.IDs(), harktest.Clock())
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	var serverErr error
-	go func() {
-		serverErr = server.Run(ctx, cfg)
-		close(stopped)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-stopped
-		if serverErr != nil {
-			t.Errorf("server: %v", serverErr)
-		}
-	})
-	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
+	s := clienttest.New(t, dir)
+	if err := s.Start(clienttest.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	c, err := client.New(cfg.Socket, "test", "", "")
+	c, err := client.New(s.Socket, "test", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &harness{t: t, dir: dir, socket: cfg.Socket, c: c}
+	return &harness{t: t, dir: dir, socket: s.Socket, c: c}
 }
 
 func (h *harness) path(name string) string {

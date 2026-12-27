@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"hark/claude"
+	"hark/client/clienttest"
 	"hark/config"
-	"hark/harktest"
 )
 
 // An update replaces the units, so a setting in one would be lost: settings go in hark.toml.
@@ -28,7 +28,7 @@ func TestTheExampleUnitsHoldNoSettings(t *testing.T) {
 }
 
 func TestTheExampleFileHasTheServersDefaultModelAndEffort(t *testing.T) {
-	got, err := config.Load(harktest.ExampleSettings(t, "hark.toml"), true)
+	got, err := config.Load(clienttest.ExampleSettings(t, "../../doc/examples/hark.toml"), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestTheExampleFileHasEveryClaudeSetting(t *testing.T) {
 	if err != nil || asIs.ConfigDir != "" || asIs.Env != nil {
 		t.Errorf("as it is, it gives %+v, %v; want the defaults", asIs, err)
 	}
-	got, err := claude.Load(claude.Place{Dir: filepath.Dir(harktest.ExampleSettings(t, claude.FileName))}, claude.Config{})
+	got, err := claude.Load(claude.Place{Dir: filepath.Dir(clienttest.ExampleSettings(t, "../../doc/examples/"+claude.FileName))}, claude.Config{})
 	if err != nil || got.Path != asIs.Path || got.ConfigDir == "" || got.Env == nil {
 		t.Errorf("got %+v, %v; want each setting, and the default path", got, err)
 	}

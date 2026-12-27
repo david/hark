@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"hark/harktest"
+	"github.com/BurntSushi/toml"
+
+	"hark/client/clienttest"
 )
 
 func noFile(name string) string {
@@ -91,8 +93,12 @@ func TestWhicheverSizeLimitIsReachedFirstCounts(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	path := harktest.ExampleSettings(t, "compactor.toml")
-	harktest.WantKeys(t, path, options{})
+	path := clienttest.ExampleSettings(t, "../../doc/examples/compactor.toml")
+	var file map[string]any
+	if _, err := toml.DecodeFile(path, &file); err != nil {
+		t.Fatal(err)
+	}
+	clienttest.WantKeys(t, path, file, options{})
 	got, err := parse("--config", path)
 	want := defaults()
 	want.Server = "http://100.x.y.z:7070"

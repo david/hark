@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"hark/harktest"
+	"github.com/BurntSushi/toml"
+
+	"hark/client/clienttest"
 	"hark/runner/bash"
 	"hark/runner/protocol"
 )
@@ -134,10 +136,14 @@ func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
 	if cfg, err := Load("../doc/examples/hark.toml", true); err != nil || !reflect.DeepEqual(cfg, defaultsOfAFile()) {
 		t.Errorf("as it is, it gives %+v, %v; want the defaults", cfg, err)
 	}
-	path := harktest.ExampleSettings(t, "hark.toml")
+	path := clienttest.ExampleSettings(t, "../doc/examples/hark.toml")
+	var file map[string]map[string]any
+	if _, err := toml.DecodeFile(path, &file); err != nil {
+		t.Fatal(err)
+	}
 	var raw tables
 	for table, keys := range map[string]any{"server": raw.Server, "bash": raw.Bash, "context": raw.Context, "stream": raw.Stream} {
-		harktest.WantTableKeys(t, path, table, keys)
+		clienttest.WantKeys(t, "["+table+"]", file[table], keys)
 	}
 	got, err := Load(path, true)
 	if err != nil {

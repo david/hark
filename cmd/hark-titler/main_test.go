@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"hark/harktest"
+	"github.com/BurntSushi/toml"
+
+	"hark/client/clienttest"
 )
 
 func noFile(name string) string {
@@ -50,8 +52,12 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	path := harktest.ExampleSettings(t, "titler.toml")
-	harktest.WantKeys(t, path, options{})
+	path := clienttest.ExampleSettings(t, "../../doc/examples/titler.toml")
+	var file map[string]any
+	if _, err := toml.DecodeFile(path, &file); err != nil {
+		t.Fatal(err)
+	}
+	clienttest.WantKeys(t, path, file, options{})
 	got, err := parseSettings([]string{"--config", path}, noFile)
 	if err != nil || !slices.Equal(got.Schedule, defaults().Schedule) || !strings.HasPrefix(got.LLM, "claude -p --model haiku --no-session-persistence ") {
 		t.Errorf("got %+v, %v", got, err)
