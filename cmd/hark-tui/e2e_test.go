@@ -316,7 +316,7 @@ func TestAttachStartsASessionAndTalksToIt(t *testing.T) {
 	a.waitFor(t, "status: new session")
 
 	a.typeLine("hello")
-	text := a.waitFor(t, "you: hello", "hi there", "· 5s · 4 tok/s · ↑ 110 · ↓ 20", "status: sessions 1   scripted · context 100%")
+	text := a.waitFor(t, "you: hello", "hi there", "· 5s · 4 tok/s · ↑ 110 · ↓ 20", "status: scripted · context 100%")
 	if strings.Contains(text, a.id()) {
 		t.Errorf("the session ID is on the screen:\n%s", text)
 	}
@@ -367,7 +367,7 @@ func TestAttachReplaysHistoryThenFollowsAndQueuesWhileBusy(t *testing.T) {
 	env["HARK_CLIENT"] = "my-terminal"
 	env["HARK_SESSION_TOKEN"] = "not-a-token"
 	a := attach(t, env, id)
-	a.waitFor(t, "you: one\n● first reply\n· 5s · 4 tok/s · ↑ 110 · ↓ 20\nyou: two\n⠋ Wait for the gate file\n", "status: sessions 1 (1)   scripted · context 100%")
+	a.waitFor(t, "you: one\n● first reply\n· 5s · 4 tok/s · ↑ 110 · ↓ 20\nyou: two\n⠋ Wait for the gate file\n", "status: scripted · context 100%")
 
 	a.typeLine("three")
 	a.waitFor(t, "you: three (queued)")
@@ -402,7 +402,7 @@ func TestAClientEventAppendedWhileAttachedPassesThroughTheLiveStream(t *testing.
 		t.Fatal(err)
 	}
 
-	text := a.waitFor(t, "user: two\n· ", "status: sessions 1   scripted · context 100%")
+	text := a.waitFor(t, "user: two\n· ", "status: scripted · context 100%")
 	for _, absent := range []string{"a recap", "offline", "reconnecting", "disconnected"} {
 		if strings.Contains(text, absent) {
 			t.Errorf("%q is on the screen:\n%s", absent, text)
@@ -427,7 +427,7 @@ func TestAttachShowsAPastRunOfCallsAsOneLine(t *testing.T) {
 	}
 	s.await(id, "turn-ended", 1)
 	a := attach(t, s.env(), id)
-	if text := a.waitFor(t, "you: go\n≡ Ran 3 commands\n● done\n· 11s · 2.5 tok/s · ↑ 110 · ↓ 20\n", "status: sessions 1   scripted · context 100%"); strings.Contains(text, "Do ") {
+	if text := a.waitFor(t, "you: go\n≡ Ran 3 commands\n● done\n· 11s · 2.5 tok/s · ↑ 110 · ↓ 20\n", "status: scripted · context 100%"); strings.Contains(text, "Do ") {
 		t.Errorf("a folded call still shows:\n%s", text)
 	}
 }
@@ -463,11 +463,11 @@ func TestEscInterruptsTheRunningTurn(t *testing.T) {
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("bash {\"command\":\"sleep 30\",\"description\":\"Sleep for 30 seconds\"}\nreply never\n"), "--cwd", s.dir)
 	a.waitFor(t, "status: new session")
 	a.typeLine("sleep")
-	if text := a.waitFor(t, "⠋ Sleep for 30 seconds\n", "status: sessions 1 (1)   scripted · context 100%"); strings.Contains(text, "running…") {
+	if text := a.waitFor(t, "⠋ Sleep for 30 seconds\n", "status: scripted · context 100%"); strings.Contains(text, "running…") {
 		t.Errorf("a running call shows running…:\n%s", text)
 	}
 	a.key("esc")
-	text := a.waitFor(t, "✗ Sleep for 30 seconds\n· interrupted by you", "status: sessions 1   scripted · context 100%")
+	text := a.waitFor(t, "✗ Sleep for 30 seconds\n· interrupted by you", "status: scripted · context 100%")
 	if strings.Contains(text, "never") {
 		t.Errorf("the turn went on:\n%s", text)
 	}
@@ -486,9 +486,9 @@ func TestAttachReconnectsAfterARestartWithoutLosingOrRepeatingEvents(t *testing.
 	a.waitFor(t, "⠋ Wait for the gate file\n")
 
 	s.shutdown()
-	a.waitFor(t, "sessions 1 (1) · offline   scripted", "alert: reconnecting: ")
+	a.waitFor(t, "status: offline   scripted", "alert: reconnecting: ")
 	s.start()
-	a.waitFor(t, "✗ Wait for the gate file\n", "✗ failed · ", "s\n  the server stopped during the turn", "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "✗ Wait for the gate file\n", "✗ failed · ", "s\n  the server stopped during the turn", "status: scripted · context 100%")
 	a.typeLine("three")
 	text := a.waitFor(t, "you: three\n", "user: three\n· ")
 	if strings.Contains(text, "never") {
@@ -511,7 +511,7 @@ func TestAMessageTheServerRefusesShowsAsNotSent(t *testing.T) {
 	if _, err := s.client().Call(t.Context(), "POST", "/sessions/"+a.id()+"/kill", nil); err != nil {
 		t.Fatal(err)
 	}
-	a.waitFor(t, "· session killed by user (test)", "status: sessions 1 · killed   scripted")
+	a.waitFor(t, "· session killed by user (test)", "status: killed   scripted")
 	a.typeLine("anyone?")
 	a.waitFor(t, "you: anyone? (not sent: ")
 	code, stderr := a.quit("ctrl+c")
@@ -539,8 +539,7 @@ func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {
 	a.waitFor(t, "status: new session")
 	a.typeLine("hi")
 	a.waitFor(t, "you: hi\n● over tcp\n· 5s · 4 tok/s · ↑ 110 · ↓ 20")
-	// The notice lasts 4 seconds, and the count comes on a stream of its own, maybe later than that.
-	a.waitFor(t, "status: sessions 1   ")
+	a.waitFor(t, "status: scripted · context 100%")
 	a.tm.Send(tea.MouseClickMsg{X: 0, Y: 1, Button: tea.MouseLeft})
 	a.tm.Send(tea.MouseMotionMsg{X: 6, Y: 1, Button: tea.MouseLeft})
 	a.tm.Send(tea.MouseReleaseMsg{X: 6, Y: 1, Button: tea.MouseLeft})

@@ -27,90 +27,67 @@ func archived(id string) change                { return happened("session-archiv
 func killedSession(id string) change           { return happened("session-killed", id) }
 func unarchived(id string) change              { return happened("session-unarchived", id) }
 
-func TestTheStatusBarCountsTheSessionsWorkersAndTheTopLevelSessions(t *testing.T) {
+func TestTheStatusBarCountsTheSessionsWorkers(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	if status := m.statusText(); status != "connecting…   opus · context 100%" {
 		t.Errorf("before any session is counted: %q", status)
 	}
-	m.lifecycle(
-		created("s1", ""), created("c1", "s1"), created("c2", "s1"), created("g1", "c1"), created("gone", "s1"),
-		created("t1", ""), created("t2", ""), created("t3", ""), created("t4", ""), created("old", ""), created("other", "t1"),
-		started("c2"), ended("c2"), started("g1"), started("t1"), started("t2"), started("t3"), ended("t3"),
-		started("other"), archived("gone"), archived("old"),
-	)
 	m.conn = ""
-	if status := m.statusText(); status != "sessions 5 (3)   workers 3 (1) · opus · context 100%" {
-		t.Errorf("3 workers, 1 running, and 5 sessions, 3 active: %q", status)
-	}
-	if line := ansi.Strip(m.statusLine(80)); !strings.HasPrefix(line, sessionsIcon+" 5 (3)   ") || !strings.HasSuffix(line, "   "+workersIcon+" 3 (1) · opus · "+battery100+" 100%") {
-		t.Errorf("the drawn bar: %q", line)
-	}
-	m.lifecycle(ended("g1"))
-	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (2)   workers 3 · ") {
-		t.Errorf("after the grandchild's turn ended: %q", status)
-	}
-	m.lifecycle(queued("c1", "m1"), queued("c1", "m2"), queued("t4", "m3"))
-	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (4)   workers 3 (1) · ") {
-		t.Errorf("with messages queued: %q", status)
-	}
-	m.lifecycle(started("c1", "m1"), ended("c1"))
-	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (4)   workers 3 (1) · ") {
-		t.Errorf("with a message still queued after a turn: %q", status)
-	}
-	m.lifecycle(started("c1", "m2"), ended("c1"), started("t4", "m3"), ended("t4"))
-	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (2)   workers 3 · ") {
-		t.Errorf("once every queued message was taken: %q", status)
-	}
-	m.lifecycle(started("c1"), killedSession("c1"), queued("t2", "m4"), killedSession("t2"))
-	if status := m.statusText(); !strings.HasPrefix(status, "sessions 5 (1)   workers 3 · ") {
-		t.Errorf("killed sessions aren't active: %q", status)
-	}
-	m.lifecycle(archived("c1"), archived("g1"), archived("c2"), unarchived("old"))
-	if status := m.statusText(); status != "sessions 6 (1)   opus · context 100%" {
-		t.Errorf("with every worker archived: %q", status)
-	}
-}
-
-func TestATopLevelSessionIsActiveWhenADescendantIs(t *testing.T) {
-	m := testModel(t, &fakeAPI{})
-	m.conn = ""
-	check := func(when, counts string, changes ...change) {
+	check := func(when, workers string, changes ...change) {
 		t.Helper()
 		m.lifecycle(changes...)
-		if status := m.statusText(); status != counts+" · opus · context 100%" {
-			t.Errorf("%s: %q, want the counts %q", when, status, counts)
+		want := "opus · context 100%"
+		if workers != "" {
+			want = workers + " · " + want
+		}
+		if status := m.statusText(); status != want {
+			t.Errorf("%s: got %q, want %q", when, status, want)
 		}
 	}
-	check("a running child", "sessions 2 (1)   workers 1 (1)",
-		created("s1", ""), created("c1", "s1"), created("t1", ""), started("c1"))
-	check("its turn ended", "sessions 2   workers 1", ended("c1"))
-	check("only a grandchild running", "sessions 2 (1)   workers 2 (1)", created("g1", "c1"), started("g1"))
-	check("several running descendants", "sessions 2 (1)   workers 3 (3)", created("c2", "s1"), started("c1"), started("c2"))
-	check("killed and archived children", "sessions 2   workers 2",
-		ended("g1"), killedSession("c1"), archived("c2"))
-	check("another session's child running", "sessions 2 (1)   workers 2", created("o1", "t1"), started("o1"))
+	check("3 workers, 1 running", "workers 3 (1)",
+		created("s1", ""), created("c1", "s1"), created("c2", "s1"), created("g1", "c1"), created("gone", "s1"),
+		created("t1", ""), created("other", "t1"),
+		started("c2"), ended("c2"), started("g1"), started("t1"), started("other"), archived("gone"))
+	right := workersIcon + " 3 (1) · opus · " + battery100 + " 100%"
+	if line, want := ansi.Strip(m.statusLine(80)), strings.Repeat(" ", 80-ansi.StringWidth(right))+right; line != want {
+		t.Errorf("the drawn bar: got %q, want %q", line, want)
+	}
+	check("after the grandchild's turn ended", "workers 3", ended("g1"))
+	check("with messages queued", "workers 3 (1)", queued("c1", "m1"), queued("c1", "m2"))
+	check("with a message still queued after a turn", "workers 3 (1)", started("c1", "m1"), ended("c1"))
+	check("once every queued message was taken", "workers 3", started("c1", "m2"), ended("c1"))
+	check("several running descendants", "workers 3 (3)", started("c1"), started("c2"), started("g1"))
+	check("killed and archived workers", "workers 2", ended("g1"), killedSession("c1"), archived("c2"))
+	check("with every worker archived", "", archived("c1"), archived("g1"))
 }
 
-func TestANarrowStatusBarDropsTheSessionCountBeforeTheWorkerCount(t *testing.T) {
+func TestANarrowStatusBarDropsTheWorkerCountThenTheModelThenTheContext(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
-	m.lifecycle(created("s1", ""), created("c1", "s1"), started("c1"), created("t1", ""), started("t1"))
+	m.session.Model = "claude-opus-4-7"
+	m.lifecycle(created("s1", ""), created("c1", "s1"), started("c1"))
 	m.conn = ""
-	workers, sessions := workersIcon+" 1 (1)", sessionsIcon+" 2 (2)"
-	tail := "opus · " + battery100 + " 100%"
-	right := workers + " · " + tail
-	all := sessions + strings.Repeat(" ", groupGap) + right
-	for _, c := range []struct {
-		width int
-		want  string
-	}{
-		{ansi.StringWidth(all), all},
-		{ansi.StringWidth(all) - 1, strings.Repeat(" ", ansi.StringWidth(all)-1-ansi.StringWidth(right)) + right},
-		{ansi.StringWidth(right) - 1, strings.Repeat(" ", ansi.StringWidth(workers+" · ")-1) + tail},
-		{ansi.StringWidth(tail), tail},
-	} {
-		if line := ansi.Strip(m.statusLine(c.width)); line != c.want {
-			t.Errorf("at %d columns:\ngot  %q\nwant %q", c.width, line, c.want)
+	gauge := battery100 + " 100%"
+	stages := []string{workersIcon + " 1 (1) · claude-opus-4-7 · " + gauge, "claude-opus-4-7 · " + gauge, gauge}
+	for width := 80; width >= 0; width-- {
+		want := ""
+		for _, stage := range stages {
+			if pad := width - ansi.StringWidth(stage); pad >= 0 {
+				want = strings.Repeat(" ", pad) + stage
+				break
+			}
 		}
+		if line := ansi.Strip(m.statusLine(width)); line != want {
+			t.Errorf("at %d columns:\ngot  %q\nwant %q", width, line, want)
+		}
+	}
+}
+
+func TestTheStatusBarsPassingTextsStayLeftOfTheWorkerCount(t *testing.T) {
+	m := testModel(t, &fakeAPI{})
+	m.lifecycle(created("s1", ""), created("c1", "s1"))
+	m.conn = "offline"
+	if status, want := m.statusText(), "offline   workers 1 · opus · context 100%"; status != want {
+		t.Errorf("got  %q\nwant %q", status, want)
 	}
 }
 
@@ -141,7 +118,7 @@ func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T)
 	m.conn = ""
 	go m.followSessions()
 	m.Update(m.nextChanges())
-	if status := m.statusText(); status != "sessions 4 (2)   workers 2 (2) · opus · context 100%" {
+	if status := m.statusText(); status != "workers 2 (2) · opus · context 100%" {
 		t.Errorf("from the list alone: %q", status)
 	}
 	if got := <-since; got != 42 {
@@ -149,12 +126,12 @@ func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T)
 	}
 	close(release)
 	for range 4 {
-		if strings.HasPrefix(m.statusText(), "sessions 4 (3)   workers 3 (1) · ") {
+		if strings.HasPrefix(m.statusText(), "workers 3 (1) · ") {
 			return
 		}
 		m.Update(m.nextChanges())
 	}
-	if status := m.statusText(); !strings.HasPrefix(status, "sessions 4 (3)   workers 3 (1) · ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "workers 3 (1) · ") {
 		t.Errorf("after the events that followed the list: %q", status)
 	}
 }

@@ -95,7 +95,7 @@ func TestTheFirstMessageCreatesTheSessionWithTheFlags(t *testing.T) {
 		t.Fatalf("%d sessions before the first message", n)
 	}
 	a.typeLine("one")
-	text := a.waitFor(t, "you: one\n● user: one\n· ", "status: sessions 1   my-model · context 100%")
+	text := a.waitFor(t, "you: one\n● user: one\n· ", "status: my-model · context 100%")
 	if strings.Contains(text, "new session") {
 		t.Errorf("got:\n%s", text)
 	}
@@ -142,7 +142,7 @@ func TestARefusedSessionKeepsTheDraftAndCanBeTriedAgain(t *testing.T) {
 	}
 	a.tm.Type(" now")
 	a.key("enter")
-	if text := a.waitFor(t, "you: look at [image 1] now", "● user: look at [image 1] now", "status: sessions 1   scripted"); strings.Contains(text, "alert:") || strings.Contains(text, "pasted:") {
+	if text := a.waitFor(t, "you: look at [image 1] now", "● user: look at [image 1] now", "status: scripted"); strings.Contains(text, "alert:") || strings.Contains(text, "pasted:") {
 		t.Errorf("got:\n%s", text)
 	}
 }
@@ -184,7 +184,7 @@ func TestAMessageThatFailsAfterItsSessionWasCreatedIsSentAgainToThatSession(t *t
 	a := attach(t, env, "--runtime", "scripted", "--script", s.script("reply-input\n"))
 	a.waitFor(t, "status: new session")
 	a.typeLine("hello")
-	a.waitFor(t, "you: hello (not sent: ", "status: sessions 1   scripted · context 100%")
+	a.waitFor(t, "you: hello (not sent: ", "status: scripted · context 100%")
 	id := a.id()
 	on.Store(false)
 	a.tm.Send(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
@@ -294,20 +294,18 @@ func TestTheStatusBarOfANewSessionShowsOnlyWhatIsForEverything(t *testing.T) {
 	}
 	bar("opened", "new session", "new session")
 	m.Update(changesMsg{changes: []change{
-		{listed: tally{"a": {running: true}, "b": {}, "w": {parent: "a", running: true}}},
-		{limits: limits{"five_hour": {used: 12}, "seven_day": {used: 34}}},
+		{listed: tally{"a": {running: true}, "b": {}, "w": {parent: "s1", running: true}}},
 	}})
-	const all = "5h 12% · week 34% · sessions 2 (1)"
-	drawn := fiveHourIcon + " 12% · " + weekIcon + " 34% · " + sessionsIcon + " 2 (1)"
-	bar("with counts and limits", all+" · new session", drawn+" · new session")
+	bar("with other sessions", "new session", "new session")
 	create := m.enter("hello")
 	bar("creating", "creating the session…", "creating the session…")
 	m.Update(result(create))
-	bar("refused", all+" · new session", drawn+" · new session")
+	bar("refused", "new session", "new session")
 
 	f.createErr, f.newID = nil, "s1"
 	m.Update(result(m.enter("hello")))
-	bar("created", all+" · connecting…   context 100%", drawn+" · connecting…"+strings.Repeat(" ", 78-ansi.StringWidth(drawn+" · connecting…")-ansi.StringWidth(battery(100)+" 100%"))+battery(100)+" 100%")
+	right := workersIcon + " 1 (1) · " + battery(100) + " 100%"
+	bar("created", "connecting…   workers 1 (1) · context 100%", "connecting…"+strings.Repeat(" ", 78-ansi.StringWidth("connecting…")-ansi.StringWidth(right))+right)
 }
 
 func TestARefusalIsReadableAt80Columns(t *testing.T) {

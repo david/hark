@@ -107,9 +107,6 @@ type model struct {
 	changes    chan change
 	tally      tally
 	workers    count
-	sessions   count
-	limits     limits
-	limitsID   int
 	now        func() time.Time
 	input      textarea.Model
 	view       viewport.Model
@@ -258,7 +255,7 @@ func (m *model) attach() tea.Cmd {
 		m.conn = ""
 	}
 	m.holdNotice("")
-	m.workers, m.sessions = m.tally.count(m.session.SessionID)
+	m.workers = m.tally.count(m.session.SessionID)
 	m.sel, m.menu, m.clicks, m.atEnd, m.seen, m.still = selection{}, nil, clicks{}, true, 0, ""
 	m.replies = replies{}
 	m.lines, m.parts, m.partRows, m.starts, m.ends, m.placed, m.above = nil, nil, nil, nil, nil, nil, 0
@@ -327,8 +324,6 @@ func (m *model) update(msg tea.Msg) tea.Cmd {
 		return tea.Batch(append(m.received(msg), m.feed.next)...)
 	case changesMsg:
 		return m.counted(msg)
-	case limitsTick:
-		return m.limitsDue(msg)
 	case titleMsg:
 		m.titles[msg.id] = msg.title
 		return nil

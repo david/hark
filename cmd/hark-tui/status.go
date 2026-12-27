@@ -41,23 +41,18 @@ type segment struct {
 	right bool
 }
 
-// Segments are placed in rank order, so a narrow bar drops the limits first, then the session count, the worker count,
-// the model and the context gauge, and only then cuts the others.
+// Segments are placed in rank order, so a narrow bar drops the worker count first, then the model and the context
+// gauge, and only then cuts the others.
 const (
-	contextRank  = 3
-	modelRank    = 4
-	workersRank  = 5
-	sessionsRank = 6
-	limitsRank   = 7
-	minCut       = 8
-	groupGap     = 3
+	contextRank = 3
+	modelRank   = 4
+	workersRank = 5
+	minCut      = 8
+	groupGap    = 3
 )
 
-// Material Design's robot and forum in Nerd Fonts.
-const (
-	workersIcon  = "\U000F06A9"
-	sessionsIcon = "\U000F028C"
-)
+// Material Design's robot in Nerd Fonts.
+const workersIcon = "\U000F06A9"
 
 func (m *model) say(text string) tea.Cmd {
 	m.noticeID++
@@ -78,11 +73,7 @@ func (m *model) expire(msg noticeExpired) {
 }
 
 func (m *model) segments(drawn bool, width int) []segment {
-	segments := []segment{
-		m.limitSegment("five_hour", "5h", fiveHourIcon, drawn),
-		m.limitSegment("seven_day", "week", weekIcon, drawn),
-		tallySegment(m.sessions, "sessions", sessionsIcon, sessionsRank, drawn),
-	}
+	var segments []segment
 	if m.isNew() {
 		segments = append(segments, segment{text: "new session"})
 	}
@@ -105,7 +96,7 @@ func (m *model) segments(drawn bool, width int) []segment {
 	if m.isNew() {
 		return segments
 	}
-	workers := tallySegment(m.workers, "workers", workersIcon, workersRank, drawn)
+	workers := tallySegment(m.workers, drawn)
 	workers.right = true
 	return append(segments,
 		workers,
@@ -113,20 +104,20 @@ func (m *model) segments(drawn bool, width int) []segment {
 		m.context(drawn))
 }
 
-// tallySegment shows a count's total, with how many of it are active in brackets when any are, and nothing when there
-// are none. The plain status names it instead of drawing its icon.
-func tallySegment(c count, name, icon string, rank int, drawn bool) segment {
+// tallySegment shows how many workers there are, with how many of them are active in brackets when any are, and nothing
+// when there are none. The plain status names them instead of drawing their icon.
+func tallySegment(c count, drawn bool) segment {
 	if c.total == 0 {
-		return segment{rank: rank}
+		return segment{rank: workersRank}
 	}
 	number := fmt.Sprint(c.total)
 	if c.active > 0 {
 		number = fmt.Sprintf("%d (%d)", c.total, c.active)
 	}
 	if !drawn {
-		return segment{text: name + " " + number, rank: rank}
+		return segment{text: "workers " + number, rank: workersRank}
 	}
-	return segment{text: icon + " " + number, rank: rank}
+	return segment{text: workersIcon + " " + number, rank: workersRank}
 }
 
 // context is how much of the context window is left: amber below 30%, red below 10%. The plain status, for tests and
@@ -184,8 +175,7 @@ func sides(segments []segment, shown []string) (left, right []string) {
 // statusLine is the bottom row as drawn, at most width wide. The status bar has the left group at its start and the
 // right group at its end, at least groupGap blank columns apart. Segments are placed by rank. Those before the context
 // gauge are cut or dropped where they don't fit; from the gauge on, the first rank that doesn't fit is dropped whole,
-// with every rank after it. So one limit never shows without the other, which would look like an account that has only
-// that one.
+// with every rank after it.
 func (m *model) statusLine(width int) string {
 	if a := m.covering(); a.text != "" {
 		return ansi.Truncate(a.drawn, width, "…")
@@ -214,7 +204,7 @@ func (m *model) statusLine(width int) string {
 			}
 		}
 	}
-	for rank := contextRank; rank <= limitsRank; rank++ {
+	for rank := contextRank; rank <= workersRank; rank++ {
 		before := slices.Clone(shown)
 		for i, s := range segments {
 			if s.rank == rank {

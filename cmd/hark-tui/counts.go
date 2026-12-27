@@ -10,17 +10,15 @@ import (
 )
 
 // lifecyclePath is every event that changes which sessions exist, are archived, or are running a turn or have messages
-// queued for one, and the subscription's limits, which any session may report.
-const lifecyclePath = "/events?type=session-created,message-received,turn-started,turn-ended,session-killed,session-archived,session-unarchived,rate-limit-observed"
+// queued for one.
+const lifecyclePath = "/events?type=session-created,message-received,turn-started,turn-ended,session-killed,session-archived,session-unarchived"
 
 // A change is one lifecycle event, without the rest of its data: a session-created event holds a whole system prompt,
-// a message its text. The first change is the session list, which replaces the whole tally. One with limits changes no
-// session.
+// a message its text. The first change is the session list, which replaces the whole tally.
 type change struct {
 	kind, id, parent string
 	messages         []string
 	listed           tally
-	limits           limits
 }
 
 type tallied struct {
@@ -39,9 +37,6 @@ type count struct {
 }
 
 func lifecycle(e client.Event) (change, bool) {
-	if e.Name() == "rate-limit-observed" {
-		return change{limits: limitsOf(e)}, true
-	}
 	var data struct {
 		SessionID  string   `json:"sessionId"`
 		SpawnedBy  string   `json:"spawnedBy"`
@@ -89,46 +84,33 @@ func (s *tallied) active() bool {
 	return (s.running || s.queued > 0) && !s.killed && !s.archived
 }
 
-func (s *tallied) add(c *count, active bool) {
+func (s *tallied) add(c *count) {
 	if s.archived {
 		return
 	}
 	c.total++
-	if active {
+	if s.active() {
 		c.active++
 	}
 }
 
-// count counts root's descendants, children and theirs, as workers, each active by its own state, and the top-level
-// sessions, each active when it or any of its descendants is.
-func (t tally) count(root string) (workers, sessions count) {
-	busy := map[*tallied]bool{}
-	for _, s := range t {
-		if !s.active() {
-			continue
-		}
-		for s.parent != "" && t[s.parent] != nil {
-			s = t[s.parent]
-		}
-		busy[s] = true
-	}
+// count counts root's descendants, children and theirs, as workers, each active by its own state.
+func (t tally) count(root string) (workers count) {
 	children := map[string][]string{}
 	for id, s := range t {
-		if s.parent == "" {
-			s.add(&sessions, busy[s])
-		} else {
+		if s.parent != "" {
 			children[s.parent] = append(children[s.parent], id)
 		}
 	}
 	for level := children[root]; len(level) > 0; {
 		var next []string
 		for _, id := range level {
-			t[id].add(&workers, t[id].active())
+			t[id].add(&workers)
 			next = append(next, children[id]...)
 		}
 		level = next
 	}
-	return workers, sessions
+	return workers
 }
 
 type changesMsg struct {
@@ -155,9 +137,9 @@ func listed(list []client.Listed) (tally, int64) {
 	return t, position
 }
 
-// followSessions feeds the counts and the limits: one session list, then the lifecycle events after it, so the counts appear once,
-// already right, without replaying every session's history. They're decoration: a list that fails is tried again, a
-// stream that fails leaves them as they were, and the conversation's own stream reports the connection.
+// followSessions feeds the worker count: one session list, then the lifecycle events after it, so the count appears once,
+// already right, without replaying every session's history. It's decoration: a list that fails is tried again, a
+// stream that fails leaves it as it was, and the conversation's own stream reports the connection.
 func (m *model) followSessions() {
 	var list []client.Listed
 	for {
@@ -211,18 +193,13 @@ func (m *model) nextChanges() tea.Msg {
 }
 
 func (m *model) counted(msg changesMsg) tea.Cmd {
-	cmds := []tea.Cmd{m.nextChanges}
 	for _, c := range msg.changes {
-		if c.limits != nil {
-			cmds = append(cmds, m.observed(c.limits))
-			continue
-		}
 		if c.listed != nil {
 			m.tally = c.listed
 			continue
 		}
 		m.tally.apply(c)
 	}
-	m.workers, m.sessions = m.tally.count(m.session.SessionID)
-	return tea.Batch(cmds...)
+	m.workers = m.tally.count(m.session.SessionID)
+	return m.nextChanges
 }
