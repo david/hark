@@ -17,7 +17,8 @@ exec sh there.sh stopped.pid
 exec sh there.sh .fake-claude/log/1/pid
 exec sh type.sh claude tool-call-requested
 exec sh -c 'hark message send --session $(cat scripted) queued'
-exec sh -c 'timeout 60 hark events --all --follow --type turn-ended > followed 2>&1 & echo $! > follow.pid; sleep 0.2'
+exec sh -c 'timeout 60 hark events --all --follow --type session-created,turn-ended > followed 2>&1 & echo $! > follow.pid'
+exec sh there.sh followed
 
 # The command that waits for the server to be away sends its message then: it
 # waits, and is sent once.
@@ -65,7 +66,7 @@ exec sh type.sh stopped turn-ended
 exec sh -c 'hark events $(cat stopped) --type turn-ended | jq -c "[.data.reason, .metadata.actor]"'
 stdout '^\["interrupted","user"\]$'
 exec sh gone.sh stopped.pid
-exec sh -c 'hark events --all --type turn-ended > all; for i in $(seq 100); do cmp -s all followed && break; sleep 0.05; done; kill $(cat follow.pid)'
+exec sh -c 'hark events --all --type session-created,turn-ended > all; for i in $(seq 100); do cmp -s all followed && break; sleep 0.05; done; kill $(cat follow.pid)'
 cmp followed all
 
 # What an agent left running still runs, until its session ends.
