@@ -18,7 +18,8 @@ func goList(t *testing.T, args ...string) []string {
 	if err != nil {
 		t.Skip("go is not on PATH")
 	}
-	out, err := exec.Command(gocmd, append([]string{"list"}, args...)...).Output()
+	// The tags are those of the tests that run only when asked for.
+	out, err := exec.Command(gocmd, append([]string{"list", "-tags", "local,live"}, args...)...).Output()
 	if err != nil {
 		t.Fatalf("go list %s: %v", strings.Join(args, " "), err)
 	}
@@ -183,6 +184,58 @@ func TestTheClaudeProgramsUseOnlyTheRunnerKitAndTheClient(t *testing.T) {
 	}
 	if !slices.Contains(deps, "hark/claude/compact") || !slices.Contains(deps, "hark/cmd/hark-claude") {
 		t.Errorf("go list didn't list the claude programs: %v", deps)
+	}
+}
+
+// The programs around the server are to be able to become projects of their own, with their tests. So a test that needs a
+// server starts one, with clienttest, rather than linking it, and hark's own tests do without the others' programs.
+func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
+	const own = "hark itself"
+	uses := map[string][]string{
+		"hark/client":             nil,
+		"hark/runner":             nil,
+		"hark/claude":             {"hark/client", "hark/runner"},
+		"hark/cmd/hark-tui":       {"hark/client"},
+		"hark/cmd/hark-titler":    {"hark/client"},
+		"hark/cmd/hark-compactor": {"hark/client"},
+		"hark/cmd/hark-schedule":  nil,
+		"hark/cmd/hark-worktree":  nil,
+		"hark/release":            nil,
+		own:                       {"hark/client", "hark/runner"},
+	}
+	projectOf := func(path string) string {
+		if path == "hark/cmd/hark-claude" || path == "hark/cmd/hark-claude-compact" {
+			return "hark/claude"
+		}
+		for project := range uses {
+			if path == project || strings.HasPrefix(path, project+"/") {
+				return project
+			}
+		}
+		return own
+	}
+	// So that go test doesn't give an earlier result when any of the files has changed: it doesn't see what go list reads.
+	for _, dir := range goList(t, "-f", "{{.Dir}}", "hark/...") {
+		if _, err := os.ReadDir(dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	packages := map[string][]string{}
+	for _, path := range goList(t, "hark/...") {
+		packages[projectOf(path)] = append(packages[projectOf(path)], path)
+	}
+	for project, allowed := range uses {
+		if len(packages[project]) == 0 {
+			t.Errorf("go list didn't list %s", project)
+			continue
+		}
+		for _, dep := range goList(t, append([]string{"-deps", "-test", "-f", "{{.ImportPath}}"}, packages[project]...)...) {
+			// A package built for the tests of another is listed as "a [b.test]".
+			dep = strings.TrimSuffix(strings.TrimSuffix(dep, ".test"), "_test")
+			if of := projectOf(dep); isHark(dep) && of != project && !slices.Contains(allowed, of) {
+				t.Errorf("%s or its tests depend on %s", project, dep)
+			}
+		}
 	}
 }
 

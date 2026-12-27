@@ -665,3 +665,19 @@ by accident.
   minimum would fill up.
 - Archiving a session does one thing. It never touches git; what happens to
   a session's worktrees is up to whoever archives it.
+
+### Tests
+
+- The tests of the programs around the server start a real server, as they
+  would be tested only against an imitation otherwise. They start it as a
+  program, `testserver`, and never link it: a project whose tests did would list
+  the server and SQLite among what it needs.
+- `./check` builds the programs that tests start, and gives tests their directory
+  in `HARK_TEST_BIN`. A test never builds them itself, nor looks for them on `PATH`,
+  where the real ones are: without them it fails. All of them are wanted, also by a
+  test that starts only one, as that one may start another.
+- That directory is named by a sum of what is in it. `go test` gives the result of
+  an earlier run again if nothing changed that it saw the test read. It doesn't see
+  what a test starts, and ignores files outside the test's module, but it does look
+  at environment variables. So a change to the server runs the tests of `hark tui`
+  again.
