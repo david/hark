@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,47 +16,18 @@ import (
 	"time"
 
 	"hark/client"
-	"hark/harktest"
-	"hark/harktest/servertest"
-	"hark/server"
+	"hark/client/clienttest"
 )
 
 const waitTimeout = 30 * time.Second
 
-// No hark mw exec or claude: these tests need only the scripted runtime's replies.
 func startServer(t *testing.T) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "hc")
-	if err != nil {
+	s := clienttest.New(t, clienttest.Dir(t))
+	if err := s.Start(clienttest.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	if err := os.Mkdir(filepath.Join(dir, "home"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	cfg := servertest.Config(dir, harktest.IDs(), harktest.Clock())
-	cfg.HarkPath = ""
-	if len(cfg.Socket) >= 100 {
-		t.Fatalf("socket path %s is 100 bytes or more; set TMPDIR to a shorter directory", cfg.Socket)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	var runErr error
-	go func() {
-		runErr = server.Run(ctx, cfg)
-		close(stopped)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-stopped
-		if runErr != nil {
-			t.Errorf("server: %v", runErr)
-		}
-	})
-	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
-		t.Fatal(err)
-	}
-	return cfg.Socket
+	return s.Socket
 }
 
 type conns struct {

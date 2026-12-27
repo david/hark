@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# ./check runs every check but the generated code's: vet, gofmt, build, and all tests with -race.
+# ./check ARGS runs go test -race ARGS alone, such as ./check ./cmd/hark-tui -run Resume.
+# Both first build the programs that tests start, so what is tested is what the code says now.
+set -euo pipefail
+cd "$(dirname "$0")"
+
+bin=$PWD/.hark/test-bin
+mkdir -p "$bin"
+new=$(mktemp -d "$bin/new.XXXXXX")
+trap 'rm -rf "$new"' EXIT
+go build -race -buildvcs=false -o "$new/" ./cmd/hark ./harktest/testserver
+# The directory's name is a sum of the programs. So when one changes, HARK_TEST_BIN does, and go test, which can't see
+# what a test starts, doesn't give the result of an earlier run.
+sum=$(cd "$new" && sha256sum -- * | sha256sum | cut -c 1-16)
+mv -T "$new" "$bin/$sum" 2>/dev/null || { rm -rf "$new"; touch "$bin/$sum"; }
+find "$bin" -mindepth 1 -maxdepth 1 -mmin +120 -exec rm -rf {} +
+export HARK_TEST_BIN=$bin/$sum
+
+if [ $# -gt 0 ]; then
+  exec go test -race "$@"
+fi
+go vet ./...
+files=$(gofmt -l .)
+if [ -n "$files" ]; then
+  echo "not formatted by gofmt:"
+  echo "$files"
+  exit 1
+fi
+go build ./...
+go test -race ./...

@@ -1,7 +1,6 @@
 package servertest
 
 import (
-	"errors"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -9,7 +8,6 @@ import (
 	"time"
 	"uuid"
 
-	"hark/client"
 	"hark/config"
 	"hark/events"
 	"hark/prompt"
@@ -45,26 +43,5 @@ func Config(dir string, newID func() uuid.UUID, now func() time.Time) server.Con
 		Now:        now,
 		Log:        slog.New(slog.DiscardHandler),
 		TextFlush:  config.DefaultTextFlush,
-	}
-}
-
-// WaitReady makes a request rather than only dialing: the socket accepts connections before migrations finish.
-func WaitReady(socket string, stopped <-chan struct{}) error {
-	deadline := time.Now().Add(5 * time.Second)
-	http := client.HTTP(socket)
-	http.Timeout = 5 * time.Second
-	for {
-		resp, err := http.Get("http://hark/")
-		if err == nil {
-			return resp.Body.Close()
-		}
-		select {
-		case <-stopped:
-			return errors.New("server stopped")
-		case <-time.After(10 * time.Millisecond):
-		}
-		if time.Now().After(deadline) {
-			return errors.New("no server on " + socket + " after 5s")
-		}
 	}
 }

@@ -56,10 +56,13 @@ Skills (load one with `hark skill add NAME`):
 
 ## Commands
 
-    go vet ./... && gofmt -l . && go build ./... && go test -race ./...
+    ./check              # vet, gofmt, build, and every test with -race
+    ./check ./cmd/hark-tui -run Resume    # go test -race with these arguments alone
     go generate ./...    # sqlc; commit the output, then git status is clean
-    go test ./cmd/hark -run 'TestScript/<name>' [-update]
+    ./check ./cmd/hark -run 'TestScript/<name>' [-update]
 
+- Tests of the programs around the server start programs, which `./check` builds
+  first. A plain `go test` doesn't, so those tests fail and say so.
 - Worktrees and branch ownership: `hark worktree --help` (`hark worktree new`,
   `hark worktree check`). It is built from `./cmd/hark-worktree`.
 - sqlc runs only through `go generate` (`go run …/sqlc@v1.31.1`). Don't install it

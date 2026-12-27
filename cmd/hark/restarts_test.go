@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"hark/harktest/servertest"
+	"hark/client/clienttest"
 )
 
 // TestRestartsAtRandomMomentsLoseAndDoubleNothing runs busy sessions while their server is killed and restarted, and
@@ -311,7 +311,7 @@ func (r *round) disturb(random *rand.Rand, done <-chan struct{}) {
 			pause(150 * time.Millisecond)
 		} else {
 			// However slow the machine is, or the sessions would never get on.
-			servertest.WaitReady(filepath.Join(r.dir, "hark.sock"), nil)
+			clienttest.WaitReady(filepath.Join(r.dir, "hark.sock"), nil)
 			pause(time.Second)
 		}
 		if random.IntN(2) == 0 {

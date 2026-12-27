@@ -19,6 +19,7 @@ import (
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"hark/client"
+	"hark/client/clienttest"
 	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/server"
@@ -56,7 +57,7 @@ type buffer struct {
 }
 
 func TestMain(m *testing.M) {
-	harktest.NoRaceExitSleep()
+	clienttest.NoRaceExitSleep()
 	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec})
 }
 
@@ -103,7 +104,7 @@ func newHarness(t *testing.T) *harness {
 			t.Errorf("server: %v", serverErr)
 		}
 	})
-	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
+	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
 		t.Fatal(err)
 	}
 	c, err := client.New(cfg.Socket, "test", "", "")

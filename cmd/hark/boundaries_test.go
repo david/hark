@@ -47,7 +47,7 @@ func TestHarkDoesNotLinkTheTUILibraries(t *testing.T) {
 func TestTheClientPackagesUseOnlyTheStandardLibrary(t *testing.T) {
 	deps := goList(t, "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/client/...")
 	for _, dep := range deps {
-		if dep != "hark/client" && dep != "hark/client/conversation" {
+		if !slices.Contains([]string{"hark/client", "hark/client/conversation", "hark/client/clienttest"}, dep) {
 			t.Errorf("the client packages depend on %s", dep)
 		}
 	}

@@ -21,6 +21,7 @@ import (
 
 	"hark/claude/claudetest"
 	"hark/client"
+	"hark/client/clienttest"
 	"hark/events"
 	"hark/harktest/servertest"
 	"hark/server"
@@ -113,7 +114,7 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 				t.Error(err)
 			}
 		}()
-		if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
+		if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
 			t.Fatal(err)
 		}
 		var err error

@@ -101,7 +101,8 @@ client connections are planned.
 | `hark-compactor`, a policy that compacts sessions | `cmd/hark-compactor` |
 | `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `claude/compact`, `cmd/hark-claude-compact` |
 | The release archives, their licences, and the installer in them, `install.sh` | `release` |
-| Test helpers: servers, stores | `harktest` |
+| Test helpers of the server's own tests: servers, stores | `harktest` |
+| Test helpers of all others: a server in a program of its own, and how to start it | `client/clienttest`, `harktest/testserver` |
 | Test helpers: the fake `claude`, and a `hark-claude` that finds no other | `claude/claudetest` |
 
 ### Language and binary
@@ -114,8 +115,8 @@ client connections are planned.
   `hark worktree`, is another separate binary, and so are `hark-schedule`,
   `hark-titler`, `hark-compactor`, `hark-claude` and `hark-claude-compact`.
 - Clients of hark (`hark tui`, and later a phone app) build on `client` and
-  `client/conversation`, which use only the standard library: no server code
-  and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
+  `client/conversation`, and their tests on `client/clienttest`, which use only
+  the standard library: no server code and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
   `hark-compactor` only `client`, and `hark-worktree` nothing at all.
   The server's code is in the `hark` binary, but the commands that call it use only
   `client` and `events`.
@@ -323,7 +324,7 @@ Everything goes through the CLI, so most tests are "run commands, check
 JSON". The hard part is the model: it is nondeterministic, slow and costs
 money. So most tests don't touch it.
 
-The default suite (`go test ./...`) never runs the real `claude` or touches
+The default suite (`./check`) never runs the real `claude` or touches
 the network. It covers:
 
 1. sessions on the scripted runtime (`session new --runtime scripted

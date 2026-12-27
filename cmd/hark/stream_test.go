@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"hark/client"
+	"hark/client/clienttest"
 	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/server"
@@ -66,7 +67,7 @@ func serve(t *testing.T, cfg server.Config) {
 		}
 	}()
 	t.Cleanup(func() { cancel(); <-stopped })
-	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
+	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
 		t.Fatal(err)
 	}
 }

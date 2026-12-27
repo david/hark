@@ -5,11 +5,11 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"hark/harktest"
+	"hark/client/clienttest"
 	"hark/harktest/servertest"
 )
 
 func TestMain(m *testing.M) {
-	harktest.NoRaceExitSleep()
+	clienttest.NoRaceExitSleep()
 	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec})
 }

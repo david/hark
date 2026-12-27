@@ -26,17 +26,8 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - run: go vet ./...
-      - name: gofmt
-        run: |
-          files=$(gofmt -l .)
-          if [ -n "$files" ]; then
-            echo "$files"
-            exit 1
-          fi
-      - run: shellcheck release/install.sh release/copy-settings.sh
-      - run: go build ./...
-      - run: go test -race ./...
+      - run: shellcheck check release/install.sh release/copy-settings.sh
+      - run: ./check
       - name: go generate leaves git clean
         run: |
           go generate ./...

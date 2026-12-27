@@ -2,17 +2,13 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"database/sql"
-	"errors"
 	"flag"
 	"fmt"
 	"image"
 	"image/png"
 	"io"
-	"log/slog"
 	"math/rand/v2"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,25 +16,22 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"github.com/rogpeppe/go-internal/testscript"
 
 	"hark/claude/claudetest"
 	"hark/claude/compact"
 	"hark/client"
-	"hark/config"
+	"hark/client/clienttest"
 	"hark/events"
-	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/runner/protocol"
-	"hark/server"
 )
 
 var update = flag.Bool("update", false, "update the testscript files from the actual output")
 
 func TestMain(m *testing.M) {
-	harktest.NoRaceExitSleep()
+	clienttest.NoRaceExitSleep()
 	testscript.Main(m, map[string]func(){"hark": main, "hark-claude": harkClaude, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
 }
 
@@ -85,16 +78,12 @@ func TestScript(t *testing.T) {
 
 type serverKey struct{}
 
+// testServer is the script's server, once it has started one, and what its next start is given.
 type testServer struct {
-	newID   func() uuid.UUID
-	now     func() time.Time
-	stop    func()
-	stopped chan struct{}
-	err     error
+	*servertest.Instance
+	log     *os.File
 	listen  bool
-	effort  string
-	// holdLimit is how long a command may hold the next turn, the server's default when 0.
-	holdLimit time.Duration
+	options clienttest.Options
 }
 
 // setup's server logs to $WORK/.server.log.
@@ -113,13 +102,13 @@ func setup(env *testscript.Env) error {
 	env.Setenv("XDG_STATE_HOME", "")
 	env.Setenv("FAKE_CLAUDE_DIR", filepath.Join(env.WorkDir, ".fake-claude"))
 	env.Setenv("XDG_CONFIG_HOME", filepath.Join(env.WorkDir, ".config"))
-	s := &testServer{newID: harktest.IDs(), now: harktest.Clock()}
+	s := &testServer{}
 	env.Values[serverKey{}] = s
 	env.Defer(func() {
-		if s.stopped != nil {
-			s.stop()
-			<-s.stopped
+		if s.Running() {
+			s.Stop()
 		}
+		s.log.Close()
 	})
 	return nil
 }
@@ -129,13 +118,13 @@ func serverCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if len(args) == 2 && args[0] == "effort" && !neg {
 		effort, err := events.ParseEffort(args[1])
 		ts.Check(err)
-		ts.Value(serverKey{}).(*testServer).effort = effort.String()
+		ts.Value(serverKey{}).(*testServer).options.Effort = effort.String()
 		return
 	}
 	if len(args) == 2 && args[0] == "hold-limit" && !neg {
 		limit, err := time.ParseDuration(args[1])
 		ts.Check(err)
-		ts.Value(serverKey{}).(*testServer).holdLimit = limit
+		ts.Value(serverKey{}).(*testServer).options.HoldLimit = limit
 		return
 	}
 	if neg || len(args) == 0 || len(args) > 2 || len(args) == 2 && (args[0] != "start" || args[1] != "--listen") {
@@ -147,9 +136,9 @@ func serverCmd(ts *testscript.TestScript, neg bool, args []string) {
 		s.listen = len(args) == 2
 		s.start(ts)
 	case "stop":
-		s.shutdown(ts)
+		ts.Check(s.Stop())
 	case "restart":
-		s.shutdown(ts)
+		ts.Check(s.Stop())
 		s.start(ts)
 	default:
 		ts.Fatalf(usage)
@@ -157,68 +146,30 @@ func serverCmd(ts *testscript.TestScript, neg bool, args []string) {
 }
 
 func (s *testServer) start(ts *testscript.TestScript) {
-	if s.stopped != nil {
-		ts.Fatalf("server already running")
+	if s.Instance == nil {
+		var err error
+		s.log, err = os.OpenFile(filepath.Join(ts.Getenv("WORK"), ".server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		ts.Check(err)
+		s.Instance = servertest.NewInstance(ts.Getenv("WORK"), s.log)
 	}
-	cfg := servertest.Config(ts.Getenv("WORK"), s.newID, s.now)
-	cfg.Env = agentEnv(ts)
-	cfg.HoldLimit = s.holdLimit
-	log, err := os.OpenFile(filepath.Join(ts.Getenv("WORK"), ".server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
-	ts.Check(err)
-	cfg.Log = slog.New(slog.NewTextHandler(log, nil))
-	cfg.RunnerLog = log
-	if s.effort != "" {
-		runtime := cfg.Runtimes[cfg.DefaultRuntime]
-		runtime.DefaultEffort, _ = events.ParseEffort(s.effort)
-		cfg.Runtimes[cfg.DefaultRuntime] = runtime
-	}
-	settings, err := config.Load(filepath.Join(ts.Getenv("WORK"), "hark.toml"), false)
-	ts.Check(err)
-	cfg.Middleware, cfg.MaxOutput = settings.Middleware, settings.MaxOutput
-	cfg.ContextFiles, cfg.ContextSkills = settings.ContextFiles, settings.ContextSkills
-	cfg.TextFlush = settings.TextFlush
-	if settings.Found {
-		cfg.ConfigFile = filepath.Join(ts.Getenv("WORK"), "hark.toml")
-	}
-	cfg.ConfigDir = ts.Getenv("WORK")
-	cfg.SystemPromptFile = filepath.Join(ts.Getenv("WORK"), config.SystemPromptName)
-	cfg.IdleTimeout = settings.Server.IdleTimeout
+	s.options.Env, s.options.Token = agentEnv(ts), ""
 	if s.listen {
-		if cfg.ServerToken = ts.Getenv("HARK_SERVER_TOKEN"); cfg.ServerToken == "" {
+		if s.options.Token = ts.Getenv("HARK_SERVER_TOKEN"); s.options.Token == "" {
 			ts.Fatalf("server start --listen needs HARK_SERVER_TOKEN")
 		}
-		cfg.Listener, err = net.Listen("tcp", "127.0.0.1:0")
-		ts.Check(err)
+	}
+	cfg, err := s.Start(s.options)
+	ts.Check(err)
+	if s.listen {
 		ts.Setenv("HARK_TCP", "http://"+cfg.Listener.Addr().String())
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	s.stop, s.stopped = cancel, stopped
-	go func() {
-		s.err = server.Run(ctx, cfg)
-		log.Close()
-		close(stopped)
-	}()
-	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
-		ts.Fatalf("%v (server error: %v)", err, s.serverErr())
-	}
-}
-
-func (s *testServer) shutdown(ts *testscript.TestScript) {
-	if s.stopped == nil {
-		ts.Fatalf("server not running")
-	}
-	s.stop()
-	<-s.stopped
-	s.stopped = nil
-	ts.Check(s.err)
 }
 
 func readyCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) != 1 {
 		ts.Fatalf("usage: ready SOCKET")
 	}
-	ts.Check(servertest.WaitReady(ts.MkAbs(args[0]), nil))
+	ts.Check(clienttest.WaitReady(ts.MkAbs(args[0]), nil))
 }
 
 func dbFile(ts *testscript.TestScript, args *[]string) string {
@@ -302,40 +253,10 @@ func sqlqCmd(ts *testscript.TestScript, neg bool, args []string) {
 	db, err := sql.Open("sqlite", dbFile(ts, &args))
 	ts.Check(err)
 	defer db.Close()
-	rows, err := db.Query(args[0])
+	rows, err := servertest.Rows(db, args[0])
 	ts.Check(err)
-	defer rows.Close()
-	columns, err := rows.Columns()
-	ts.Check(err)
-	for rows.Next() {
-		values := make([]any, len(columns))
-		pointers := make([]any, len(columns))
-		for i := range values {
-			pointers[i] = &values[i]
-		}
-		ts.Check(rows.Scan(pointers...))
-		var fields []string
-		for _, value := range values {
-			switch v := value.(type) {
-			case nil:
-				fields = append(fields, "NULL")
-			case []byte:
-				fields = append(fields, string(v))
-			default:
-				fields = append(fields, fmt.Sprint(v))
-			}
-		}
+	for _, fields := range rows {
 		fmt.Fprintln(ts.Stdout(), strings.Join(fields, " "))
-	}
-	ts.Check(rows.Err())
-}
-
-func (s *testServer) serverErr() error {
-	select {
-	case <-s.stopped:
-		return s.err
-	default:
-		return errors.New("still running")
 	}
 }
 
@@ -377,15 +298,8 @@ const awaitTimeout = 30 * time.Second
 
 // agentEnv gives the agent's commands the script's own variables, which the in-process server doesn't have.
 func agentEnv(ts *testscript.TestScript) []string {
-	names := []string{"WORK", "HOME", "PATH", "TMPDIR", "HARK_SERVER_TOKEN", "CLAUDE_CODE_EFFORT_LEVEL", "FAKE_CLAUDE_DIR"}
 	var env []string
-	for _, entry := range os.Environ() {
-		name, _, _ := strings.Cut(entry, "=")
-		if !slices.Contains(names, name) {
-			env = append(env, entry)
-		}
-	}
-	for _, name := range names {
+	for _, name := range []string{"WORK", "HOME", "PATH", "TMPDIR", "HARK_SERVER_TOKEN", "CLAUDE_CODE_EFFORT_LEVEL", "FAKE_CLAUDE_DIR"} {
 		env = append(env, name+"="+ts.Getenv(name))
 	}
 	// hark-claude-compact finds the sessions where the server's claude has them.

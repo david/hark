@@ -15,12 +15,13 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 	"go.yaml.in/yaml/v3"
-
-	"hark/harktest"
 )
 
 func TestMain(m *testing.M) {
-	harktest.NoRaceExitSleep()
+	// Built with -race, a program sleeps a second as it exits, so the tests that run one would take longer.
+	if _, set := os.LookupEnv("GORACE"); !set {
+		os.Setenv("GORACE", "atexit_sleep_ms=0")
+	}
 	os.Exit(m.Run())
 }
 

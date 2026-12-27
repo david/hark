@@ -23,6 +23,7 @@ import (
 	"hark/claude/claudetest"
 	"hark/claude/compact"
 	"hark/client"
+	"hark/client/clienttest"
 	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/server"
@@ -31,7 +32,7 @@ import (
 const waitTimeout = 30 * time.Second
 
 func TestMain(m *testing.M) {
-	harktest.NoRaceExitSleep()
+	clienttest.NoRaceExitSleep()
 	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude": claudetest.HarkClaude, "hark-claude-compact": compact.Main})
 }
 
@@ -121,7 +122,7 @@ func newHarness(t *testing.T, scripts ...string) *harness {
 			t.Errorf("server: %v", serverErr)
 		}
 	})
-	if err := servertest.WaitReady(cfg.Socket, stopped); err != nil {
+	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
 		t.Fatal(err)
 	}
 	if h.c, err = client.New(cfg.Socket, "test", "", ""); err != nil {

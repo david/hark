@@ -21,6 +21,7 @@ import (
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
 	"hark/client"
+	"hark/client/clienttest"
 	"hark/harktest"
 	"hark/harktest/servertest"
 	"hark/server"
@@ -81,7 +82,7 @@ func (s *testServer) start() {
 		s.err = server.Run(ctx, s.cfg)
 		close(stopped)
 	}(s.stopped)
-	if err := servertest.WaitReady(s.cfg.Socket, s.stopped); err != nil {
+	if err := clienttest.WaitReady(s.cfg.Socket, s.stopped); err != nil {
 		s.t.Fatal(err)
 	}
 }
