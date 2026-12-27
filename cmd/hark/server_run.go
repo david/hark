@@ -33,7 +33,7 @@ SIGINT, SIGTERM and SIGHUP, which closing its terminal sends, end every running 
 
 Sessions run on the claude-code runtime, which is in the program hark-claude: the server looks for it next to hark, never on PATH. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
 
-Settings live in hark.toml, read at start: restart the server to apply a change, but not to [claude], which hark-claude --help describes. A hark.toml that is created later counts from the next start, [claude] included. Its [server] table takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
+Settings live in hark.toml, read at start: restart the server to apply a change. How Claude Code runs is in claude.toml, in the same directory, which hark-claude --help describes. Its [server] table takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
   [server]
   listen = "100.x.y.z:7070"   # as --listen
   model = "opus"              # as --model
@@ -42,7 +42,7 @@ Settings live in hark.toml, read at start: restart the server to apply a change,
   db = "/abs/hark.db"         # as --db
   extra-path = ["/abs/bin"]   # directories added at the end of PATH, for claude, middleware and the sessions' bash
   idle-timeout = "5m"         # how long an idle session's claude keeps running
-An unknown key or table stops the server, but the keys of [claude], [compactor] and [titler] are left to those programs: a mistake in [claude] fails the turns. doc/examples/hark.toml in hark's repository has every table, with the defaults.
+An unknown key or table stops the server, but the keys of [compactor] and [titler] are left to those programs. doc/examples/hark.toml in hark's repository has every table, with the defaults.
 
 With --listen or listen it also serves plain HTTP on TCP, for clients on other machines: every request there must carry the server token, and its caller is the user. hark has no TLS, so listen on a private network's address, such as Tailscale's. The socket stays, without the token, and sessions use it. The token is never in hark.toml. It comes from HARK_SERVER_TOKEN, else from the systemd credential hark-server-token (the file of that name in $CREDENTIALS_DIRECTORY). Without one, the server refuses to start. Neither variable reaches claude or the sessions' bash. By hand: HARK_SERVER_TOKEN="$(secret-tool lookup service hark)" hark server run --listen 100.x.y.z:7070. As a service: doc/examples/hark.service in hark's repository, which needs no edits.`,
 	run: serverRun,
@@ -69,7 +69,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	model := fs.String("model", "opus", "the claude-code runtime's default model")
 	effort := fs.String("effort", "default", "the default thinking effort of new sessions: "+events.EffortLevels()+"; default means the model's own")
 	listen := fs.String("listen", "", "also serve on this TCP address, host:port, with the server token (default: the socket only)")
-	configFile := fs.String("config", "", "the hark.toml to read (default $XDG_CONFIG_HOME/hark/hark.toml, else ~/.config/hark/hark.toml; a missing default means the defaults). The system-prompt.md next to it is the system prompt template")
+	configFile := fs.String("config", "", "the hark.toml to read (default $XDG_CONFIG_HOME/hark/hark.toml, else ~/.config/hark/hark.toml; a missing default means the defaults). The system-prompt.md next to it is the system prompt template, and claude.toml has the settings for Claude Code")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err
 	}
@@ -162,6 +162,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		IdleTimeout:      loaded.Server.IdleTimeout,
 		BasePrompt:       basePrompt(),
 		ConfigFile:       settingsRead,
+		ConfigDir:        filepath.Dir(configPath),
 		SystemPromptFile: filepath.Join(filepath.Dir(configPath), config.SystemPromptName),
 		NewID:            uuid.NewV7,
 		Now:              time.Now,

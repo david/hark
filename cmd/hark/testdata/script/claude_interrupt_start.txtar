@@ -28,8 +28,7 @@ stdout '"text":"PELICAN"'
 exec sh prompt.sh 1
 cmp stdout told
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }
 -- told --
 <undelivered-messages>

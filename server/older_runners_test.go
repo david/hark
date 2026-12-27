@@ -39,6 +39,10 @@ func TestARunnerOfAnotherVersionFinishesItsTurn(t *testing.T) {
 			"runtime-session-bound.v1", "assistant-thinking-appended.v1", "tool-call-requested.v1", "tool-call-completed.v1", "assistant-message-completed.v1",
 			"assistant-thinking-appended.v1", "assistant-text-appended.v1", "assistant-message-completed.v1", "context-window-reported.v1", "turn-ended.v1",
 		},
+		"2026-12-config-dir.jsonl": {
+			"runtime-session-bound.v1", "assistant-thinking-appended.v1", "tool-call-requested.v1", "tool-call-completed.v1", "assistant-message-completed.v1",
+			"assistant-thinking-appended.v1", "assistant-text-appended.v1", "assistant-message-completed.v1", "context-window-reported.v1", "turn-ended.v1",
+		},
 		"2026-12-interrupted.jsonl": {
 			"assistant-text-appended.v1", "assistant-message-completed.v1", "tool-call-requested.v1", "tool-call-completed.v1", "tool-call-requested.v1", "tool-call-completed.v1", "turn-ended.v1",
 		},

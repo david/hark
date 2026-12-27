@@ -104,8 +104,8 @@ func newHarness(t *testing.T, scripts ...string) *harness {
 	h.write("fake/script.jsonl", strings.Join(scripts, ""))
 	cfg := servertest.Config(dir, harktest.IDs(), h.clock.Now)
 	// What compacts a session takes its settings from the file.
-	h.write("hark.toml", fmt.Sprintf("[claude]\npath = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", filepath.Join(filepath.Dir(cfg.HarkPath), "claude"), h.path("fake/config"), h.path("fake")))
-	cfg.ConfigFile = h.path("hark.toml")
+	h.write("claude.toml", fmt.Sprintf("path = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", filepath.Join(filepath.Dir(cfg.HarkPath), "claude"), h.path("fake/config"), h.path("fake")))
+	cfg.ConfigDir = h.dir
 	h.socket = cfg.Socket
 	ctx, cancel := context.WithCancel(context.Background())
 	stopped := make(chan struct{})

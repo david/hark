@@ -12,28 +12,44 @@ import (
 	"hark/runner/protocol"
 )
 
-func settingsFile(t *testing.T, content string) string {
+// settings is a server's directory with files, given as names and contents.
+func settings(t *testing.T, files ...string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "hark.toml")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return path
-}
-
-func TestTheClaudeTableIsReadOverTheDefaults(t *testing.T) {
-	t.Setenv("PATH", "/nonexistent")
-	defaults := Config{Path: "/default/claude", MaxOutput: 7}
-	for path, want := range map[string]Config{
-		"": defaults,
-		settingsFile(t, "[server]\nnobody = 'checks this here'\n[bash]\nmax-output = 3\n"):                         defaults,
-		settingsFile(t, "[claude]\npath = \"/opt/claude\"\nconfig-dir = \"/c\"\nenv = { B = \"2\", A = \"1\" }\n"): {Path: "/opt/claude", ConfigDir: "/c", Env: []string{"A=1", "B=2"}, MaxOutput: 7},
-	} {
-		if got, err := Load(path, defaults); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("got %+v, %v; want %+v", got, err, want)
+	dir := t.TempDir()
+	for i := 0; i < len(files); i += 2 {
+		if err := os.WriteFile(filepath.Join(dir, files[i]), []byte(files[i+1]), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
-	if got, err := Load("", Config{}); err != nil || got.Path != "claude" {
+	return dir
+}
+
+func TestTheSettingsAreReadOverTheDefaults(t *testing.T) {
+	t.Setenv("PATH", "/nonexistent")
+	defaults := Config{Path: "/default/claude", MaxOutput: 7}
+	set := Config{Path: "/opt/claude", ConfigDir: "/c", Env: []string{"A=1", "B=2"}, MaxOutput: 7}
+	const all = "path = '/opt/claude'\nconfig-dir = '/c'\n[env]\nB = '2'\nA = '1'\n"
+	both := settings(t, FileName, all, "hark.toml", "[claude]\npath = '/old'\n")
+	for _, tc := range []struct {
+		at   Place
+		want Config
+	}{
+		{Place{}, defaults},
+		{Place{Dir: settings(t)}, defaults},
+		{Place{Dir: settings(t, FileName, "# path = '/opt/claude'\n")}, defaults},
+		{Place{Dir: settings(t, FileName, all)}, set},
+		{Place{Dir: both, Seen: []string{FileName, "hark.toml"}, HarkTOML: both + "/hark.toml"}, set},
+		// What a server from before claude.toml says.
+		{Place{HarkTOML: both + "/hark.toml"}, set},
+		// Its hark.toml was deleted, so nothing is left there.
+		{Place{Dir: settings(t), Seen: []string{"hark.toml"}, HarkTOML: settings(t) + "/hark.toml"}, defaults},
+		{Place{HarkTOML: settings(t, "hark.toml", "[claude]\n[server]\nmodel = 'x'\n") + "/hark.toml"}, defaults},
+	} {
+		if got, err := Load(tc.at, defaults); err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%+v: got %+v, %v; want %+v", tc.at, got, err, tc.want)
+		}
+	}
+	if got, err := Load(Place{}, Config{}); err != nil || got.Path != "claude" {
 		t.Errorf("got %+v, %v; want claude, which isn't on PATH", got, err)
 	}
 	bin := t.TempDir()
@@ -41,28 +57,44 @@ func TestTheClaudeTableIsReadOverTheDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
-	if got, err := Load("", Config{}); err != nil || got.Path != filepath.Join(bin, "claude") {
+	if got, err := Load(Place{}, Config{}); err != nil || got.Path != filepath.Join(bin, "claude") {
 		t.Errorf("got %+v, %v; want the claude on PATH", got, err)
 	}
 }
 
-func TestAFileThatTheServerHadIsNeverTakenForNone(t *testing.T) {
-	const content = "[claude]\nconfig-dir = '/c'\n"
-	missing := filepath.Join(t.TempDir(), "hark.toml")
-	if _, err := Load(missing, Config{}); err == nil || !strings.HasPrefix(err.Error(), missing+" is missing") {
-		t.Errorf("got %v", err)
+func TestSettingsThatWouldBeMissedAreAnError(t *testing.T) {
+	linked := settings(t)
+	if err := os.Symlink("nowhere", filepath.Join(linked, FileName)); err != nil {
+		t.Fatal(err)
 	}
-	if got, err := Load(settingsFile(t, ""), Config{ConfigDir: "/default"}); err != nil || got.ConfigDir != "/default" {
-		t.Errorf("got %+v, %v; want an empty file taken as it is", got, err)
+	left := settings(t, "hark.toml", "[server]\nmodel = 'a mistake\n[claude]\npath = 'hunter2'\n")
+	empty := settings(t, FileName, "", "hark.toml", "claude.path = 'hunter2'\n")
+	gone := settings(t)
+	for _, tc := range []struct {
+		at   Place
+		want string
+	}{
+		{Place{Dir: gone, Seen: []string{FileName}}, gone + "/claude.toml is missing"},
+		{Place{Dir: linked}, linked + "/claude.toml is missing"},
+		{Place{Dir: left, HarkTOML: left + "/hark.toml"}, "move them to " + left + "/claude.toml"},
+		{Place{HarkTOML: left + "/hark.toml"}, "move them to " + left + "/claude.toml"},
+		{Place{Dir: empty, Seen: []string{FileName}, HarkTOML: empty + "/hark.toml"}, "move them to " + empty + "/claude.toml"},
+	} {
+		if _, err := Load(tc.at, Config{}); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%+v: got %v, want %q", tc.at, err, tc.want)
+		}
 	}
-	for name, path := range map[string]string{"missing": missing, "empty": settingsFile(t, "")} {
+}
+
+func TestAFileThatIsJustBeingSavedIsReadAgain(t *testing.T) {
+	for name, dir := range map[string]string{"missing": settings(t), "empty": settings(t, FileName, "")} {
 		saved := make(chan error)
 		go func() {
 			time.Sleep(saving / 4)
-			saved <- os.WriteFile(path, []byte(content), 0o600)
+			saved <- os.WriteFile(filepath.Join(dir, FileName), []byte("config-dir = '/c'\n"), 0o600)
 		}()
-		if got, err := Load(path, Config{}); err != nil || got.ConfigDir != "/c" {
-			t.Errorf("%s while it is saved: got %+v, %v", name, got, err)
+		if got, err := Load(Place{Dir: dir, Seen: []string{FileName}}, Config{}); err != nil || got.ConfigDir != "/c" {
+			t.Errorf("%s: got %+v, %v", name, got, err)
 		}
 		if err := <-saved; err != nil {
 			t.Fatal(err)
@@ -70,24 +102,36 @@ func TestAFileThatTheServerHadIsNeverTakenForNone(t *testing.T) {
 	}
 }
 
-func TestAMistakeInTheClaudeTableIsNamedWithoutItsValue(t *testing.T) {
+func TestAMistakeInTheSettingsIsNamedWithoutItsValue(t *testing.T) {
 	for content, want := range map[string]string{
-		"path = ' '":                           "claude.path is blank",
-		"path = { hunter2 = 'hunter2' }":       "claude.path",
-		"config-dir = 'hunter2'":               "claude.config-dir is not an absolute path",
-		"idle-timeout = 'hunter2'":             "claude.idle-timeout is now a setting of the server: move it to the [server] table",
-		"env = 'hunter2'":                      "claude.env is not a table",
-		"env = ['TOKEN=hunter2']":              "claude.env is not a table",
-		"env = { 'TOKEN=hunter2' = '' }":       "claude.env: a variable's name",
-		"env = { TOKEN = ['hunter2'] }":        "claude.env.TOKEN is not a string",
-		"env = { TOKEN = \"hunter2\\u0000\" }": "claude.env.TOKEN is not a string",
-		"token = 'hunter2'":                    "unknown keys claude.token",
-		"model = 'opus'":                       "unknown keys claude.model",
-		"env = { TOKEN = 'hunter2\nSTOP = 1":   "line 2",
+		"path = ' '":                           "path is blank",
+		"path = { hunter2 = 'hunter2' }":       "path",
+		"config-dir = 'hunter2'":               "config-dir is not an absolute path",
+		"idle-timeout = 'hunter2'":             "idle-timeout is a setting of the server: it goes in the [server] table of hark.toml",
+		"env = 'hunter2'":                      "env is not a table",
+		"env = ['TOKEN=hunter2']":              "env is not a table",
+		"env = { 'TOKEN=hunter2' = '' }":       "env: a variable's name",
+		"env = { TOKEN = ['hunter2'] }":        "env.TOKEN is not a string",
+		"env = { TOKEN = \"hunter2\\u0000\" }": "env.TOKEN is not a string",
+		"token = 'hunter2'":                    "unknown keys token",
+		"[claude]\npath = 'hunter2'":           "unknown keys claude, claude.path",
+		"\nTOKEN = hunter2":                    "line 2 ",
+		"\nTOKEN = \"hunter2":                  "line 2 ",
+		"\nTOKEN = \"a\" hunter2":              "line 2 ",
+		"\nTOKEN = \"\\hunter2\"":              "line 2 ",
+		"\nTOKEN = 0xhunter2":                  "line 2 ",
+		"\nTOKEN = 5hunter2":                   "line 2 ",
+		"\nTOKEN = 'a\nhunter2==":              "line 2 ",
+		"\nhunter2==":                          "line 2 ",
+		"\nhunter2 hunter2":                    "line 2 ",
+		"hunter2 = 1\nhunter2 = 2":             "line 2 ",
+		"env = { TOKEN = \"hunter2\"\npath = ": "line ",
+		"[env\nTOKEN = \"hunter2\"":            "line ",
+		"[hunter2":                             "line ",
 	} {
-		path := settingsFile(t, "[claude]\n"+content+"\n")
-		_, err := Load(path, Config{})
-		if err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), path+": ") || strings.Contains(err.Error(), "hunter2") {
+		dir := settings(t, FileName, content+"\n")
+		_, err := Load(Place{Dir: dir}, Config{})
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), dir+"/claude.toml: ") || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%q: got %v, want %q", content, err, want)
 		}
 	}

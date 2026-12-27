@@ -170,7 +170,7 @@ func contents(root string, r release, binaries, licences []file) ([]file, error)
 		files = append(files, file{name, mode, data})
 		return nil
 	}
-	if err := errors.Join(add("install.sh", "release/install.sh", 0o755), add("LICENSE", "LICENSE", 0o644)); err != nil {
+	if err := errors.Join(add("install.sh", "release/install.sh", 0o755), add("copy-settings.sh", "release/copy-settings.sh", 0o755), add("LICENSE", "LICENSE", 0o644)); err != nil {
 		return nil, err
 	}
 	if err := add("INSTALL.md", "INSTALL.md", 0o644); err != nil && !errors.Is(err, os.ErrNotExist) {

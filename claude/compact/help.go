@@ -32,9 +32,8 @@ run's run-ended event. When it fails it exits 1, with the reason on stderr:
   - its context was replaced during the compaction: that replacement stays
   - Claude Code refuses, exits, or takes over 15 minutes
 
-It takes its settings from the [claude] table of the server's hark.toml, as
-hark-claude --help describes it, and reads them when it runs. HARK_CONFIG names
-the file, if the server had one when it started, and HARK_MAX_OUTPUT has the
-server's max-output, in every command that hark run starts. It has to be installed next to hark, or on the server's PATH,
+It takes its settings from claude.toml, as hark-claude --help describes it, and
+reads them when it runs. Every command that hark run starts is told where the
+server's settings are and its max-output: hark run --help has the variables. It has to be installed next to hark, or on the server's PATH,
 in the same version.
 `

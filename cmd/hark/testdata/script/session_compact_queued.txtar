@@ -37,6 +37,5 @@ exec cat $FAKE_CLAUDE_DIR/log/3/stdin.jsonl
 stdout '<conversation-catch-up>.*\[message from user\] Run `echo hi`\..*</conversation-catch-up>'
 ! stdout 'Wait for it'
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }

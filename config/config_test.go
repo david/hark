@@ -116,7 +116,7 @@ func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
 	if cfg, err := Load("../doc/examples/hark.toml", true); err != nil || !reflect.DeepEqual(cfg, defaultsOfAFile()) {
 		t.Errorf("as it is, it gives %+v, %v; want the defaults", cfg, err)
 	}
-	path := harktest.ExampleSettings(t)
+	path := harktest.ExampleSettings(t, "hark.toml")
 	var tables file
 	for table, keys := range map[string]any{"server": tables.Server, "bash": tables.Bash, "context": tables.Context, "stream": tables.Stream} {
 		harktest.WantTableKeys(t, path, table, keys)

@@ -35,7 +35,7 @@ exec sh given.sh 4
 cmp stdout compacted
 
 # The defaults: no settings, and the model's own effort.
-exec sh -c 'rm -r fake/log fake/cursor settings/hark.toml && touch settings/hark.toml'
+exec sh -c 'rm -r fake/log fake/cursor settings/hark.toml settings/claude.toml && touch settings/hark.toml'
 exec sh serve.sh &defaults&
 ready $WORK/hark.sock
 exec sh -c 'hark session new --cwd $WORK/w --system system | jq -r .sessionId > id'
@@ -55,10 +55,11 @@ cat > settings/hark.toml <<END
 extra-path = ["$WORK/extra"]
 [bash]
 max-output = "40KiB"
-[claude]
+END
+cat > settings/claude.toml <<END
 path = "$WORK/bin/claude"
 config-dir = "$WORK/claude-config"
-[claude.env]
+[env]
 ZED = "z z"
 ANTHROPIC_BASE_URL = "http://localhost:1"
 FROM_THE_SERVER = "changed"

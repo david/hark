@@ -86,7 +86,7 @@ client connections are planned.
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
 | What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
 | What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `runner`; the server's side is in `loop`, and it starts one in `server` |
-| `hark-claude`, the runner of sessions on Claude Code: its settings, how it launches `claude` | `claude`, `cmd/hark-claude` |
+| `hark-claude`, the runner of sessions on Claude Code: its settings (`claude.toml`, next to `hark.toml`), how it launches `claude` | `claude`, `cmd/hark-claude` |
 | The scripted runtime, for tests, which is in `hark` itself (`hark runner`) | `runtimes/scripted` |
 | The bash tool, middleware, `hark mw exec`, `hark mw run`, the environment of commands | `runner/bash` |
 | The processes, process groups and cgroup that the server ends | `processes` |
@@ -94,7 +94,7 @@ client connections are planned.
 | `hark.toml`: the server's tables | `config` |
 | A program's own table of `hark.toml` under its flags | `settings` |
 | Skills shipped with hark; copied by hand to `~/.agents/skills`, and in no release | `skills` |
-| The systemd user units, and an example `hark.toml` and `tui.toml` with every setting | `doc/examples` |
+| The systemd user units, and an example of each settings file, with every setting | `doc/examples` |
 | `hark tui` | `cmd/hark-tui` |
 | `hark worktree` | `cmd/hark-worktree` |
 | `hark schedule` | `cmd/hark-schedule` |
@@ -123,7 +123,7 @@ client connections are planned.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't
   mention it, and `hark` links none of `claude`. Its name is in
   `cmd/hark/server_run.go` alone. `hark-claude` and `hark-claude-compact` use only
-  `runner`, `client` and `settings` of hark, and `runner` uses only the standard
+  `runner` and `client` of hark, and `runner` uses only the standard
   library, so each can move to a project of its own.
 - `cmd/hark/boundaries_test.go` holds these rules.
 

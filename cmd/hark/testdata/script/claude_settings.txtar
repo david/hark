@@ -1,33 +1,33 @@
-# The [claude] table is hark-claude's: a mistake in it doesn't stop the server,
-# but fails the turns, with an error that names the setting and never its value.
+# claude.toml is hark-claude's: a mistake in it doesn't stop the server, but
+# fails the turns, with an error that names the setting and never its value.
 # Once it is fixed, the next message works without a restart. What is secret in it
 # is in no command line, log or event, whatever fails.
 env CLAUDE_CONFIG_DIR=$WORK/claude-config
 env HOME=$WORK
 claude-script reply crash reply_resumed
-cp env.toml hark.toml
+cp env.toml claude.toml
 exec sh -c 'exec hark server run --config hark.toml --db $WORK/hark.db 2> log' &serve&
 ready $WORK/hark.sock
 exec sh -c 'hark session new | jq -r .sessionId > id'
 exec sh -c 'hark session new --runtime scripted --script script.txt | jq -r .sessionId > scripted'
 exec sh say.sh id hello
-stdout '^\[".*/hark.toml: claude.env.TOKEN is not a string without NUL"\]$'
+stdout '^\[".*/claude.toml: env.TOKEN is not a string without NUL"\]$'
 exec sh say.sh scripted hello
 stdout '^\[\]$'
-cp syntax.toml hark.toml
+cp syntax.toml claude.toml
 exec sh say.sh id hello
-stdout '^\[".*/hark.toml: toml: line 2 can''t be read, from column [0-9]+ on; what is there isn''t shown, as it may be a secret"\]$'
-cp path.toml hark.toml
+stdout '^\[".*/claude.toml: toml: line 2 can''t be read, from column [0-9]+ on; what is there isn''t shown, as it may be a secret"\]$'
+cp path.toml claude.toml
 exec sh say.sh id hello
-stdout '^\["claude not found where \[claude\] path in hark.toml says"\]$'
-cp not-a-program.toml hark.toml
+stdout '^\["claude not found where path in claude.toml says"\]$'
+cp not-a-program.toml claude.toml
 exec sh say.sh id hello
-stdout '^\["starting claude, which \[claude\] path in hark.toml names if it is set: permission denied"\]$'
-cp idle.toml hark.toml
+stdout '^\["starting claude, which path in claude.toml names if it is set: permission denied"\]$'
+cp idle.toml claude.toml
 exec sh say.sh id hello
-stdout '^\[".*/hark.toml: claude.idle-timeout is now a setting of the server: move it to the \[server\] table"\]$'
+stdout '^\[".*/claude.toml: idle-timeout is a setting of the server: it goes in the \[server\] table of hark.toml"\]$'
 
-cp good.toml hark.toml
+cp good.toml claude.toml
 exec sh say.sh id hello
 stdout '^\[\]$'
 exec grep '^TOKEN$' .fake-claude/log/1/env-names
@@ -41,33 +41,31 @@ exec sh say.sh id again
 stdout 'claude exited with status 3'
 exec sh -c 'hark session compact $(cat id)'
 exec sh compacted.sh
-cp env.toml hark.toml
+cp env.toml claude.toml
 exec sh -c 'hark session compact $(cat id)'
 exec sh compacted.sh
-stdout '"stderr":"error: .*/hark.toml: claude.env.TOKEN is not a string without NUL\\n"'
+stdout '"stderr":"error: .*/claude.toml: env.TOKEN is not a string without NUL\\n"'
 kill -INT serve
 wait serve
 ! grep hunter2 log
 sqlq 'select count(*) from events where cast(data as text) like ''%hunter2%'' or cast(metadata as text) like ''%hunter2%'''
 stdout '^0$'
 
+-- hark.toml --
 -- env.toml --
-[claude.env]
+[env]
 TOKEN = ["hunter2"]
 -- syntax.toml --
-[claude.env]
+[env]
 TOKEN = "hunter2
 -- path.toml --
-[claude]
 path = "/nonexistent/hunter2"
 -- not-a-program.toml --
-[claude]
 path = "/etc/passwd"
 -- idle.toml --
-[claude]
 idle-timeout = "5m"
 -- good.toml --
-[claude.env]
+[env]
 TOKEN = "hunter2"
 -- script.txt --
 reply fine

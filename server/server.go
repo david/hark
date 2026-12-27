@@ -55,7 +55,9 @@ type Config struct {
 	BasePrompt  events.SystemPrompt
 	// ConfigFile is the hark.toml the settings come from, for the sessions' runtimes and the programs that hark run
 	// starts. It is empty when there was none.
-	ConfigFile       string
+	ConfigFile string
+	// ConfigDir is where those programs have settings files of their own. When it is empty they run on their defaults.
+	ConfigDir        string
 	SystemPromptFile string
 	NewID            func() uuid.UUID
 	Now              func() time.Time
@@ -157,6 +159,7 @@ func Run(ctx context.Context, cfg Config) error {
 		DataDir:     filepath.Dir(cfg.DB),
 		DBFile:      dbFile,
 		ConfigFile:  cfg.ConfigFile,
+		ConfigDir:   cfg.ConfigDir,
 		MaxOutput:   maxOutput,
 		Middleware:  cfg.Middleware,
 		Env:         cfg.Env,

@@ -79,6 +79,7 @@ await $S run-ended 9
 exists after5
 
 -- hark.toml --
+-- other.toml --
 -- turns.txt --
 bash {"command":"while [ ! -e go1 ]; do sleep 0.01; done; [ ! -e after1 ]","description":"Wait for the file go1"}
 reply done
@@ -110,14 +111,14 @@ run-started.v1
 hark session title 00000000-0000-7000-8000-000000000001 Mine > /dev/null
 echo "server $HARK_SERVER"
 echo "run ${HARK_RUN_ID:+set}"
-echo "output $HARK_MAX_OUTPUT, settings $HARK_CONFIG"
+echo "output $HARK_MAX_OUTPUT, settings $HARK_CONFIG in $HARK_CONFIG_DIR: $HARK_CONFIG_FILES"
 for name in HARK_SESSION_ID HARK_SESSION_TOKEN HARK_PARENT_ID HARK_TOOL_CALL_ID HARK_WINDOW_ID HARK_CLIENT HARK_SERVER_TOKEN; do
   eval "[ -z \"\${$name+x}\" ]" || echo "$name is set"
 done
 -- about --
 server $WORK/hark.sock
 run set
-output 30720, settings $WORK/hark.toml
+output 30720, settings $WORK/hark.toml in $WORK: hark.toml:other.toml
 
 -- long.sh --
 out=$(hark events $S --type run-ended | tail -n 1 | jq -r .data.stdout)

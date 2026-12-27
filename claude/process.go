@@ -88,15 +88,15 @@ func (s *session) startError(rt *Runtime, err error) error {
 	path := rt.cfg.Path
 	if _, lookErr := exec.LookPath(path); errors.Is(lookErr, exec.ErrNotFound) || errors.Is(lookErr, fs.ErrNotExist) {
 		if path == "claude" {
-			return errors.New("claude not found on PATH (set [claude] path in hark.toml)")
+			return errors.New("claude not found on PATH (set path in claude.toml)")
 		}
-		return errors.New("claude not found where [claude] path in hark.toml says")
+		return errors.New("claude not found where path in claude.toml says")
 	}
 	// Not the path, which is a setting's value.
 	if at := (*fs.PathError)(nil); errors.As(err, &at) {
 		err = at.Err
 	}
-	return fmt.Errorf("starting claude, which [claude] path in hark.toml names if it is set: %w", err)
+	return fmt.Errorf("starting claude, which path in claude.toml names if it is set: %w", err)
 }
 
 func (p *proc) read(stdout io.Reader) {

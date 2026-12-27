@@ -45,8 +45,9 @@ func TestNothingThatWasEverSaidIsLost(t *testing.T) {
 func TestOnlyAServerOfAnUnknownVersionIsRefused(t *testing.T) {
 	for version, want := range map[int]string{
 		protocol.Version: "",
-		999:              "hark-x speaks runner protocol 1 and the hark server 999: update hark-x",
-		0:                "hark-x speaks runner protocol 1 and the hark server an unknown one: update the hark server",
+		1:                "",
+		999:              "hark-x speaks runner protocol 2 and the hark server 999: update hark-x",
+		0:                "hark-x speaks runner protocol 2 and the hark server an unknown one: update the hark server",
 	} {
 		got := ""
 		if err := protocol.Check("hark-x", version); err != nil {

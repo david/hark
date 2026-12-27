@@ -30,7 +30,7 @@ type Config struct {
 	StartTimeout   time.Duration
 	InterruptGrace time.Duration
 
-	// Tee is a file that gets a copy of every line claude writes, for recording fixtures; it is not a hark.toml setting.
+	// Tee is a file that gets a copy of every line claude writes, for recording fixtures; it is not a setting.
 	Tee string
 }
 

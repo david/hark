@@ -6,7 +6,7 @@ exec hark message send --session 00000000-0000-7000-8000-000000000001 hi
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
 stdout '"prompt":"unconfirmed"'
-stdout '"reason":"error","errors":\["claude not found where \[claude\] path in hark.toml says"\]'
+stdout '"reason":"error","errors":\["claude not found where path in claude.toml says"\]'
 
 exec hark session new --runtime scripted --script turns.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000004 hi
@@ -14,8 +14,7 @@ await 00000000-0000-7000-8000-000000000004 turn-ended
 exec hark message read --session 00000000-0000-7000-8000-000000000004 --last
 stdout '"text":"fine"'
 
--- hark.toml --
-[claude]
+-- claude.toml --
 path = "/nonexistent/claude"
 -- turns.txt --
 reply fine

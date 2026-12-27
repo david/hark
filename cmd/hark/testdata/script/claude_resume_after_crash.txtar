@@ -5,7 +5,7 @@
 claude-script reply crash_long_error reply_resumed reply_resumed reply_resumed
 env S=00000000-0000-7000-8000-000000000001
 exec sh -c 'printf "#!/bin/sh\ncase \"\$*\" in *--resume*) rm $WORK/refuse 2>/dev/null && exit 1 ;; esac\nexec $HARK_BIN/claude \"\$@\"\n" > claude; chmod +x claude'
-exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\n" > hark.toml'
+exec sh -c 'printf "path = \"$WORK/claude\"\n" > claude.toml'
 server start
 exec hark session new
 exec hark message send --session $S one

@@ -7,10 +7,16 @@ import (
 	"strings"
 )
 
-// MaxOutputVariable has the server's limit of a command's output, in bytes, for a program that hark run starts.
-const MaxOutputVariable = "HARK_MAX_OUTPUT"
+// What only a command that hark run starts gets: the server's limit of a command's output in bytes, and of a Start the
+// ConfigFile, the ConfigDir and the ConfigFiles, these separated like the directories of PATH.
+const (
+	MaxOutputVariable   = "HARK_MAX_OUTPUT"
+	ConfigVariable      = "HARK_CONFIG"
+	ConfigDirVariable   = "HARK_CONFIG_DIR"
+	ConfigFilesVariable = "HARK_CONFIG_FILES"
+)
 
-var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID", "HARK_CONFIG", MaxOutputVariable}
+var agentVariables = []string{"HARK_SESSION_ID", "HARK_SERVER", "HARK_SESSION_TOKEN", "HARK_PARENT_ID", "HARK_TOOL_CALL_ID", "HARK_WINDOW_ID", "HARK_CLIENT", "HARK_SERVER_TOKEN", "HARK_RUN_ID", ConfigVariable, ConfigDirVariable, ConfigFilesVariable, MaxOutputVariable}
 
 // CommandEnv is what every command that hark runs gets: the server's environment, without what belongs to one session or
 // to the server alone.

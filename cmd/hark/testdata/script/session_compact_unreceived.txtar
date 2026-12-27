@@ -26,6 +26,5 @@ stdout '<conversation-catch-up>.*Use port 4711\..*</conversation-catch-up>.*"tex
 exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep -o 4711 | wc -l'
 stdout '^ *1$'
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }

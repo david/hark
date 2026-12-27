@@ -1,35 +1,33 @@
 package compact
 
 import (
-	"os"
-	"path/filepath"
+	"reflect"
 	"testing"
+
+	"hark/claude"
 )
 
-func TestTheFileAndTheOutputLimitAreTheServersAlsoOfAnOlderOne(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "hark.toml")
-	file := filepath.Join(t.TempDir(), "hark.toml")
-	if err := os.WriteFile(file, []byte("[bash]\nmiddleware = [{ sh = 'x' }]\nmax-output = \"40KiB\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+func TestTheSettingsAreWhereTheServerSays(t *testing.T) {
 	for _, tc := range []struct {
-		limit, config, file string
-		want                int64
+		limit, dir, files, harkTOML string
+		want                        claude.Place
 	}{
-		{"4096", file, file, 4096},
-		{"4096", missing, missing, 4096},
-		{"4096", "", "", 4096},
-		{"", file, file, 40 << 10},
-		{"", missing, "", 30 << 10},
+		{"4096", "/s", "claude.toml:hark.toml", "/s/hark.toml", claude.Place{Dir: "/s", Seen: []string{"claude.toml", "hark.toml"}, HarkTOML: "/s/hark.toml"}},
+		{"4096", "/s", "", "", claude.Place{Dir: "/s", Seen: []string{}}},
+		// A server from before claude.toml.
+		{"4096", "", "", "/s/hark.toml", claude.Place{Seen: []string{}, HarkTOML: "/s/hark.toml"}},
+		{"4096", "", "", "", claude.Place{Seen: []string{}}},
 	} {
 		t.Setenv("HARK_MAX_OUTPUT", tc.limit)
-		t.Setenv("HARK_CONFIG", tc.config)
-		if file, got, err := given(); err != nil || got != tc.want || file != tc.file {
-			t.Errorf("%+v: got %q, %d, %v", tc, file, got, err)
+		t.Setenv("HARK_CONFIG_DIR", tc.dir)
+		t.Setenv("HARK_CONFIG_FILES", tc.files)
+		t.Setenv("HARK_CONFIG", tc.harkTOML)
+		if at, limit, err := given(); err != nil || limit != 4096 || !reflect.DeepEqual(at, tc.want) {
+			t.Errorf("%+v: got %+v, %d, %v", tc, at, limit, err)
 		}
 	}
-	t.Setenv("HARK_CONFIG", "")
+	t.Setenv("HARK_MAX_OUTPUT", "")
 	if _, _, err := given(); err == nil {
-		t.Error("a server that gives neither was taken")
+		t.Error("a server that gives no limit was taken")
 	}
 }

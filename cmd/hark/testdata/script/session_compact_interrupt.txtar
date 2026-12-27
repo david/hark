@@ -35,6 +35,5 @@ exec sh -c 'cat $FAKE_CLAUDE_DIR/log/*/stdin.jsonl | grep What.now'
 stdout '\[This turn was stopped before you answered. Don''t carry out its requests unless the new messages ask for it.\]\\n\[message from user\] Never mind\.\\n</conversation-catch-up>'
 ! stdout undelivered-messages
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }

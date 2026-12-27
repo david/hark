@@ -68,9 +68,9 @@ func (s *realServer) lines() string {
 	return string(data)
 }
 
-// claudeSettings is the hark.toml that has the real claude launched.
+// claudeSettings is the claude.toml that has the real claude launched.
 func claudeSettings(path string, env []string) string {
-	settings := fmt.Sprintf("[claude]\npath = %q\n[claude.env]\n", path)
+	settings := fmt.Sprintf("path = %q\n[env]\n", path)
 	for _, entry := range env {
 		name, value, _ := strings.Cut(entry, "=")
 		settings += fmt.Sprintf("%s = %q\n", name, value)
@@ -99,8 +99,8 @@ func startReal(t *testing.T, model string, env []string) *realServer {
 		runtime := cfg.Runtimes[cfg.DefaultRuntime]
 		runtime.DefaultModel = mustModel(t, model)
 		cfg.Runtimes[cfg.DefaultRuntime] = runtime
-		cfg.ConfigFile = filepath.Join(dir, "hark.toml")
-		if err := os.WriteFile(cfg.ConfigFile, []byte(claudeSettings(claude, env)), 0o600); err != nil {
+		cfg.ConfigDir = dir
+		if err := os.WriteFile(filepath.Join(dir, "claude.toml"), []byte(claudeSettings(claude, env)), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		cfg.Env = append(os.Environ(), claudetest.LinesVariable+"="+s.tee)

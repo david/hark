@@ -46,8 +46,7 @@ stdout '^1$'
 exec sh prompt.sh 5
 cmp stdout cut-off
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }
 -- told --
 <undelivered-messages>

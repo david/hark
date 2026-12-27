@@ -205,7 +205,8 @@ func (p *plan) run(t *testing.T, disturb bool) (map[string][]string, hits) {
 		t.Fatal(err)
 	}
 	r.write("fake-claude/script.jsonl", p.script[onClaude])
-	r.write("hark.toml", fmt.Sprintf("[claude]\npath = %q\n[server]\nidle-timeout = \"200ms\"\n[stream]\ntext-flush = \"20ms\"\n", filepath.Join(filepath.Dir(hark), "claude")))
+	r.write("claude.toml", fmt.Sprintf("path = %q\n", filepath.Join(filepath.Dir(hark), "claude")))
+	r.write("hark.toml", "[server]\nidle-timeout = \"200ms\"\n[stream]\ntext-flush = \"20ms\"\n")
 	if r.db, err = sql.Open("sqlite", filepath.Join(dir, "hark.db")+"?_pragma=busy_timeout(5000)"); err != nil {
 		t.Fatal(err)
 	}

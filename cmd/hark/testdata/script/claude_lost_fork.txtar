@@ -2,7 +2,7 @@
 # happened since the fork or, when the fork is gone, in hark's history.
 claude-script reply compact_manual reply compact_manual reply
 exec touch compact-go
-exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\n" > hark.toml; ln -s "$HARK_BIN/claude" claude'
+exec sh -c 'printf "path = \"$WORK/claude\"\n" > claude.toml; ln -s "$HARK_BIN/claude" claude'
 server start
 exec hark session new
 exec hark message send --session 00000000-0000-7000-8000-000000000001 one

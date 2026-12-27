@@ -72,7 +72,7 @@ Skills (load one with `hark skill add NAME`):
 - To try hark by hand, run a server private to your worktree:
   `hark server run --config /dev/null --socket .hark/s.sock --db .hark/hark.db`,
   with `HARK_SERVER=$PWD/.hark/s.sock`. `--config /dev/null` keeps it off the
-  user's `hark.toml`, whose `listen` address their own server uses. Keep its socket in the worktree's
+  user's `hark.toml`, whose `listen` address their own server uses, and off their `claude.toml`. Keep its socket in the worktree's
   `.hark/`, never in a scratchpad, whose paths are too long for a socket.
 - Start a private server in the background and save its PID in
   `.hark/server.pid`. Stop it with `kill $(cat .hark/server.pid)`, never by

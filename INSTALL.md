@@ -229,13 +229,15 @@ You are a top-level session: run `hark skill add hark-coordinator` now and follo
 
 ### Settings (optional)
 
-`~/.local/share/hark/hark.example.toml` explains every setting of
-`~/.config/hark/hark.toml`. Never edit unit files: an update replaces them.
-After a change, restart the program whose table it is (`hark`: ask) and check
-`systemctl --user is-active` seconds later. `[claude]` needs no restart: a session
-has the change once it was idle for five minutes, and a mistake there shows as the
-error of its next turn. Only the first `hark.toml`, made while `hark` runs, needs
-a restart of `hark` for `[claude]` too. Sessions find programs in
+`~/.local/share/hark` has `hark.example.toml` and `claude.example.toml`, which explain
+every setting of `~/.config/hark/hark.toml` and `claude.toml`: how Claude Code runs is in
+the second. Never edit unit files: an update replaces them.
+After a change in `hark.toml`, restart the program whose table it is (`hark`: ask) and check
+`systemctl --user is-active` seconds later. `claude.toml` needs no restart, not even
+when it is new, once `hark` itself has been restarted after the update: a session has the
+change once it was idle for five minutes, and a mistake there shows as the error of its
+next turn. To go back to its defaults, empty it rather than delete it: turns fail when it
+is gone. Sessions find programs in
 `~/.local/bin`, `/usr/bin` and `/usr/local/bin`; add directories with
 `extra-path` under `[server]`.
 
@@ -252,14 +254,33 @@ finish on the version they started with. Do the clients
 before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
 
-If `~/.config/hark/hark.toml` sets `idle-timeout` under `[claude]`, move it to
-`[server]` right before `hark` restarts: the new version fails every turn while it
-is in the old place, and the old one doesn't start with it in the new place. See
-whether it does, without showing the file, which may hold secrets:
+**Before installing**, look whether settings have to move: those of Claude Code were
+once in a table of `hark.toml`, and are now in `claude.toml` next to it, without the
+table's heading. Once the release is unpacked, which is all but the last line of section 3,
+this copies them. It shows none, as they may be secret, and leaves a new file that sets
+something as it is, so it is safe to repeat:
 
 ```sh
-grep -n '^ *idle-timeout\|^ *\[' ~/.config/hark/hark.toml
+"./hark-linux-$arch/copy-settings.sh"
 ```
+
+If it can't copy a table with certainty, it says so and writes nothing for it: the user
+copies that one by hand, as it tells.
+
+Then install and restart. If settings are left where they aren't read, the installer
+stops before it changes anything, and `hark-claude` fails the turns. Keep the old
+table for now: turns that ran during the update still read it, and so does an older
+version, should you go back to one. Without it, that one would run Claude on the
+defaults, perhaps on another account, and say nothing. The server warns of the
+table until it is deleted.
+
+When you go back to an older version, restart `hark` right after installing it: until
+then, turns may fail with `update hark-claude`.
+
+If `idle-timeout` was in the `[claude]` table, take it out of `claude.toml`, and put it
+under `[server]` in `hark.toml` right before `hark` restarts: a version from when it
+was in `[claude]` doesn't start with it there. `grep -n '^ *idle-timeout'` on both files
+shows no secret.
 
 From a version whose turns don't outlive a restart, the installer's steps are
 these, in this order, and the first cuts off every running turn:
@@ -328,7 +349,8 @@ $hark session archive "$id"
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
 | A turn fails with `hark-claude … isn't next to hark` | Run the installer again, which puts it there. Then send the message again. |
 | A turn fails with `speaks runner protocol`, or `the start from the hark server can't be read` | The programs are of different versions: run the installer again, then ask to restart `hark`. |
-| A turn or a compaction fails with an error that names `hark.toml` | A mistake in the file, or it is missing. Fix it, or put it back, and send the message again; no restart. Never restart `hark` before that: it may not start with such a file. If the file was deleted on purpose, ask to restart `hark`. |
+| A turn or a compaction fails with an error that names `claude.toml` or `hark.toml` | A mistake in the file, or it is missing. Fix it, or put it back, and send the message again; no restart. Never restart `hark` while `hark.toml` has a mistake: it wouldn't start. If `claude.toml` was deleted on purpose, make an empty one. |
+| … `aren't read any more: move them to …` | Settings are left in `hark.toml`: copy them as under Updating, or delete the table if you want the defaults, then send the message again. |
 | `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |
 | `status=243/CREDENTIALS` | Rename `server-token.cred` to `server-token.cred.unused` and tell the user. On systemd older than 258, also remove `listen`, then `systemctl --user reset-failed` and start `hark`. Otherwise it was made for another user or machine: ask before making a new one, which every client needs. |
 | With `listen`, `hark` `failed` after a reboot | The private network wasn't up yet: `systemctl --user reset-failed hark && systemctl --user start hark`. |
@@ -346,7 +368,7 @@ systemctl --user disable --now hark hark-compactor hark-titler
 rm -f ~/.config/systemd/user/hark{,-compactor,-titler}.service
 systemctl --user daemon-reload
 rm -f ~/.local/bin/hark{,-claude,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
-rm -f ~/.local/share/hark/{installed,hark.example.toml}
+rm -f ~/.local/share/hark/{installed,{hark,claude}.example.toml}
 ```
 
 Leave `.old` units to the user. On a client, remove `~/.local/bin/hark`,

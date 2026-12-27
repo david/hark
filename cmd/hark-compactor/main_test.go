@@ -92,7 +92,7 @@ func TestWhicheverSizeLimitIsReachedFirstCounts(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	path := harktest.ExampleSettings(t)
+	path := harktest.ExampleSettings(t, "hark.toml")
 	harktest.WantTableKeys(t, path, "compactor", options{})
 	got, err := parse("--config", path)
 	want := program.Defaults()

@@ -21,8 +21,7 @@ await 00000000-0000-7000-8000-000000000001 turn-ended 3
 exec sh prompt.sh 2
 cmp stdout told
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }
 -- told --
 <conversation-checkpoint>

@@ -38,7 +38,7 @@ by accident.
   machine and never edited, so an update can simply replace them. What differs
   between machines is a setting in `hark.toml`, which belongs to the user and
   survives updates. Each program reads and checks only its own table (the
-  server's are all but `[claude]`, `[compactor]` and `[titler]`), so a mistake in one
+  server's are all but `[compactor]` and `[titler]`), so a mistake in one
   doesn't stop the others. But each refuses a table that no program knows: a
   misspelt one would silently leave its program on the defaults. The units
   retry after a mistake too, never excluding exit status 2
@@ -141,19 +141,27 @@ by accident.
   the installed one, and run on the account it is signed in to. It is looked for
   at each start of a runner, in the directory that `hark` was started from: an
   update may have replaced or deleted the running server's own file.
-- `hark-claude` reads the `[claude]` table itself, each time it starts `claude`. The
+- `hark-claude` reads `claude.toml` itself, each time it starts `claude`. The
   server neither knows these settings nor passes them on, so what is secret in them
   is only where `claude` is started. It can't check them either, so a mistake fails the turns,
   whose error names the setting but never its value, as it stays in the log. Once
   it is fixed, the next message works.
-- A `hark.toml` that the server read when it started has to be there when `claude`
+- The server tells it the directory, that of its own `hark.toml`. `hark-claude` never
+  looks in the user's home: a server on trial would then run on the user's account.
+  The server doesn't know what the files there are for.
+- A `claude.toml` that the server has ever seen has to be there when `claude`
   is started, for a turn or a compaction, or that fails. The defaults could mean
   another account, and a conversation that isn't found there and is paid for again,
-  with nothing to show it. So the server passes on the file's path only when there
-  was a file. One that is missing or empty is looked at again a moment later, as an
-  editor may be saving it.
+  with nothing to show it. So the server passes on the names of the settings files that
+  it saw when it started, and since then at each start of a runner or a run. One that
+  is missing or empty is looked at again a moment later, as an editor may be saving it.
+  Only a file that was deleted before a server started isn't missed.
+- For the same reason, settings that are left in the `[claude]` table of `hark.toml`,
+  where they were until `claude.toml`, are an error as long as `claude.toml` sets
+  nothing. That table is looked for line by line, not as TOML, as any other mistake in
+  `hark.toml` is the server's alone. This can go a few releases later.
 - `idle-timeout` is in `[server]` all the same: the server decides when a session
-  was idle for long enough, for every runtime. In `[claude]`, where it once was, it
+  was idle for long enough, for every runtime. Among Claude's, where it once was, it
   is an error, as ignoring it would go unnoticed.
 - A restart, or a crash, leaves the turns running; a stop ends them. They are two
   signals, since a server can't tell why it is asked to leave: SIGUSR1, which the
@@ -258,7 +266,8 @@ by accident.
 - The copy must be launched exactly as the session's turns are, or it misses
   their prompt cache and pays for the whole conversation again, which can be
   dollars. So the program launches it with the code of `hark-claude`
-  (`claude.Copy`) and from the same settings, whose file `HARK_CONFIG` names.
+  (`claude.Copy`) and from the same settings, whose place it has from the server, in
+  `HARK_CONFIG_DIR`, `HARK_CONFIG_FILES` and `HARK_CONFIG`.
   The server gives it only its own `max-output`, on which `claude`'s limits
   depend, as `HARK_MAX_OUTPUT`. A test compares the arguments, the environment
   and the `initialize` request of both byte for byte. Another holds what they

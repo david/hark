@@ -3,7 +3,7 @@
 # for how it opens the session, the same environment and the same initialize
 # request and tool, byte for byte. A difference could make the copy miss the
 # prompt cache, and pay for the whole conversation again. Its settings are the
-# server's own, also what hark.toml keeps secret, which nothing of hark's shows.
+# session's own, also what claude.toml keeps secret, which nothing of hark's shows.
 claude-script reply compact_manual reply_resumed crash
 env CLAUDE_CONFIG_DIR=$WORK/wrong
 env ANTHROPIC_FROM_THE_SHELL=x
@@ -46,15 +46,15 @@ exec sh say.sh two
 exec sh -c 'test "$(tail -n 1 fake/log/3/argv)" = "$(tail -n 1 fake/log/2/argv)"'
 
 # Nor does a compaction that fails show the secret, not even when it is what
-# makes hark.toml unreadable.
+# makes claude.toml unreadable.
 exec sh compact.sh
 exec sh -c 'jq -c .data ended.json'
 stdout '"exitCode":1,.*"stderr":"error: claude exited with status 3: '
-exec sh -c 'echo "[claude.env" >> settings/hark.toml; echo "BROKEN = hunter2" >> settings/hark.toml'
+exec sh -c 'echo "[env" >> settings/claude.toml; echo "BROKEN = hunter2" >> settings/claude.toml'
 exec sh say.sh three
 exec sh compact.sh
 exec sh -c 'jq -r .data.stderr ended.json'
-stdout '^error: .*/settings/hark.toml: toml: line 10 can''t be read'
+stdout '^error: .*/settings/claude.toml: toml: line 7 can''t be read'
 kill -INT serve
 wait serve
 ! grep hunter2 log
@@ -71,9 +71,10 @@ mkdir -p settings
 cat > settings/hark.toml <<END
 [bash]
 max-output = "40KiB"
-[claude]
+END
+cat > settings/claude.toml <<END
 config-dir = "$WORK/claude-config"
-[claude.env]
+[env]
 MY_SECRET = "hunter2"
 FAKE_CLAUDE_DIR = "$WORK/fake"
 CLAUDE_CODE_DISABLE_TERMINAL_TITLE = "1"

@@ -15,15 +15,15 @@ import (
 
 var commentedSetting = regexp.MustCompile(`(?m)^#([a-z-]+ = )`)
 
-// ExampleSettings returns a copy of doc/examples/hark.toml with every setting uncommented.
-func ExampleSettings(t *testing.T) string {
+// ExampleSettings returns a copy of the example settings file name, in doc/examples, with every setting uncommented.
+func ExampleSettings(t *testing.T, name string) string {
 	t.Helper()
 	_, self, _, _ := runtime.Caller(0)
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(self), "../doc/examples/hark.toml"))
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(self), "../doc/examples", name))
 	if err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(t.TempDir(), "hark.toml")
+	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, commentedSetting.ReplaceAll(data, []byte("$1")), 0o600); err != nil {
 		t.Fatal(err)
 	}

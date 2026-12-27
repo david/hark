@@ -16,8 +16,7 @@ await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec sh prompt.sh 1
 cmp stdout told
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_START_AFTER = "started" }
 -- proj/AGENTS.md --
 Old rules.

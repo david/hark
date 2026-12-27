@@ -50,7 +50,7 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	path := harktest.ExampleSettings(t)
+	path := harktest.ExampleSettings(t, "hark.toml")
 	harktest.WantTableKeys(t, path, "titler", options{})
 	got, err := program.Parse([]string{"--config", path}, noFile)
 	if err != nil || !slices.Equal(got.Schedule, program.Defaults().Schedule) || !strings.HasPrefix(got.LLM, "claude -p --model haiku --no-session-persistence ") {

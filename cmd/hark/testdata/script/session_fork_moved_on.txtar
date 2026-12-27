@@ -57,8 +57,7 @@ user: NOTE | what now?
 0.0209866
 0.0010906
 0.0010906
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_SAVE_LATE = "1" }
 -- chat.sh --
 # What the Claude session that a hark session is on holds: prompts and replies.

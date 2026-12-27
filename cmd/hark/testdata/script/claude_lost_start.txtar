@@ -1,7 +1,7 @@
 # When claude can't start, the next messages tell it of every one it missed,
 # in order, without a server restart.
 claude-script reply reply_resumed
-exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\n" > hark.toml; ln -s "$HARK_BIN/claude" claude'
+exec sh -c 'printf "path = \"$WORK/claude\"\n" > claude.toml; ln -s "$HARK_BIN/claude" claude'
 server start
 exec hark session new
 exec rm claude

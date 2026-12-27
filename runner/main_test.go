@@ -18,8 +18,8 @@ func TestAStartThatIsNoUseIsRefusedInTheFirstTurnWithoutItsSecrets(t *testing.T)
 	for name, tc := range map[string]struct{ start, want string }{
 		"a field of another type":         {`{"protocol":1,` + contact + `,"token":{"hidden-2":"hidden-3"}}`, "the start from the hark server can't be read at /token"},
 		"a secret where a number belongs": {`{"protocol":1,` + contact + `,"maxOutput":"hidden-2"}`, "the start from the hark server can't be read at /maxOutput"},
-		"a newer version, all different":  {`{"protocol":2,` + contact + `,"token":7,"session":[]}`, "hark speaks runner protocol 1 and the hark server 2: update hark"},
-		"no version":                      {`{` + contact + `}`, "hark speaks runner protocol 1 and the hark server an unknown one: update the hark server"},
+		"a newer version, all different":  {`{"protocol":3,` + contact + `,"token":7,"session":[]}`, "hark speaks runner protocol 2 and the hark server 3: update hark"},
+		"no version":                      {`{` + contact + `}`, "hark speaks runner protocol 2 and the hark server an unknown one: update the hark server"},
 		"a runtime that it hasn't":        {`{"protocol":1,` + contact + `,"runtime":"other"}`, "no runtime other"},
 	} {
 		var logged strings.Builder

@@ -51,6 +51,9 @@ type Config struct {
 	DBFile string
 	// ConfigFile is the server's hark.toml, whose path runners and runs get, empty when it had none.
 	ConfigFile string
+	// ConfigDir is the directory of hark.toml, also when there is none, where the programs that the server starts have
+	// settings files of their own.
+	ConfigDir  string
 	MaxOutput  int64
 	Middleware []protocol.Middleware
 	Env        []string
@@ -88,6 +91,8 @@ type Manager struct {
 	windows map[events.MessageID]sentFrom
 	// runs holds what stops each run that this server started or is ending.
 	runs map[events.RunID]context.CancelCauseFunc
+	// seenConfig has the names of all settings files that were ever seen in ConfigDir.
+	seenConfig []string
 }
 
 type worker struct {
@@ -231,6 +236,7 @@ func Start(ctx context.Context, cfg Config) (*Manager, error) {
 		windows:   map[events.MessageID]sentFrom{},
 		runs:      map[events.RunID]context.CancelCauseFunc{},
 	}
+	m.configFiles()
 	if err := m.adopt(ctx); err != nil {
 		cancel()
 		return nil, err

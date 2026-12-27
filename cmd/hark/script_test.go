@@ -180,6 +180,7 @@ func (s *testServer) start(ts *testscript.TestScript) {
 	if settings.Found {
 		cfg.ConfigFile = filepath.Join(ts.Getenv("WORK"), "hark.toml")
 	}
+	cfg.ConfigDir = ts.Getenv("WORK")
 	cfg.SystemPromptFile = filepath.Join(ts.Getenv("WORK"), config.SystemPromptName)
 	cfg.IdleTimeout = settings.Server.IdleTimeout
 	if s.listen {

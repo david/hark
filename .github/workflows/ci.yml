@@ -34,7 +34,7 @@ jobs:
             echo "$files"
             exit 1
           fi
-      - run: shellcheck release/install.sh
+      - run: shellcheck release/install.sh release/copy-settings.sh
       - run: go build ./...
       - run: go test -race ./...
       - name: go generate leaves git clean

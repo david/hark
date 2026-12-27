@@ -1,8 +1,8 @@
-# A hark.toml that is gone since the server started fails the turns and the
+# A claude.toml that is gone since the server started fails the turns and the
 # compactions, and the error names it. On the defaults, claude could run on
 # another account, in a new conversation. Once the file is back, the next message
 # goes on in the same conversation, with the one that failed.
-exec sh -c 'sed -i "s|WORK|$WORK|" hark.toml'
+exec sh -c 'sed -i "s|WORK|$WORK|" claude.toml'
 claude-script reply reply_resumed compact_manual reply reply_resumed
 server start
 env S=00000000-0000-7000-8000-000000000001
@@ -10,12 +10,12 @@ exec hark session new
 exec sh say.sh first
 stdout '^\[\]$'
 exec sh idle.sh 1
-mv hark.toml away.toml
+mv claude.toml away.toml
 exec sh say.sh second
-stdout '^\[".*/hark.toml is missing, and the hark server had read it when it started: put it back"\]$'
+stdout '^\[".*/claude.toml is missing, and the hark server has seen it: put it back, or make an empty one for the defaults"\]$'
 ! exists $FAKE_CLAUDE_DIR/log/2
 
-mv away.toml hark.toml
+mv away.toml claude.toml
 exec sh say.sh third
 stdout '^\[\]$'
 exec sh resumed.sh 2
@@ -26,13 +26,13 @@ stdout second
 stdout third
 exec sh idle.sh 2
 
-mv hark.toml away.toml
+mv claude.toml away.toml
 exec hark session compact $S
 await $S run-ended
 exec sh -c 'hark events $S --type run-ended | jq -c "[.data.exitCode, .data.stderr]"'
-stdout '^\[1,"error: .*/hark.toml is missing, and the hark server had read it when it started: put it back\\n"\]$'
+stdout '^\[1,"error: .*/claude.toml is missing, and the hark server has seen it: put it back, or make an empty one for the defaults\\n"\]$'
 ! exists $FAKE_CLAUDE_DIR/log/3
-mv away.toml hark.toml
+mv away.toml claude.toml
 exec hark session compact $S
 await $S run-ended 2
 exec sh -c 'hark events $S --type run-ended | tail -n 1 | jq .data.exitCode'
@@ -41,29 +41,29 @@ exec sh resumed.sh 3
 exec grep '^VARIABLE$' $FAKE_CLAUDE_DIR/log/3/env-names
 server stop
 
-# A server that had none runs claude on the defaults, and goes on so when one is
-# created: that counts from its next start.
-rm hark.toml
+# A server that had none runs claude on the defaults. One that is created counts
+# from the next start of a claude, and from then on it has to be there.
+rm claude.toml
 server start
 exec sh -c 'hark session new | jq -r .sessionId > id'
 exec sh -c 'S=$(cat id) sh say.sh hello'
 stdout '^\[\]$'
-exec sh -c 'S=$(cat id); hark run --session $S --after turn-ended -- sh -c "echo config \${HARK_CONFIG-none}"'
-exec sh -c 'for i in $(seq 100); do hark events $(cat id) --type run-ended | grep . && exit; sleep 0.05; done; exit 1'
-stdout 'config none'
-mv broken.toml hark.toml
+exec sh idle.sh 4
+mv broken.toml claude.toml
 exec sh -c 'S=$(cat id) sh say.sh again'
-stdout '^\[\]$'
+stdout '^\[".*/claude.toml: path is blank"\]$'
+rm claude.toml
+exec sh -c 'S=$(cat id) sh say.sh again'
+stdout '^\[".*/claude.toml is missing, and the hark server has seen it: put it back, or make an empty one for the defaults"\]$'
 
 -- compact-go --
 -- hark.toml --
 [server]
 idle-timeout = "100ms"
-[claude]
+-- claude.toml --
 config-dir = "WORK/configured"
 env = { VARIABLE = "value" }
 -- broken.toml --
-[claude]
 path = " "
 -- idle.sh --
 # idle.sh N waits until the Nth claude has ended.

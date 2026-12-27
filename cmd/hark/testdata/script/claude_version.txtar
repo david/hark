@@ -10,6 +10,5 @@ exec cat $FAKE_CLAUDE_DIR/log/1/stdin.jsonl
 stdout '"subtype":"initialize"'
 ! stdout '"type":"user"'
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_VERSION = "2.1.100" }

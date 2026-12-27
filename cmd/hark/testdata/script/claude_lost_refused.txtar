@@ -1,7 +1,7 @@
 # When claude refuses to resume, it gets hark's history as of when the session
 # was opened, with the turn lost before then, and the one lost since after it.
 claude-script reply reply
-exec sh -c 'printf "[claude]\npath = \"$WORK/claude\"\nenv = { FAKE_CLAUDE_REFUSE_RESUME = \"1\" }\n" > hark.toml; ln -s "$HARK_BIN/claude" claude'
+exec sh -c 'printf "path = \"$WORK/claude\"\nenv = { FAKE_CLAUDE_REFUSE_RESUME = \"1\" }\n" > claude.toml; ln -s "$HARK_BIN/claude" claude'
 server start
 exec hark session new
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'

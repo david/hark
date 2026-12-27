@@ -30,8 +30,7 @@ user: to the original
 user: first
 assistant: PELICAN
 user: NOTE | to the fork
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_SAVE_LATE = "1" }
 -- chat.sh --
 # What the Claude session that a hark session is on holds: prompts and replies.

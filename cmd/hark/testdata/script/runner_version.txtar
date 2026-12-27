@@ -8,12 +8,12 @@ cp newer server-protocol
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'one'
 await 00000000-0000-7000-8000-000000000001 turn-ended 1
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
-stdout '"reason":"error","errors":\["hark-claude speaks runner protocol 1 and the hark server 999: update hark-claude"\].*"prompt":"unconfirmed"'
+stdout '"reason":"error","errors":\["hark-claude speaks runner protocol 2 and the hark server 999: update hark-claude"\].*"prompt":"unconfirmed"'
 cp unknown server-protocol
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'two'
 await 00000000-0000-7000-8000-000000000001 turn-ended 2
 exec hark events 00000000-0000-7000-8000-000000000001 --type turn-ended
-stdout '"errors":\["hark-claude speaks runner protocol 1 and the hark server an unknown one: update the hark server"\]'
+stdout '"errors":\["hark-claude speaks runner protocol 2 and the hark server an unknown one: update the hark server"\]'
 
 rm server-protocol
 exec hark message send --session 00000000-0000-7000-8000-000000000001 'three'

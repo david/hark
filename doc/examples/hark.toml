@@ -1,12 +1,10 @@
-# hark's settings, for the server, hark-claude, hark-compactor and hark-titler.
+# hark's settings, for the server, hark-compactor and hark-titler. How Claude
+# Code runs is in claude.toml, next to it.
 # Copy it to ~/.config/hark/hark.toml and uncomment what you want to change:
 # every setting is optional, except the titler's llm, and a commented one shows
 # its default, or an example where the comment says so.
 #
-# A change to [claude] needs no restart: hark-claude, which runs the sessions,
-# reads it for each session anew. But if there was no hark.toml when hark
-# started, it needs one. The others read the file when they start, so restart
-# them after a change:
+# The programs read it when they start, so restart them after a change:
 #   systemctl --user restart hark             # the other two restart with it;
 #                                             # running turns go on
 #   systemctl --user restart hark-compactor
@@ -18,8 +16,7 @@
 #
 # A flag given to a program wins over this file, and so does HARK_SERVER in its
 # environment over socket and server. An unknown key stops only the program
-# whose table it is in; the server's are all but [claude], [compactor] and
-# [titler]. An unknown table stops all of them.
+# whose table it is in; the server's are all but [compactor] and [titler]. An unknown table stops all of them.
 # Paths are absolute; ~ is not expanded.
 
 # hark server run --help has the details of [server].
@@ -57,17 +54,6 @@
 [stream]
 # How often streamed text is recorded.
 #text-flush = "150ms"
-
-# How hark-claude runs Claude Code. A change applies to a session once it has
-# been idle for idle-timeout, and to new ones at once. A mistake here fails the
-# turns, and their error names the setting; hark-claude --help has the details.
-[claude]
-# The claude to run, found on PATH.
-#path = "claude"
-# Its configuration directory (example; by default claude's own).
-#config-dir = "/home/me/.claude"
-# Variables added to its environment (example; none by default).
-#env = { SOME_VARIABLE = "value" }
 
 # When hark-compactor compacts sessions; hark-compactor --help has the details.
 [compactor]

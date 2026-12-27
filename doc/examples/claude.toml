@@ -1,0 +1,17 @@
+# How hark-claude runs Claude Code. Copy it to ~/.config/hark/claude.toml, next
+# to the server's hark.toml, and uncomment what you want to change: every
+# setting is optional, and a commented one shows its default, or an example
+# where the comment says so.
+#
+# No restart is needed: a change applies to a session once it has been idle for
+# the server's idle-timeout, and to new ones at once. A mistake here fails the
+# turns, and their error names the setting, but never its value. So does the
+# file being gone, once the server has seen it: to go back to the defaults, empty
+# it. hark-claude --help has the details.
+
+# The claude to run, found on PATH.
+#path = "claude"
+# Its configuration directory (example; by default claude's own).
+#config-dir = "/home/me/.claude"
+# Variables added to its environment (example; none by default).
+#env = { SOME_VARIABLE = "value" }

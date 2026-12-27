@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -24,7 +23,6 @@ import (
 	"hark/client"
 	"hark/runner/bash"
 	"hark/runner/protocol"
-	"hark/settings"
 )
 
 const (
@@ -76,7 +74,7 @@ func compact(ctx context.Context, id string) (compacted, error) {
 	if runID == "" {
 		return compacted{}, errors.New("hark's server starts this program: use hark session compact ID")
 	}
-	configFile, maxOutput, err := given()
+	at, maxOutput, err := given()
 	if err != nil {
 		return compacted{}, err
 	}
@@ -103,7 +101,7 @@ func compact(ctx context.Context, id string) (compacted, error) {
 	case session.RuntimeSession.ID == "":
 		return compacted{}, fmt.Errorf("session %s has nothing new to compact: the model has answered no turn since it was created, or since its context was last compacted or replaced", id)
 	}
-	runtime, err := launcher(configFile, maxOutput)
+	runtime, err := launcher(at, maxOutput)
 	if err != nil {
 		return compacted{}, err
 	}
@@ -192,7 +190,7 @@ func stream(ctx context.Context, c *client.Client, path string, event func(clien
 
 // launcher launches claude as the server's hark-claude does, from the same settings and environment: any difference in
 // what claude is given could make the copy miss the prompt cache, and pay for the whole conversation again.
-func launcher(configFile string, maxOutput int64) (*claude.Runtime, error) {
+func launcher(at claude.Place, maxOutput int64) (*claude.Runtime, error) {
 	// hark puts its own directory first on the PATH of the commands it runs, but not on claude's.
 	path := filepath.SplitList(os.Getenv("PATH"))
 	if i := slices.IndexFunc(path, holdsHark); i >= 0 {
@@ -200,41 +198,22 @@ func launcher(configFile string, maxOutput int64) (*claude.Runtime, error) {
 			return nil, err
 		}
 	}
-	cfg, err := claude.Load(configFile, claude.Config{MaxOutput: maxOutput})
+	cfg, err := claude.Load(at, claude.Config{MaxOutput: maxOutput})
 	if err != nil {
 		return nil, err
 	}
 	return claude.New(cfg), nil
 }
 
-// given is what the server gives a run: its hark.toml, empty when it had none, and its limit of a command's output. One
-// from before hark-claude, still running after an update, gives only the file's path, also when there is none, so the
-// limit is read from there. Contexts would fill up if nothing could be compacted until it is restarted.
-func given() (configFile string, maxOutput int64, err error) {
-	configFile = os.Getenv("HARK_CONFIG")
-	if limit := os.Getenv(bash.MaxOutputVariable); limit != "" {
-		maxOutput, err = strconv.ParseInt(limit, 10, 64)
-		return configFile, maxOutput, err
+// given is what the server gives a run: where its settings are, and its limit of a command's output.
+func given() (at claude.Place, maxOutput int64, err error) {
+	limit := os.Getenv(bash.MaxOutputVariable)
+	if limit == "" {
+		return at, 0, errors.New("the hark server is older than this program: it has to be restarted")
 	}
-	if configFile == "" {
-		return "", 0, errors.New("the hark server is older than this program: it has to be restarted")
-	}
-	if _, err := os.Stat(configFile); errors.Is(err, fs.ErrNotExist) {
-		return "", bash.DefaultMaxOutput, nil
-	}
-	var keys struct {
-		Middleware any    `toml:"middleware"`
-		MaxOutput  string `toml:"max-output"`
-	}
-	file, err := settings.Read(configFile, true)
-	if err == nil {
-		err = file.Table("bash", &keys, "middleware")
-	}
-	if err != nil || keys.MaxOutput == "" {
-		return configFile, bash.DefaultMaxOutput, err
-	}
-	maxOutput, err = bash.ParseSize(keys.MaxOutput)
-	return configFile, maxOutput, err
+	at = claude.Place{Dir: os.Getenv(bash.ConfigDirVariable), Seen: filepath.SplitList(os.Getenv(bash.ConfigFilesVariable)), HarkTOML: os.Getenv(bash.ConfigVariable)}
+	maxOutput, err = strconv.ParseInt(limit, 10, 64)
+	return at, maxOutput, err
 }
 
 func holdsHark(dir string) bool {

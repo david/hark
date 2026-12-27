@@ -18,8 +18,7 @@ cmp stdout forked.chat
 exec sh -c 'sh say.sh $(cat running) three; hark session show $(cat running) | jq -r .status; ls $FAKE_CLAUDE_DIR/log | wc -l'
 cmp stdout after
 
--- hark.toml --
-[claude]
+-- claude.toml --
 env = { FAKE_CLAUDE_SAVE_LATE = "1" }
 -- after --
 idle

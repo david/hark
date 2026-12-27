@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -179,9 +180,12 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 		env, middleware = bash.SessionEnv(env, asker.String(), token, parentOf(spawner)), m.cfg.Middleware
 	}
 	env = append(env, "HARK_RUN_ID="+r.id.String(), bash.MaxOutputVariable+"="+strconv.FormatInt(m.cfg.MaxOutput, 10))
+	// Where the settings are, not what is in them: that may be secret, and a run's output is recorded.
 	if m.cfg.ConfigFile != "" {
-		// Its path, not what is in it: that may be secret, and a run's output is recorded.
-		env = append(env, "HARK_CONFIG="+m.cfg.ConfigFile)
+		env = append(env, bash.ConfigVariable+"="+m.cfg.ConfigFile)
+	}
+	if m.cfg.ConfigDir != "" {
+		env = append(env, bash.ConfigDirVariable+"="+m.cfg.ConfigDir, bash.ConfigFilesVariable+"="+strings.Join(m.configFiles(), string(os.PathListSeparator)))
 	}
 	request := bash.Request{Command: shellCommand(r.command), Description: "Run a command asked for with hark run"}
 	if asked {
