@@ -55,6 +55,12 @@ func TestAReplyRendersAsMarkdown(t *testing.T) {
 			"● ┌───┬────┐\n  │ a │ bb │\n  ├───┼────┤\n  │ 1 │  2 │\n  └───┴────┘"},
 		{"a table too wide for the width", "| a | b |\n|---|---|\n| 1 | 2 |", 10,
 			"● a | b\n  1 | 2"},
+		{"a narrow cell wraps to one character", "| Description | A |\n|---|---|\n| value | 10 |", 21,
+			"● ┌─────────────┬───┐\n  │ Description │ A │\n  ├─────────────┼───┤\n  │ value       │ 1 │\n  │             │ 0 │\n  └─────────────┴───┘"},
+		{"a character too wide for its cell", "| Description | A |\n|---|---|\n| value | 頁12 |", 21,
+			"● Description | A\n  value | 頁12"},
+		{"a tab in a cell", "| name | id |\n|---|---|\n| abc | a\tb |", 18,
+			"● ┌──────┬───────┐\n  │ name │ id    │\n  ├──────┼───────┤\n  │ abc  │ a   b │\n  └──────┴───────┘"},
 		{"an empty reply", "", 0, "● "},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -75,6 +81,39 @@ func TestATableNarrowerThanItsTextWrapsItsCells(t *testing.T) {
 	}
 	if !strings.Contains(got, "description") || len(lines) < 6 {
 		t.Errorf("the cells didn't wrap:\n%s", got)
+	}
+}
+
+const timeTable = "| key | set | why |\n|---|---|---|\n| utc | off | The time under each message |"
+
+func TestATableKeepsItsTextWhenResized(t *testing.T) {
+	var cache blockCache
+	for width := 10; width <= 60; width++ {
+		got := joined(plain.markdown(timeTable, width, &cache))
+		text := strings.FieldsFunc(got, func(r rune) bool { return strings.ContainsRune(borders+" |\n", r) })
+		if strings.Join(text, "") != "keysetwhyutcoffThetimeundereachmessage" {
+			t.Errorf("at %d, the table lost text:\n%s", width, got)
+		}
+		if width >= 19 && !strings.HasSuffix(got, "┘") {
+			t.Errorf("at %d, no right border:\n%s", width, got)
+		}
+		for line := range strings.SplitSeq(got, "\n") {
+			if ansi.StringWidth(line) > min(width, 43) {
+				t.Errorf("at %d, too wide: %q", width, line)
+			}
+		}
+	}
+}
+
+func TestADoubleClickInYourTableCopiesOneWord(t *testing.T) {
+	for _, width := range []int{20, 41, 44, 60} {
+		m, copied := selecting(t, width, nil)
+		m.events(fromYou(1, "m1", timeTable))
+		x, y := find(t, m, "message")
+		clickCopy(t, m, x, y, 2)
+		if !slices.Equal(*copied, []string{"message"}) {
+			t.Errorf("at %d, double click copied %q", width, *copied)
+		}
 	}
 }
 
