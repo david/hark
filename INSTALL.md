@@ -172,10 +172,11 @@ the server's.
 
 ### hark-titler (server, optional)
 
-Create `hark.toml` as above if there is none, and uncomment the `llm = …` line
-under `[titler]`, which calls Claude's Haiku model:
+Create its settings file, if there is none, with a command that calls Claude's Haiku
+model:
 
 ```sh
+[ -e ~/.config/hark/titler.toml ] || { mkdir -p ~/.config/hark && sed 's/^#llm = /llm = /' ~/.local/share/hark/titler.example.toml > ~/.config/hark/titler.toml; }
 systemctl --user enable --now hark-titler
 sleep 3
 systemctl --user is-active hark-titler    # active
@@ -230,9 +231,9 @@ You are a top-level session: run `hark skill add hark-coordinator` now and follo
 ### Settings (optional)
 
 `~/.local/share/hark` has an example that explains every setting of each file in
-`~/.config/hark`: `hark.example.toml` of `hark.toml`, for the server and `hark-titler`,
-`claude.example.toml` of `claude.toml`, for how Claude Code runs, and `compactor.example.toml`
-of `compactor.toml`. Never edit unit files: an update replaces them.
+`~/.config/hark`: `hark.example.toml` of `hark.toml`, for the server, `claude.example.toml` of
+`claude.toml`, for how Claude Code runs, and those of `compactor.toml` and
+`titler.toml`. Never edit unit files: an update replaces them.
 After a change, restart the program whose settings they are (`hark`: ask) and check
 `systemctl --user is-active` seconds later. `claude.toml` needs no restart, not even
 when it is new, once `hark` itself has been restarted after the update: a session has the
@@ -255,12 +256,12 @@ finish on the version they started with. Do the clients
 before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
 
-**Before installing**, look whether settings have to move: those of Claude Code and
-of `hark-compactor` were once in tables of `hark.toml`, and are now in `claude.toml` and
-`compactor.toml` next to it, without the tables' headings. Once the release is unpacked,
-which is all but the last line of section 3, this copies them. It shows none, as they
-may be secret, and leaves a new file that sets something as it is, so it is safe to
-repeat:
+**Before installing**, look whether settings have to move: those of Claude Code,
+`hark-compactor` and `hark-titler` were once in tables of `hark.toml`, and are now in
+`claude.toml`, `compactor.toml` and `titler.toml` next to it, without the tables'
+headings. Once the release is unpacked, which is all but the last line of section 3, this
+copies them. It shows none, as they may be secret, and leaves a new file that sets
+something as it is, so it is safe to repeat:
 
 ```sh
 "./hark-linux-$arch/copy-settings.sh"
@@ -271,10 +272,10 @@ copies that one by hand, as it tells.
 
 Then install and restart. If settings are left where they aren't read, the installer
 stops before it changes anything, `hark-claude` fails the turns, and the others don't
-start. Keep the old tables for now: turns that ran during the update still read them, and so does an older
-version, should you go back to one. Without them, that one would run Claude on the
-defaults, perhaps on another account, and say nothing. The server warns of the
-tables until they are deleted.
+start. Keep the old tables for now: turns that ran during the update still read them,
+and so does an older version, should you go back to one. Without them, that one would
+run Claude on the defaults, perhaps on another account, and say nothing: put them back
+first. The server warns of the tables until they are deleted.
 
 When you go back to an older version, restart `hark` right after installing it: until
 then, turns may fail with `update hark-claude`.
@@ -305,11 +306,11 @@ the user this to run in their own terminal:
 diff ~/.config/systemd/user/hark.service.old ~/.config/systemd/user/hark.service
 ```
 
-Add those to `hark.toml`, under the program's table: `--flag` → `flag`, `PATH=`
-→ `extra-path`, `HARK_SERVER=` → `socket` (`[server]`) or `server` (the
-others), paths absolute. The user moves secrets (a variable:
+Add those to the program's file: `hark.toml`, under `[server]`, `compactor.toml` or
+`titler.toml`. `--flag` → `flag`, `PATH=` → `extra-path`, `HARK_SERVER=` → `socket` (the
+server) or `server` (the others), paths absolute. The user moves secrets (a variable:
 `systemctl --user edit hark`). Never make a new token if there was one, or
-overwrite a `hark.toml` or `system-prompt.md`.
+overwrite a settings file or `system-prompt.md`.
 
 **Don't start or restart `hark` before they answer:** the new unit lacks those
 settings. The `.old` file is theirs to delete; until then the installer repeats
@@ -343,7 +344,7 @@ $hark session archive "$id"
 
 | Problem | Fix |
 |---|---|
-| `no hark server at …`, or a unit isn't `active` | `journalctl --user -u hark -n 30` (or `-u hark-compactor`, `-u hark-titler`); often a mistake in `hark.toml`. |
+| `no hark server at …`, or a unit isn't `active` | `journalctl --user -u hark -n 30` (or `-u hark-compactor`, `-u hark-titler`); often a mistake in its settings file. |
 | `database or disk is full` in the journal, after an update | Upgrading the database needs free space, at most three times its size. Events are not lost. Ask the user to free some, then, asking first, `systemctl --user reset-failed hark && systemctl --user start hark`. |
 | `hark` crashed or was killed, and won't start | Its running turns wait for it for an hour, so fix the cause and start it. To end them instead, asking first: `systemctl --user kill hark`. |
 | `Found left-over process` or `remains running after unit stopped` in the journal | Nothing is wrong: they are the running turns, which outlive a restart. |
@@ -370,7 +371,7 @@ systemctl --user disable --now hark hark-compactor hark-titler
 rm -f ~/.config/systemd/user/hark{,-compactor,-titler}.service
 systemctl --user daemon-reload
 rm -f ~/.local/bin/hark{,-claude,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
-rm -f ~/.local/share/hark/{installed,{hark,claude,compactor}.example.toml}
+rm -f ~/.local/share/hark/{installed,{hark,claude,compactor,titler}.example.toml}
 ```
 
 Leave `.old` units to the user. On a client, remove `~/.local/bin/hark`,

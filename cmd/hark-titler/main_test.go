@@ -50,30 +50,53 @@ func TestUsageErrors(t *testing.T) {
 }
 
 func TestTheExampleFileHasEverySettingWithItsDefault(t *testing.T) {
-	path := harktest.ExampleSettings(t, "hark.toml")
-	harktest.WantTableKeys(t, path, "titler", options{})
-	got, err := program.Parse([]string{"--config", path}, noFile)
-	if err != nil || !slices.Equal(got.Schedule, program.Defaults().Schedule) || !strings.HasPrefix(got.LLM, "claude -p --model haiku --no-session-persistence ") {
+	path := harktest.ExampleSettings(t, "titler.toml")
+	harktest.WantKeys(t, path, options{})
+	got, err := parseSettings([]string{"--config", path}, noFile)
+	if err != nil || !slices.Equal(got.Schedule, defaults().Schedule) || !strings.HasPrefix(got.LLM, "claude -p --model haiku --no-session-persistence ") {
 		t.Errorf("got %+v, %v", got, err)
 	}
 }
 
-func TestAMistakeInTheTableIsRefused(t *testing.T) {
+func TestAMistakeInTheFileIsRefusedWithoutItsValue(t *testing.T) {
 	for content, want := range map[string]string{
-		"[tilter]\nllm = \"x\"\n":                       "unknown tables tilter: ",
-		"[titler]\nlmm = \"x\"\n":                       "unknown keys titler.lmm\n",
-		"[titler]\nschedule = [1]\n":                    "no command to write the titles with. Add one to hark.toml",
-		"[titler]\nllm = \"x\"\nschedule = [0]\n":       "invalid schedule [0]: want positive turn numbers",
-		"[titler]\nllm = \"x\"\nprompt = \"p.md\"\n":    `"p.md" is not an absolute path`,
-		"[titler]\nllm = \"x\"\nextra-path = [\"b\"]\n": `"b" is not the absolute path of one directory`,
+		"[titler]\nllm = \"hunter2\"\n":             "unknown keys titler, titler.llm\n",
+		"lmm = \"hunter2\"\n":                       "unknown keys lmm\n",
+		"llm = [\"hunter2\"]\n":                     `(last key "llm"): incompatible types`,
+		"schedule = [1]\n":                          "no command to write the titles with. Add one to titler.toml",
+		"llm = \"x\"\nschedule = [0]\n":             "invalid schedule [0]: want positive turn numbers",
+		"llm = \"x\"\nprompt = \"hunter2.md\"\n":    `(last key "prompt"): want an absolute path`,
+		"llm = \"x\"\nextra-path = [\"hunter2\"]\n": "want the absolute path of one directory",
+		"llm = \"hunter2\n":                         "toml: line 1 can't be read, from column ",
 	} {
-		path := t.TempDir() + "/hark.toml"
+		path := t.TempDir() + "/titler.toml"
 		if err := writeFile(path, content); err != nil {
 			t.Fatal(err)
 		}
-		if code, _, stderr := runArgs("--config", path); code != 2 || !strings.Contains(stderr, want) {
+		if code, _, stderr := runArgs("--config", path); code != 2 || !strings.Contains(stderr, want) || strings.Contains(stderr, "hunter2") {
 			t.Errorf("%q: %d %q, want 2 %q", content, code, stderr, want)
 		}
+	}
+}
+
+func TestSettingsThatAreLeftInHarkTOMLAreRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(dir+"/hark", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeFile(dir+"/hark/hark.toml", "[server]\nmodel = 'a mistake\n[titler]\nllm = 'hunter2'\n"); err != nil {
+		t.Fatal(err)
+	}
+	getenv := func(name string) string { return map[string]string{"XDG_CONFIG_HOME": dir}[name] }
+	_, err := parseSettings([]string{"--llm", "x"}, getenv)
+	if want := "the settings in the [titler] table of " + dir + "/hark/hark.toml aren't read any more: move them to " + dir + "/hark/titler.toml, without the heading, or delete the table"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
+	}
+	if err := writeFile(dir+"/hark/titler.toml", "llm = 'y'\n"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := parseSettings(nil, getenv); err != nil || got.LLM != "y" {
+		t.Errorf("got %+v, %v", got, err)
 	}
 }
 

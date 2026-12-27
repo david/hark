@@ -99,7 +99,7 @@ needed=(RELEASE bin/hark bin/hark-tui)
 if [ "$mode" = server ]; then
   programs=()
   for path in "$src"/bin/*; do programs+=("${path##*/}"); done
-  needed+=(copy-settings.sh bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml doc/examples/compactor.toml)
+  needed+=(copy-settings.sh bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml doc/examples/compactor.toml doc/examples/titler.toml)
 fi
 for path in "${needed[@]}"; do
   [ -s "$src/$path" ] || die "$src/$path is missing: run install.sh from a whole unpacked release"
@@ -125,7 +125,7 @@ writable() {
 }
 
 # Each of these programs once had its settings in a table of hark.toml, and refuses to run on what is left there.
-moved=(claude compactor)
+moved=(claude compactor titler)
 
 has_settings() { [ -f "$1" ] && grep -q '^[[:space:]]*[^#[:space:]]' "$1"; }
 
@@ -448,12 +448,14 @@ compactor_why="It must run before the server restarts: hark turns off Claude Cod
 
 # failing NAME STATE prints a step if it is neither running nor stopped.
 failing() {
+  local file=$settings
+  if [ "$1" != hark ]; then file=${settings%/*}/${1#hark-}.toml; fi
   case $2 in
     active | inactive) ;;
     *)
       do_next "$1 is not running: systemd says $2. See why, and fix that first:" \
         "journalctl --user -u $1 -n 20 --no-pager" \
-        "A mistake in $(short "$settings") is a common cause."
+        "A mistake in $(short "$file") is a common cause."
       check=yes
       ;;
   esac
@@ -467,8 +469,9 @@ if [ ${#pending[@]} -gt 0 ]; then
   names=
   for path in "${pending[@]}"; do names+=" $(short "$path")"; done
   do_next "Carry over the settings in what was kept:$names" \
-    "Settings in it, such as flags in ExecStart= or a PATH, no longer apply. Before going on, move to" \
-    "$(short "$settings") only those it lacks; $(short "$share/hark.example.toml") has every setting." \
+    "Settings in it, such as flags in ExecStart= or a PATH, no longer apply. Before going on, move those" \
+    "that are missing there to hark.toml, compactor.toml or titler.toml, as the unit is, in" \
+    "$(short "${settings%/*}"); $(short "$share") has an example of each with every setting." \
     "It may hold secrets: an agent asks the user which to move, without opening it." \
     "The kept file is the user's to delete: this step stays until it is gone."
 fi
@@ -549,7 +552,7 @@ if ! exists "$settings"; then
 fi
 case $(state hark-titler) in '' | inactive) titler= ;; *) titler=yes ;; esac
 if [ -z "$titler" ]; then
-  notes+=("hark-titler, which names sessions, is not running. To use it, set llm in the [titler] table of $(short "$settings"), then: systemctl --user enable --now hark-titler")
+  notes+=("hark-titler, which names sessions, is not running. To use it, set llm in $(short "${settings%/*}/titler.toml"), then: systemctl --user enable --now hark-titler")
 fi
 if [ "$(loginctl show-user "$(id -un)" -P Linger 2>/dev/null || true)" != yes ]; then
   notes+=("hark stops when you log out, unless you run: loginctl enable-linger \"\$(id -un)\"")

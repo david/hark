@@ -116,7 +116,8 @@ client connections are planned.
   `hark-titler`, `hark-compactor`, `hark-claude` and `hark-claude-compact`.
 - Clients of hark (`hark tui`, and later a phone app) build on `client` and
   `client/conversation`, which use only the standard library: no server code
-  and no UI. `hark-tui` uses nothing else from hark, `hark-titler` only `client` and `settings`, `hark-compactor` only `client`, and `hark-worktree` nothing at all.
+  and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
+  `hark-compactor` only `client`, and `hark-worktree` nothing at all.
   The server's code is in the `hark` binary, but the commands that call it use only
   `client` and `events`.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't

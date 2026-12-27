@@ -29,12 +29,14 @@ exec sh copy.sh
 stdout '/claude\.toml has settings already, so it is left as it is$'
 cmp home/.config/hark/claude.toml claude.toml
 cmp home/.config/hark/compactor.toml compactor.toml
+cmp home/.config/hark/titler.toml titler.toml
 exec v1.0.0/install.sh --server
 
 # Tables with nothing in them are fine.
 cp none.toml home/.config/hark/hark.toml
 rm home/.config/hark/claude.toml
 rm home/.config/hark/compactor.toml
+rm home/.config/hark/titler.toml
 exec v1.0.0/install.sh --server
 exec sh copy.sh
 ! stdout .
@@ -91,6 +93,12 @@ path = "/opt/claude"
 idle = "40m"
 [context]
 files = ["A.md"]
+[titler]
+llm = 'my-llm --key hunter2'
+schedule = [
+  1,
+  4,
+]
 -- claude.toml --
 # why
 path = "/opt/claude"
@@ -99,6 +107,12 @@ TOKEN = "hunter2"
 LIST = "[b]"
 -- compactor.toml --
 idle = "40m"
+-- titler.toml --
+llm = 'my-llm --key hunter2'
+schedule = [
+  1,
+  4,
+]
 -- empty.toml --
 # path = "claude"
 -- none.toml --

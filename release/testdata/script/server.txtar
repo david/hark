@@ -20,6 +20,7 @@ cmp home/.config/systemd/user/hark-titler.service v1.0.0/doc/examples/hark-title
 ! exists home/.agents v1.0.0/skills
 cmp home/.local/share/hark/hark.example.toml v1.0.0/doc/examples/hark.toml
 cmp home/.local/share/hark/compactor.example.toml v1.0.0/doc/examples/compactor.toml
+cmp home/.local/share/hark/titler.example.toml v1.0.0/doc/examples/titler.toml
 cmp home/.local/share/hark/claude.example.toml v1.0.0/doc/examples/claude.toml
 ! exists home/.config/hark
 ! grep FORBIDDEN systemd/calls

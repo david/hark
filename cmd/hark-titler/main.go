@@ -17,23 +17,12 @@ import (
 	"text/template"
 
 	"hark/client"
-	"hark/settings"
 )
 
 //go:embed prompt.md
 var builtinPrompt string
 
 const label = "hark-titler"
-
-type options struct {
-	Server      settings.Server `toml:"server"`
-	LLM         string          `toml:"llm"`
-	Schedule    schedule        `toml:"schedule"`
-	Prompt      settings.File   `toml:"prompt"`
-	State       settings.File   `toml:"state"`
-	ExtraPath   []settings.Dir  `toml:"extra-path"`
-	printPrompt bool
-}
 
 type schedule []int
 
@@ -45,19 +34,6 @@ func (s *schedule) Set(raw string) error {
 
 func (s *schedule) String() string { return fmt.Sprint(*s) }
 
-var program = settings.Program[options]{
-	Table:    "titler",
-	Defaults: func() options { return options{Schedule: schedule{1, 2, 4, 8}} },
-	Flags: func(fs *flag.FlagSet, opts *options) {
-		fs.StringVar(&opts.LLM, "llm", opts.LLM, "")
-		fs.Var(&opts.Schedule, "schedule", "")
-		fs.StringVar((*string)(&opts.Prompt), "prompt", string(opts.Prompt), "")
-		fs.StringVar((*string)(&opts.State), "state", string(opts.State), "")
-		fs.BoolVar(&opts.printPrompt, "print-prompt", false, "")
-	},
-	Check: check,
-}
-
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -65,7 +41,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, getenv func(string) string, stdout, stderr io.Writer) int {
-	opts, err := program.Parse(args, getenv)
+	opts, err := parseSettings(args, getenv)
 	if errors.Is(err, flag.ErrHelp) {
 		fmt.Fprint(stdout, help)
 		return 0
@@ -91,8 +67,6 @@ func run(ctx context.Context, args []string, getenv func(string) string, stdout,
 
 func check(opts options) error {
 	switch {
-	case opts.printPrompt:
-		return nil
 	case strings.TrimSpace(opts.LLM) == "":
 		return errors.New(noLLM)
 	case len(opts.Schedule) == 0 || slices.Min(opts.Schedule) < 1:
@@ -103,10 +77,9 @@ func check(opts options) error {
 
 const (
 	wantSchedule = "want positive turn numbers, such as 1,2,4,8"
-	noLLM        = `no command to write the titles with. Add one to hark.toml, or give it as --llm CMD:
-  [titler]
+	noLLM        = `no command to write the titles with. Add one to titler.toml, or give it as --llm CMD:
   llm = 'claude -p --model haiku'
-doc/examples/hark.toml in hark's repository has one that stays apart from your Claude Code use.`
+doc/examples/titler.toml in hark's repository has one that stays apart from your Claude Code use.`
 )
 
 func parseSchedule(raw string) ([]int, error) {
@@ -122,7 +95,7 @@ func parseSchedule(raw string) ([]int, error) {
 }
 
 func newTitler(opts options, getenv func(string) string, stdout, stderr io.Writer) (*titler, error) {
-	if err := settings.ExtendPath(opts.ExtraPath); err != nil {
+	if err := extendPath(opts.ExtraPath); err != nil {
 		return nil, err
 	}
 	getenv, err := client.ClientEnv(getenv, string(opts.Server))

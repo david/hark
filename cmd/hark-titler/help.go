@@ -17,11 +17,12 @@ hark-titler (the session-titled event's client). A title set by anyone else,
 such as the user or a spawner, is never changed. Killed and archived sessions are skipped. If CMD's
 title is the current one, nothing is recorded.
 
-Settings are the flags below, or the same names without the dashes in the
-[titler] table of hark.toml, with schedule as a list, [1, 2, 4, 8], and
-absolute paths; a flag wins over the file. The file is read at start: restart
-to apply a change. A mistake in the table, or a table no program knows, is
-refused; mistakes inside the other tables are ignored. doc/examples/hark.toml has the whole table. It also takes
+Settings are the flags below, or the same names without the dashes in
+titler.toml, with schedule as a list, [1, 2, 4, 8], and absolute paths; a flag
+wins over the file. It is read at start: restart to apply a change. A mistake in
+it is refused, and so are settings that are left in a [titler] table of
+hark.toml, where they once were. doc/examples/titler.toml has every setting. It
+also takes
 
   server = "http://100.x.y.z:7070"   the server, when HARK_SERVER isn't set
   extra-path = ["/abs/bin"]          directories added at the end of CMD's PATH
@@ -40,7 +41,9 @@ refused; mistakes inside the other tables are ignored. doc/examples/hark.toml ha
   --state FILE     where the position of the last event handled is kept.
                    Default: $XDG_STATE_HOME/hark/titler.pos (else
                    ~/.local/state/hark/titler.pos).
-  --config FILE    the hark.toml to read (default as for hark server run).
+  --config FILE    the file to read instead of
+                   $XDG_CONFIG_HOME/hark/titler.toml, else
+                   ~/.config/hark/titler.toml.
   --print-prompt   print the built-in prompt template and exit.
 
 The prompt is a Go text/template with these fields:
@@ -61,5 +64,5 @@ token is the systemd credential hark-server-token. Each title it sets prints a l
 {"sessionId","turn","title"}; logs go to stderr. It exits on SIGINT or
 SIGTERM, and with status 1 when the server can't be reached at start or a
 request fails, so a service manager restarts it from the saved position.
-Usage errors, and mistakes in hark.toml, exit 2.
+Usage errors, and mistakes in the file, exit 2.
 `

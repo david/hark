@@ -1,0 +1,33 @@
+# How hark-titler names sessions. Copy it to ~/.config/hark/titler.toml and
+# uncomment what you want to change: every setting but llm is optional, and a
+# commented one shows its default, or an example where the comment says so. A
+# flag given to hark-titler wins over this file, and so does HARK_SERVER in its
+# environment over server. Paths are absolute; ~ is not expanded. hark-titler
+# --help has the details.
+#
+# It reads the file when it starts, so restart it after a change. A second
+# later, see that it took the file, as a restart succeeds even when it goes on
+# to refuse its settings; the journal has the error:
+#   systemctl --user restart hark-titler
+#   systemctl --user is-active hark-titler
+#   journalctl --user -u hark-titler -n 5
+
+# Required, with no default: any command that reads the prompt on stdin and
+# prints a title. This one needs claude on PATH and logged in. Its flags keep
+# each call apart from your Claude Code use: no transcript, settings, hooks,
+# MCP servers, tools or skills, and a short system prompt in place of Claude
+# Code's own, about 3,000 tokens. Not --bare: it never reads the OAuth login,
+# so a subscription can't use it.
+#llm = 'claude -p --model haiku --no-session-persistence --setting-sources= --strict-mcp-config --tools "" --disable-slash-commands --system-prompt "You write short titles. Output only the title."'
+# The completed turns to title a session at.
+#schedule = [1, 2, 4, 8]
+# Examples: the defaults are ~/.config/hark/titler.md if it exists, else the
+# built-in prompt, and ~/.local/state/hark/titler.pos.
+#prompt = "/home/me/.config/hark/titler.md"
+#state = "/home/me/.local/state/hark/titler.pos"
+# Directories added at the end of PATH for llm (example; none by default).
+#extra-path = ["/home/linuxbrew/.linuxbrew/bin"]
+# A server on another machine (example; by default this machine's socket). Its
+# token is a systemd credential, which takes systemd 258 or later: see
+# hark-titler.service.
+#server = "http://100.x.y.z:7070"

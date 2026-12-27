@@ -494,7 +494,7 @@ func TestUsesTheConfiguredPrompt(t *testing.T) {
 }
 
 // As the example unit runs it: no flags, the token in a credential, and a server reached over HTTP that wants it.
-func TestRunsFromItsTableAndTheCredentialAlone(t *testing.T) {
+func TestRunsFromItsFileAndTheCredentialAlone(t *testing.T) {
 	h := newHarness(t)
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer cred-secret" {
@@ -513,10 +513,8 @@ func TestRunsFromItsTableAndTheCredentialAlone(t *testing.T) {
 	t.Setenv("CREDENTIALS_DIRECTORY", h.dir)
 	t.Setenv("HARK_SERVER_TOKEN", "env-secret")
 	h.env = map[string]string{"HARK_SERVER": "", "CREDENTIALS_DIRECTORY": h.dir}
-	h.write("config/hark/hark.toml", `[server]
-modle = "a typo of the server's"
-[titler]
-llm = "my-script; echo \"$PATH ${HARK_SERVER_TOKEN-unset} ${CREDENTIALS_DIRECTORY-unset}\" > `+h.path("llm/env")+`"
+	h.write("config/hark/hark.toml", "modle = a typo of the server's\n")
+	h.write("config/hark/titler.toml", `llm = "my-script; echo \"$PATH ${HARK_SERVER_TOKEN-unset} ${CREDENTIALS_DIRECTORY-unset}\" > `+h.path("llm/env")+`"
 schedule = [2]
 server = "`+front.URL+`"
 extra-path = ["`+h.path("llm")+`"]
