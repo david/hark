@@ -24,7 +24,7 @@ const BinVariable = "HARK_TEST_BIN"
 
 // programs are all wanted, also by a test that starts only some: what is missing here would be looked for on PATH, which
 // may have the real one.
-var programs = []string{"testserver", "hark"}
+var programs = []string{"testserver", "hark", "hark-claude", "hark-claude-compact", "claude"}
 
 // Bin returns the directory of the programs that tests start. Without them the test fails.
 func Bin(t testing.TB) string {
@@ -176,11 +176,7 @@ func Open(dir string) (*Server, error) {
 	if s.log, err = os.OpenFile(filepath.Join(dir, ".server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
 		return nil, err
 	}
-	s.cmd = exec.Command(filepath.Join(bin, "testserver"), dir)
-	s.cmd.Env = append(os.Environ(), "PATH="+Path(bin))
-	if _, set := os.LookupEnv("GORACE"); !set {
-		s.cmd.Env = append(s.cmd.Env, noRaceExitSleep)
-	}
+	s.cmd = command(bin, "testserver", dir)
 	s.cmd.Stderr = s.log
 	out, err := s.cmd.StdoutPipe()
 	if err == nil {
@@ -296,10 +292,19 @@ func WaitReady(socket string, stopped <-chan struct{}) error {
 	}
 }
 
+func command(bin, program string, args ...string) *exec.Cmd {
+	cmd := exec.Command(filepath.Join(bin, program), args...)
+	cmd.Env = append(os.Environ(), "PATH="+Path(bin))
+	if _, set := os.LookupEnv("GORACE"); !set {
+		cmd.Env = append(cmd.Env, noRaceExitSleep)
+	}
+	return cmd
+}
+
 // Output runs one of the programs that tests start and returns what it prints.
 func Output(t testing.TB, program string, args ...string) string {
 	t.Helper()
-	out, err := exec.Command(filepath.Join(Bin(t), program), args...).Output()
+	out, err := command(Bin(t), program, args...).Output()
 	if err != nil {
 		t.Fatalf("%s %s: %v", program, strings.Join(args, " "), err)
 	}

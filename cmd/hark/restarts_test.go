@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/claude/claudetest"
 	"hark/client/clienttest"
 )
 
@@ -120,7 +121,7 @@ func newPlan(seed uint64, workers, turns int) *plan {
 		p.script[name] = strings.Join(script, "\n---\n")
 	}
 
-	recorded, err := os.ReadFile(filepath.Join(fixtures, "echo.jsonl"))
+	recorded, err := claudetest.Fixture("echo")
 	if err != nil {
 		panic(err)
 	}

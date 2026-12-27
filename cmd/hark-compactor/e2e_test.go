@@ -18,23 +18,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/rogpeppe/go-internal/testscript"
-
-	"hark/claude/claudetest"
-	"hark/claude/compact"
 	"hark/client"
 	"hark/client/clienttest"
-	"hark/harktest"
-	"hark/harktest/servertest"
-	"hark/server"
 )
 
 const waitTimeout = 30 * time.Second
-
-func TestMain(m *testing.M) {
-	clienttest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec, "claude": claudetest.Main, "hark-claude": claudetest.HarkClaude, "hark-claude-compact": compact.Main})
-}
 
 type buffer struct {
 	mu sync.Mutex
@@ -53,10 +41,12 @@ func (b *buffer) String() string {
 	return b.b.String()
 }
 
-// clock is shared by the server and the compactor, and only moves when a test says so.
+// clock is the compactor's and the server's, if there is one, and only moves when a test says so.
 type clock struct {
-	mu  sync.Mutex
-	now time.Time
+	t      *testing.T
+	server *clienttest.Server
+	mu     sync.Mutex
+	now    time.Time
 }
 
 func (c *clock) Now() time.Time {
@@ -66,6 +56,13 @@ func (c *clock) Now() time.Time {
 }
 
 func (c *clock) advance(d time.Duration) {
+	c.t.Helper()
+	// The server's first, so that what the compactor asks for never comes from the server's future.
+	if c.server != nil {
+		if err := c.server.Advance(d); err != nil {
+			c.t.Fatal(err)
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = c.now.Add(d)
@@ -88,44 +85,21 @@ type harness struct {
 	compactor *running
 }
 
-// A short directory keeps the socket path under 100 bytes.
 func newHarness(t *testing.T, scripts ...string) *harness {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "hc")
-	if err != nil {
+	s := clienttest.New(t, clienttest.Dir(t))
+	h := &harness{t: t, dir: s.Dir, socket: s.Socket, clock: &clock{t: t, server: s, now: clienttest.Epoch}}
+	if err := os.Mkdir(h.path("fake"), 0o700); err != nil {
 		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	h := &harness{t: t, dir: dir, clock: &clock{now: harktest.Start}}
-	for _, sub := range []string{"home", "fake"} {
-		if err := os.Mkdir(h.path(sub), 0o700); err != nil {
-			t.Fatal(err)
-		}
 	}
 	h.write("fake/script.jsonl", strings.Join(scripts, ""))
-	cfg := servertest.Config(dir, harktest.IDs(), h.clock.Now)
 	// What compacts a session takes its settings from the file.
-	h.write("claude.toml", fmt.Sprintf("path = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", filepath.Join(filepath.Dir(cfg.HarkPath), "claude"), h.path("fake/config"), h.path("fake")))
-	cfg.ConfigDir = h.dir
-	h.socket = cfg.Socket
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	var serverErr error
-	go func() {
-		serverErr = server.Run(ctx, cfg)
-		close(stopped)
-	}()
-	t.Cleanup(func() {
-		cancel()
-		<-stopped
-		if serverErr != nil {
-			t.Errorf("server: %v", serverErr)
-		}
-	})
-	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
+	h.write("claude.toml", fmt.Sprintf("path = %q\nconfig-dir = %q\nenv = { FAKE_CLAUDE_DIR = %q }\n", filepath.Join(clienttest.Bin(t), "claude"), h.path("fake/config"), h.path("fake")))
+	if err := s.Start(clienttest.Options{Clock: clienttest.StillClock}); err != nil {
 		t.Fatal(err)
 	}
-	if h.c, err = client.New(cfg.Socket, "test", "", ""); err != nil {
+	var err error
+	if h.c, err = client.New(s.Socket, "test", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	return h
@@ -133,11 +107,7 @@ func newHarness(t *testing.T, scripts ...string) *harness {
 
 func fixture(t *testing.T, name string) string {
 	t.Helper()
-	data, err := os.ReadFile("../hark/testdata/claude/" + name + ".jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
+	return clienttest.Output(t, "claude", "fixture", name)
 }
 
 // answer is a turn that answers at once with a context of that many tokens, of a window of 1,000,000.
@@ -539,7 +509,7 @@ func TestSkipsKilledAndArchivedSessionsAndOtherRuntimes(t *testing.T) {
 	h.wantQuiet()
 }
 
-// fakeServer has one session, whose last turn ended at harktest.Start, and answers every request to compact it alike.
+// fakeServer has one session, whose last turn ended at clienttest.Epoch, and answers every request to compact it alike.
 type fakeServer struct {
 	spawnedBy string
 	context   int
@@ -555,8 +525,8 @@ func (f *fakeServer) harness(t *testing.T) *harness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	h := &harness{t: t, dir: dir, socket: filepath.Join(dir, "s.sock"), clock: &clock{now: harktest.Start}}
-	at := harktest.Start.Format(time.RFC3339)
+	h := &harness{t: t, dir: dir, socket: filepath.Join(dir, "s.sock"), clock: &clock{t: t, now: clienttest.Epoch}}
+	at := clienttest.Epoch.Format(time.RFC3339)
 	event := func(w http.ResponseWriter, position int, name, data string) {
 		fmt.Fprintf(w, "id: %d\ndata: {\"position\":%d,\"type\":\"%s.v1\",\"data\":%s,\"recordedAt\":\"%s\"}\n\n", position, position, name, data, at)
 	}

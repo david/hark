@@ -9,7 +9,8 @@ bin=$PWD/.hark/test-bin
 mkdir -p "$bin"
 new=$(mktemp -d "$bin/new.XXXXXX")
 trap 'rm -rf "$new"' EXIT
-go build -race -buildvcs=false -o "$new/" ./cmd/hark ./harktest/testserver
+go build -race -buildvcs=false -o "$new/" ./cmd/hark ./cmd/hark-claude-compact \
+  ./harktest/testserver ./claude/claudetest/claude ./claude/claudetest/hark-claude
 # The directory's name is a sum of the programs. So when one changes, HARK_TEST_BIN does, and go test, which can't see
 # what a test starts, doesn't give the result of an earlier run.
 sum=$(cd "$new" && sha256sum -- * | sha256sum | cut -c 1-16)

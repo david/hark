@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"hark/client"
+	"hark/client/clienttest"
 )
 
 func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
@@ -16,15 +17,11 @@ func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
 	t.Setenv("WORK", s.dir)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
-	var script []byte
+	script := ""
 	for _, name := range []string{"reply", "compact_manual", "wait_go", "reply_resumed"} {
-		data, err := os.ReadFile(filepath.Join("../hark/testdata/claude", name+".jsonl"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		script = append(script, data...)
+		script += clienttest.Output(t, "claude", "fixture", name)
 	}
-	if err := os.WriteFile(filepath.Join(s.dir, "script.jsonl"), script, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(s.dir, "script.jsonl"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	touch := func(name string) {
@@ -83,11 +80,8 @@ func TestTheWindowShowsAReplacedContextAndNoneOfTheTextsTheModelGets(t *testing.
 	s := startServer(t, false)
 	t.Setenv("FAKE_CLAUDE_DIR", s.dir)
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(s.dir, "claude-config"))
-	reply, err := os.ReadFile("../hark/testdata/claude/reply.jsonl")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(s.dir, "script.jsonl"), append(reply, reply...), 0o600); err != nil {
+	reply := clienttest.Output(t, "claude", "fixture", "reply")
+	if err := os.WriteFile(filepath.Join(s.dir, "script.jsonl"), []byte(reply+reply), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c := s.client()

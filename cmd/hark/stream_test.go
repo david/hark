@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/claude/claudetest"
 	"hark/client"
 	"hark/client/clienttest"
 	"hark/harktest"
@@ -38,7 +39,7 @@ func serveFakeClaude(t *testing.T, fixtures ...string) string {
 	fake := filepath.Join(dir, "fake")
 	var script []byte
 	for _, name := range fixtures {
-		data, err := os.ReadFile(filepath.Join("testdata/claude", name+".jsonl"))
+		data, err := claudetest.Fixture(name)
 		if err != nil {
 			t.Fatal(err)
 		}

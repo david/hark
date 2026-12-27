@@ -28,7 +28,7 @@ func newFakeRuntime(t *testing.T, env ...string) fakeRuntime {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reply, err := os.ReadFile("../cmd/hark/testdata/claude/reply.jsonl")
+	reply, err := os.ReadFile("claudetest/testdata/claude/reply.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

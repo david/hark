@@ -1,19 +1,41 @@
 package claudetest
 
 import (
+	"bytes"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"hark/claude"
+	"hark/runner/protocol"
 )
 
 // LinesVariable names a file that gets a copy of all that claude writes, for recording fixtures.
 const LinesVariable = "HARK_TEST_CLAUDE_LINES"
 
-// HarkClaude is a hark-claude for tests, which never runs a claude that is only on PATH, as that may be the real one.
+// HarkClaude is a hark-claude for tests, which never runs a claude that is only on PATH, as that may be the real one. It
+// takes the server's version of the protocol from the file $WORK/server-protocol, if there is one, as if it were of
+// another version than the server.
 func HarkClaude() {
+	if version, err := os.ReadFile(filepath.Join(os.Getenv("WORK"), "server-protocol")); err == nil && slices.Equal(os.Args[1:], []string{protocol.Command}) {
+		start, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			panic(err)
+		}
+		r, w, err := os.Pipe()
+		if err != nil {
+			panic(err)
+		}
+		os.Stdin = r
+		go func() {
+			w.Write(bytes.Replace(start, []byte(fmt.Sprintf(`"protocol":%d`, protocol.Version)), []byte(`"protocol":`+strings.TrimSpace(string(version))), 1))
+			w.Close()
+		}()
+	}
 	cfg := claude.Config{Path: fakeOnPath(), InterruptGrace: time.Second}
 	if lines := os.Getenv(LinesVariable); lines != "" {
 		cfg.Tee, cfg.InterruptGrace = lines, 0

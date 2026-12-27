@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"database/sql"
 	"flag"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"math/rand/v2"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -25,35 +23,13 @@ import (
 	"hark/client/clienttest"
 	"hark/events"
 	"hark/harktest/servertest"
-	"hark/runner/protocol"
 )
 
 var update = flag.Bool("update", false, "update the testscript files from the actual output")
 
 func TestMain(m *testing.M) {
 	clienttest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": main, "hark-claude": harkClaude, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
-}
-
-// harkClaude takes the server's version of the protocol from the file $WORK/server-protocol, if there is one, as if it
-// were of another version than the server.
-func harkClaude() {
-	if version, err := os.ReadFile(filepath.Join(os.Getenv("WORK"), "server-protocol")); err == nil && slices.Equal(os.Args[1:], []string{protocol.Command}) {
-		start, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			panic(err)
-		}
-		r, w, err := os.Pipe()
-		if err != nil {
-			panic(err)
-		}
-		os.Stdin = r
-		go func() {
-			w.Write(bytes.Replace(start, []byte(fmt.Sprintf(`"protocol":%d`, protocol.Version)), []byte(`"protocol":`+strings.TrimSpace(string(version))), 1))
-			w.Close()
-		}()
-	}
-	claudetest.HarkClaude()
+	testscript.Main(m, map[string]func(){"hark": main, "hark-claude": claudetest.HarkClaude, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
 }
 
 func TestScript(t *testing.T) {
@@ -197,7 +173,7 @@ func oldDBCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) != 1 {
 		ts.Fatalf("usage: old-db NAME")
 	}
-	dump, err := os.ReadFile(filepath.Join(filepath.Dir(fixtures), args[0]+".sql"))
+	dump, err := os.ReadFile(filepath.Join(testdata, args[0]+".sql"))
 	ts.Check(err)
 	sqlCmd(ts, false, []string{strings.ReplaceAll(string(dump), "$WORK", ts.Getenv("WORK"))})
 }
@@ -208,7 +184,7 @@ func claudeScriptCmd(ts *testscript.TestScript, neg bool, args []string) {
 	}
 	var script []byte
 	for _, name := range args {
-		data, err := os.ReadFile(filepath.Join(fixtures, name+".jsonl"))
+		data, err := claudetest.Fixture(name)
 		ts.Check(err)
 		script = append(script, data...)
 	}
@@ -217,7 +193,7 @@ func claudeScriptCmd(ts *testscript.TestScript, neg bool, args []string) {
 	ts.Check(os.WriteFile(filepath.Join(dir, "script.jsonl"), script, 0o600))
 }
 
-var fixtures, _ = filepath.Abs("testdata/claude")
+var testdata, _ = filepath.Abs("testdata")
 
 // pngCmd writes a W×H PNG: one colour, or noise, which compresses so badly that it stays big.
 func pngCmd(ts *testscript.TestScript, neg bool, args []string) {
