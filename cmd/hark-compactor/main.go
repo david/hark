@@ -100,7 +100,7 @@ func check(opts options) error {
 }
 
 func newCompactor(opts options, getenv func(string) string, stdout, stderr io.Writer) (*compactor, error) {
-	getenv, err := settings.ClientEnv(getenv, opts.Server)
+	getenv, err := client.ClientEnv(getenv, string(opts.Server))
 	if err != nil {
 		return nil, err
 	}

@@ -125,7 +125,7 @@ func newTitler(opts options, getenv func(string) string, stdout, stderr io.Write
 	if err := settings.ExtendPath(opts.ExtraPath); err != nil {
 		return nil, err
 	}
-	getenv, err := settings.ClientEnv(getenv, opts.Server)
+	getenv, err := client.ClientEnv(getenv, string(opts.Server))
 	if err != nil {
 		return nil, err
 	}

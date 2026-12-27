@@ -78,7 +78,7 @@ client connections are planned.
 | Area | Where |
 |---|---|
 | The CLI and its help | `cmd/hark` |
-| HTTP API, SSE, socket and TCP, auth | `server`, `client` |
+| HTTP API, SSE, socket and TCP, auth, the token credential | `server`, `client` |
 | A session's events as a conversation, for every client | `client/conversation` |
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
@@ -92,7 +92,7 @@ client connections are planned.
 | The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
 | `hark.toml`: the server's tables | `config` |
-| A program's own table of `hark.toml` under its flags, the token credential | `settings` |
+| A program's own table of `hark.toml` under its flags | `settings` |
 | Skills shipped with hark; copied by hand to `~/.agents/skills`, and in no release | `skills` |
 | The systemd user units, and an example `hark.toml` and `tui.toml` with every setting | `doc/examples` |
 | `hark tui` | `cmd/hark-tui` |

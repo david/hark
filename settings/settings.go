@@ -16,11 +16,6 @@ import (
 	"github.com/BurntSushi/toml"
 )
 
-const (
-	CredentialsDirectory = "CREDENTIALS_DIRECTORY"
-	TokenCredential      = "hark-server-token"
-)
-
 // The top-level tables of hark.toml. Each program checks its own, and ProgramTables are those that the server doesn't.
 var (
 	ServerTables  = []string{"server", "bash", "context", "stream"}
@@ -172,45 +167,6 @@ func (f *Tables) Empty() bool { return len(f.tables) == 0 }
 
 // Has says whether the file sets the key of the table.
 func (f *Tables) Has(table, key string) bool { return f.meta.IsDefined(table, key) }
-
-// ClientEnv is getenv for a client of the server: HARK_SERVER falls back to the file's server, and HARK_SERVER_TOKEN
-// to the systemd credential.
-func ClientEnv(getenv func(string) string, server Server) (func(string) string, error) {
-	token, err := Token(getenv)
-	if err != nil {
-		return nil, err
-	}
-	return func(name string) string {
-		value := getenv(name)
-		switch {
-		case name == "HARK_SERVER" && value == "":
-			return string(server)
-		case name == "HARK_SERVER_TOKEN":
-			return token
-		}
-		return value
-	}, nil
-}
-
-// Token is HARK_SERVER_TOKEN, else the systemd credential's, else empty. A blank one counts as none.
-func Token(getenv func(string) string) (string, error) {
-	if token := getenv("HARK_SERVER_TOKEN"); strings.TrimSpace(token) != "" {
-		return token, nil
-	}
-	dir := getenv(CredentialsDirectory)
-	if dir == "" {
-		return "", nil
-	}
-	data, err := os.ReadFile(filepath.Join(dir, TokenCredential))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	// The example units' credential is a lone newline when there is no credential file.
-	if strings.TrimSpace(string(data)) == "" {
-		return "", nil
-	}
-	return strings.TrimRight(string(data), "\r\n"), nil
-}
 
 // ExtendPath adds dirs at the end of this process's PATH, which the commands it runs inherit.
 func ExtendPath(dirs []Dir) error {

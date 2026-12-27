@@ -21,7 +21,6 @@ import (
 	"unicode/utf8"
 
 	"hark/client"
-	"hark/settings"
 )
 
 const (
@@ -259,7 +258,7 @@ func (t *titler) ask(ctx context.Context, prompt []byte) (string, error) {
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return name == "HARK_SERVER_TOKEN" || name == "HARK_SESSION_TOKEN" || name == settings.CredentialsDirectory
+		return name == "HARK_SERVER_TOKEN" || name == "HARK_SESSION_TOKEN" || name == client.CredentialsDirectory
 	})
 	out, err := cmd.Output()
 	if ctx.Err() == context.DeadlineExceeded {
