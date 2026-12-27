@@ -1,0 +1,6 @@
+# hark --help lists the programs for Claude Code, each with the first line of its
+# own --help.
+env PATH=$HARK_BIN
+exec hark --help
+stdout '^  claude    run sessions on Claude Code. Only the hark server starts it, one for each session$'
+stdout '^  claude-compact compact a session on Claude Code, with its /compact; hark session compact runs it$'

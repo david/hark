@@ -1,6 +1,6 @@
 //go:build local
 
-package main
+package claudetest_test
 
 import (
 	"encoding/json/v2"

@@ -9,7 +9,8 @@ respect: the principles, the map, the invariants, the decisions whose reasons
 must not be lost, and the terms.
 
 What hark does is stated by the end-to-end tests
-(`cmd/hark/testdata/script`, `cmd/hark-worktree/testdata/script`, `cmd/hark-schedule/testdata/script`,
+(`cmd/hark/testdata/script`, `claude/claudetest/testdata/script`,
+`cmd/hark-worktree/testdata/script`, `cmd/hark-schedule/testdata/script`,
 `cmd/hark-titler/e2e_test.go`, `cmd/hark-compactor/e2e_test.go`, `release/testdata/script`) and by
 each command's `--help`, which is complete. Planned work is in GitHub issues
 (github.com/david/hark/issues).
@@ -103,7 +104,7 @@ client connections are planned.
 | The release archives, their licences, and the installer in them, `install.sh` | `release` |
 | Test helpers of the server's own tests: servers, stores | `harktest` |
 | Test helpers of all others: a server in a program of its own, and how to start it | `client/clienttest`, `harktest/testserver` |
-| Test helpers: the fake `claude`, and a `hark-claude` that finds no other | `claude/claudetest` |
+| The fake `claude`, a `hark-claude` that finds no other, and the end-to-end tests with them | `claude/claudetest` |
 
 ### Language and binary
 
@@ -330,19 +331,24 @@ the network. It covers:
 1. sessions on the scripted runtime (`session new --runtime scripted
    --script FILE`);
 2. command logic, as pure unit tests;
-3. end-to-end CLI tests with testscript, in `cmd/hark/testdata/script` and
-   `cmd/hark-worktree/testdata/script`;
+3. end-to-end CLI tests with testscript, in `cmd/hark/testdata/script`,
+   `claude/claudetest/testdata/script` and `cmd/hark-worktree/testdata/script`;
 4. middleware tests;
 5. the Claude Code adapter against a fake `claude` (`claude/claudetest`);
-   a server in a test starts real runners, from the test's own binary, but
-   `loop`'s unit tests run them in-process. `restarts_test.go` in `cmd/hark` kills
-   and restarts a server at random moments, and compares the logs with those of
-   one left alone; `HARK_RESTARTS=500 go test ./cmd/hark -run Restarts -timeout
-   60m` does so for longer;
+   a server in a test starts real runners, but `loop`'s unit tests run them
+   in-process. `restarts_test.go` there kills and restarts a server at random
+   moments, and compares the logs with those of one left alone;
+   `HARK_RESTARTS=500 ./check ./claude/claudetest -run Restarts -timeout 60m`
+   does so for longer;
 6. the TUI, with teatest.
 
-Opt-in: a local model (`go test -tags local`) and live Claude (`go test -tags
-live`).
+Opt-in: a local model (`./check -tags local ./claude/claudetest`) and live Claude
+(`-tags live`).
+
+The server's own tests start no other project's program. The tests of the
+others start the server, as they would be tested only against an imitation
+otherwise, but never link it: they start `testserver` with `client/clienttest`.
+A test may start only programs that are nearer to the server than its own.
 
 ## Terms
 

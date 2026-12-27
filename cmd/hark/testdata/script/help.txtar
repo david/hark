@@ -1,6 +1,9 @@
 # hark --help is the first of three levels an agent reads: one line per group,
 # then hark GROUP --help, then hark GROUP CMD --help with the whole contract.
-env PATH=$HARK_BIN
+# The programs next to it are of other projects, so there are others in their place.
+chmod 755 programs/hark-claude
+chmod 755 programs/hark-claude-compact
+env PATH=$HARK_BIN:$WORK/programs
 exec hark --help
 cmp stdout help.txt
 exec hark help
@@ -59,6 +62,12 @@ stdout '^  foo       does foo things$'
 ! stdout 'second foo'
 ! stdout '^  session'
 
+-- programs/hark-claude --
+#!/bin/sh
+echo 'hark claude: run sessions on Claude Code. Only the hark server starts it, one for each session.'
+-- programs/hark-claude-compact --
+#!/bin/sh
+echo 'hark claude-compact: compact a session on Claude Code, with its /compact; hark session compact runs it.'
 -- bin/hark-foo --
 #!/bin/sh
 echo 'hark foo: does foo things.'

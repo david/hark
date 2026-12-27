@@ -1,6 +1,6 @@
 //go:build live
 
-package main
+package claudetest_test
 
 import (
 	"bytes"

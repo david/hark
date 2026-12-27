@@ -13,10 +13,7 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
-	"hark/claude/claudetest"
-	"hark/claude/compact"
 	"hark/client/clienttest"
-	"hark/events"
 	"hark/harktest/servertest"
 )
 
@@ -24,7 +21,13 @@ var update = flag.Bool("update", false, "update the testscript files from the ac
 
 func TestMain(m *testing.M) {
 	clienttest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": main, "hark-claude": claudetest.HarkClaude, "claude": claudetest.Main, "hark-claude-compact": compact.Main})
+	testscript.Main(m, map[string]func(){"hark": main, "claude": noClaude})
+}
+
+// noClaude is before the real claude on PATH.
+func noClaude() {
+	fmt.Fprintln(os.Stderr, "error: the server's own tests run no claude, not even a fake one: such a test belongs in claude/claudetest")
+	os.Exit(1)
 }
 
 func TestScript(t *testing.T) {
@@ -35,14 +38,12 @@ func TestScript(t *testing.T) {
 		UpdateScripts:       *update,
 		Setup:               setup,
 		Cmds: map[string]func(*testscript.TestScript, bool, []string){
-			"server":        serverCmd,
-			"ready":         readyCmd,
-			"sql":           sqlCmd,
-			"old-db":        oldDBCmd,
-			"await":         awaitCmd,
-			"claude-script": claudeScriptCmd,
-			"sqlq":          sqlqCmd,
-			"png":           pngCmd,
+			"server": serverCmd,
+			"ready":  readyCmd,
+			"sql":    sqlCmd,
+			"await":  awaitCmd,
+			"sqlq":   sqlqCmd,
+			"png":    pngCmd,
 		},
 	})
 }
@@ -71,7 +72,6 @@ func setup(env *testscript.Env) error {
 	env.Setenv("HARK_BIN", filepath.SplitList(env.Getenv("PATH"))[0])
 	env.Setenv("XDG_RUNTIME_DIR", "")
 	env.Setenv("XDG_STATE_HOME", "")
-	env.Setenv("FAKE_CLAUDE_DIR", filepath.Join(env.WorkDir, ".fake-claude"))
 	env.Setenv("XDG_CONFIG_HOME", filepath.Join(env.WorkDir, ".config"))
 	s := &testServer{}
 	env.Values[serverKey{}] = s
@@ -85,13 +85,7 @@ func setup(env *testscript.Env) error {
 }
 
 func serverCmd(ts *testscript.TestScript, neg bool, args []string) {
-	const usage = "usage: server start [--listen]|stop|restart|effort LEVEL|hold-limit DURATION"
-	if len(args) == 2 && args[0] == "effort" && !neg {
-		effort, err := events.ParseEffort(args[1])
-		ts.Check(err)
-		ts.Value(serverKey{}).(*testServer).options.Effort = effort.String()
-		return
-	}
+	const usage = "usage: server start [--listen]|stop|restart|hold-limit DURATION"
 	if len(args) == 2 && args[0] == "hold-limit" && !neg {
 		limit, err := time.ParseDuration(args[1])
 		ts.Check(err)
@@ -163,33 +157,6 @@ func sqlCmd(ts *testscript.TestScript, neg bool, args []string) {
 	ts.Check(err)
 }
 
-// oldDBCmd makes hark.db the one that testdata/NAME.sql holds, in which $WORK stands for the script's directory.
-func oldDBCmd(ts *testscript.TestScript, neg bool, args []string) {
-	if neg || len(args) != 1 {
-		ts.Fatalf("usage: old-db NAME")
-	}
-	dump, err := os.ReadFile(filepath.Join(testdata, args[0]+".sql"))
-	ts.Check(err)
-	sqlCmd(ts, false, []string{strings.ReplaceAll(string(dump), "$WORK", ts.Getenv("WORK"))})
-}
-
-func claudeScriptCmd(ts *testscript.TestScript, neg bool, args []string) {
-	if neg || len(args) == 0 {
-		ts.Fatalf("usage: claude-script NAME...")
-	}
-	var script []byte
-	for _, name := range args {
-		data, err := claudetest.Fixture(name)
-		ts.Check(err)
-		script = append(script, data...)
-	}
-	dir := ts.Getenv("FAKE_CLAUDE_DIR")
-	ts.Check(os.MkdirAll(dir, 0o700))
-	ts.Check(os.WriteFile(filepath.Join(dir, "script.jsonl"), script, 0o600))
-}
-
-var testdata, _ = filepath.Abs("testdata")
-
 func pngCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) < 3 || len(args) > 4 || len(args) == 4 && args[2] != "noise" {
 		ts.Fatalf("usage: png W H [noise] FILE")
@@ -231,9 +198,8 @@ func awaitCmd(ts *testscript.TestScript, neg bool, args []string) {
 // agentEnv gives the agent's commands the script's own variables, which the in-process server doesn't have.
 func agentEnv(ts *testscript.TestScript) []string {
 	var env []string
-	for _, name := range []string{"WORK", "HOME", "PATH", "TMPDIR", "HARK_SERVER_TOKEN", "CLAUDE_CODE_EFFORT_LEVEL", "FAKE_CLAUDE_DIR"} {
+	for _, name := range []string{"WORK", "HOME", "PATH", "TMPDIR", "HARK_SERVER_TOKEN"} {
 		env = append(env, name+"="+ts.Getenv(name))
 	}
-	// hark-claude-compact finds the sessions where the server's claude has them.
-	return append(env, "CLAUDE_CONFIG_DIR="+filepath.Join(ts.Getenv("FAKE_CLAUDE_DIR"), "claude-config"))
+	return env
 }

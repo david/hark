@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/client/clienttest"
 	"hark/runner/protocol"
 )
 
@@ -140,5 +141,16 @@ func TestAMistakeInTheSettingsIsNamedWithoutItsValue(t *testing.T) {
 func TestAnotherRuntimeIsRefused(t *testing.T) {
 	if _, err := open(protocol.Start{Runtime: "other"}, Config{}, slog.New(slog.DiscardHandler)); err == nil || err.Error() != "hark-claude has no runtime other" {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestTheExampleFileHasEveryClaudeSetting(t *testing.T) {
+	asIs, err := Load(Place{Dir: "../doc/examples"}, Config{})
+	if err != nil || asIs.ConfigDir != "" || asIs.Env != nil {
+		t.Errorf("as it is, it gives %+v, %v; want the defaults", asIs, err)
+	}
+	got, err := Load(Place{Dir: filepath.Dir(clienttest.ExampleSettings(t, "../doc/examples/"+FileName))}, Config{})
+	if err != nil || got.Path != asIs.Path || got.ConfigDir == "" || got.Env == nil {
+		t.Errorf("got %+v, %v; want each setting, and the default path", got, err)
 	}
 }

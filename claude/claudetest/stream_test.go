@@ -1,4 +1,4 @@
-package main
+package claudetest_test
 
 import (
 	"context"
