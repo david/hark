@@ -4,10 +4,6 @@ import (
 	"database/sql"
 	"flag"
 	"fmt"
-	"image"
-	"image/png"
-	"io"
-	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +15,6 @@ import (
 
 	"hark/claude/claudetest"
 	"hark/claude/compact"
-	"hark/client"
 	"hark/client/clienttest"
 	"hark/events"
 	"hark/harktest/servertest"
@@ -195,7 +190,6 @@ func claudeScriptCmd(ts *testscript.TestScript, neg bool, args []string) {
 
 var testdata, _ = filepath.Abs("testdata")
 
-// pngCmd writes a W×H PNG: one colour, or noise, which compresses so badly that it stays big.
 func pngCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if neg || len(args) < 3 || len(args) > 4 || len(args) == 4 && args[2] != "noise" {
 		ts.Fatalf("usage: png W H [noise] FILE")
@@ -204,22 +198,7 @@ func pngCmd(ts *testscript.TestScript, neg bool, args []string) {
 	ts.Check(err)
 	h, err := strconv.Atoi(args[1])
 	ts.Check(err)
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	r := rand.New(rand.NewPCG(1, 2))
-	for i := range img.Pix {
-		switch {
-		case i%4 == 3:
-			img.Pix[i] = 255
-		case len(args) == 4:
-			img.Pix[i] = uint8(r.Uint32())
-		default:
-			img.Pix[i] = 128
-		}
-	}
-	f, err := os.Create(ts.MkAbs(args[len(args)-1]))
-	ts.Check(err)
-	defer f.Close()
-	ts.Check(png.Encode(f, img))
+	ts.Check(os.WriteFile(ts.MkAbs(args[len(args)-1]), clienttest.PNG(w, h, len(args) == 4), 0o600))
 }
 
 func sqlqCmd(ts *testscript.TestScript, neg bool, args []string) {
@@ -246,31 +225,8 @@ func awaitCmd(ts *testscript.TestScript, neg bool, args []string) {
 		ts.Check(err)
 		want = n
 	}
-	http := client.HTTP(filepath.Join(ts.Getenv("WORK"), "hark.sock"))
-	deadline := time.Now().Add(awaitTimeout)
-	got := 0
-	for time.Now().Before(deadline) {
-		resp, err := http.Get("http://hark/sessions/" + args[0] + "/events?type=" + args[1])
-		ts.Check(err)
-		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		ts.Check(err)
-		got = 0
-		for line := range strings.Lines(string(body)) {
-			if strings.HasPrefix(line, "id: ") {
-				got++
-			}
-		}
-		if got >= want {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	ts.Fatalf("session %s has %d %s events after %s, want %d", args[0], got, args[1], awaitTimeout, want)
+	ts.Check(clienttest.AwaitEvents(filepath.Join(ts.Getenv("WORK"), "hark.sock"), args[0], args[1], want))
 }
-
-// Generous, because a stress run under -race slows everything down; a passing step returns at once.
-const awaitTimeout = 30 * time.Second
 
 // agentEnv gives the agent's commands the script's own variables, which the in-process server doesn't have.
 func agentEnv(ts *testscript.TestScript) []string {

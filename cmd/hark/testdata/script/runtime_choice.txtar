@@ -43,6 +43,9 @@ stderr '^error: script line 2: bash needs a description$'
 exec hark session list
 stdout -count=2 '"sessionId"'
 
+-- hark.toml --
+[stream]
+text-flush = "1m"
 -- turns.txt --
 reply one
 reply two

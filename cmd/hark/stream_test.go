@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
+	"debug/buildinfo"
 	"encoding/json/v2"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,9 +14,6 @@ import (
 	"hark/claude/claudetest"
 	"hark/client"
 	"hark/client/clienttest"
-	"hark/harktest"
-	"hark/harktest/servertest"
-	"hark/server"
 )
 
 func startWithFakeClaude(t *testing.T, fixtures ...string) *client.Client {
@@ -31,12 +28,8 @@ func startWithFakeClaude(t *testing.T, fixtures ...string) *client.Client {
 // serveFakeClaude returns the server's socket.
 func serveFakeClaude(t *testing.T, fixtures ...string) string {
 	t.Helper()
-	dir, err := os.MkdirTemp("", "hark")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	fake := filepath.Join(dir, "fake")
+	s := clienttest.New(t, clienttest.Dir(t))
+	fake := filepath.Join(s.Dir, "fake")
 	var script []byte
 	for _, name := range fixtures {
 		data, err := claudetest.Fixture(name)
@@ -51,26 +44,10 @@ func serveFakeClaude(t *testing.T, fixtures ...string) string {
 	if err := os.WriteFile(filepath.Join(fake, "script.jsonl"), script, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := servertest.Config(dir, harktest.IDs(), time.Now)
-	cfg.Env = append(os.Environ(), "FAKE_CLAUDE_DIR="+fake, "CLAUDE_CONFIG_DIR="+filepath.Join(fake, "claude-config"))
-	serve(t, cfg)
-	return cfg.Socket
-}
-
-func serve(t *testing.T, cfg server.Config) {
-	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		if err := server.Run(ctx, cfg); err != nil {
-			t.Error(err)
-		}
-	}()
-	t.Cleanup(func() { cancel(); <-stopped })
-	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
+	if err := s.Start(clienttest.Options{Clock: clienttest.RealClock, Env: []string{"FAKE_CLAUDE_DIR=" + fake, "CLAUDE_CONFIG_DIR=" + filepath.Join(fake, "claude-config")}}); err != nil {
 		t.Fatal(err)
 	}
+	return s.Socket
 }
 
 func TestAStreamedReplyArrivesAsFewTextEventsWhileClaudeIsWriting(t *testing.T) {
@@ -128,30 +105,20 @@ func TestAStreamedReplyArrivesAsFewTextEventsWhileClaudeIsWriting(t *testing.T) 
 }
 
 func TestTheDefaultSuiteRunsOnlyTheFakeClaude(t *testing.T) {
-	hark, err := exec.LookPath("hark")
-	if err != nil {
-		t.Fatal(err)
-	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	want, err := os.Stat(self)
-	if err != nil {
-		t.Fatal(err)
-	}
+	bin := clienttest.Bin(t)
 	// The server starts the hark-claude next to its hark, and the test's runs the claude next to itself.
 	for _, name := range []string{"hark-claude", "claude"} {
-		program := filepath.Join(filepath.Dir(hark), name)
-		got, err := os.Stat(program)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !os.SameFile(got, want) && got.Size() != want.Size() {
-			t.Errorf("%s is not the test binary, so it may be the real one", program)
+		program := filepath.Join(bin, name)
+		info, err := buildinfo.ReadFile(program)
+		if err != nil || !strings.HasSuffix(info.Path, "/claudetest/"+name) {
+			t.Errorf("%s is not the tests' own program, so it may be the real one: %+v, %v", program, info, err)
 		}
 	}
-	if cfg := servertest.Config(t.TempDir(), harktest.IDs(), time.Now); cfg.HarkPath != hark {
-		t.Errorf("the test server's hark is %s, want %s", cfg.HarkPath, hark)
+	s := clienttest.New(t, clienttest.Dir(t))
+	if err := s.Start(clienttest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(bin, "hark"); s.Hark != want {
+		t.Errorf("the test server's hark is %s, want %s", s.Hark, want)
 	}
 }

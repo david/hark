@@ -81,6 +81,8 @@ stdout '^0$'
 echo $$ > server.pid
 exec hark server run --config hark.toml --db $WORK/hark.db 2>> server.log
 -- hark.toml --
+[stream]
+text-flush = "1m"
 -- new.sh --
 name=$1; shift
 hark session new "$@" | jq -r .sessionId > $name

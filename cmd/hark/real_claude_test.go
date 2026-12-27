@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json/v2"
 	"errors"
 	"flag"
@@ -11,31 +10,23 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
-	"uuid"
 
 	"hark/claude/claudetest"
 	"hark/client"
 	"hark/client/clienttest"
-	"hark/events"
-	"hark/harktest/servertest"
-	"hark/server"
 )
 
 var record = flag.Bool("record", false, "write what claude wrote in each test to testdata/claude/recorded")
 
-// realClaude finds the installed claude, skipping the fake one testscript puts first on PATH.
+// realClaude finds the installed claude, never the fake one.
 func realClaude(t *testing.T) string {
 	t.Helper()
-	fakeDir := ""
-	if hark, err := exec.LookPath("hark"); err == nil {
-		fakeDir = filepath.Dir(hark)
-	}
+	fakeDir := clienttest.Bin(t)
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
 		if dir == fakeDir {
 			continue
@@ -82,55 +73,32 @@ func claudeSettings(path string, env []string) string {
 func startReal(t *testing.T, model string, env []string) *realServer {
 	t.Helper()
 	claude := realClaude(t)
-	dir, err := os.MkdirTemp("", "hark")
-	if err != nil {
+	server := clienttest.New(t, clienttest.Dir(t))
+	s := &realServer{t: t, dir: server.Dir, tee: filepath.Join(server.Dir, "claude-lines"), model: model}
+	if err := os.WriteFile(filepath.Join(s.dir, "claude.toml"), []byte(claudeSettings(claude, env)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	// The server's home, where the commands of hark run start.
-	if err := os.Mkdir(filepath.Join(dir, "home"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s := &realServer{t: t, dir: dir, tee: filepath.Join(dir, "claude-lines"), model: model}
-	var cancel context.CancelFunc
-	var stopped chan struct{}
-	ids := uuid.NewV7
 	start := func() {
-		cfg := servertest.Config(dir, ids, time.Now)
-		runtime := cfg.Runtimes[cfg.DefaultRuntime]
-		runtime.DefaultModel = mustModel(t, model)
-		cfg.Runtimes[cfg.DefaultRuntime] = runtime
-		cfg.ConfigDir = dir
-		if err := os.WriteFile(filepath.Join(dir, "claude.toml"), []byte(claudeSettings(claude, env)), 0o600); err != nil {
+		if err := server.Start(clienttest.Options{Clock: clienttest.RealClock, RandomIDs: true, Model: model, Env: []string{claudetest.LinesVariable + "=" + s.tee}}); err != nil {
 			t.Fatal(err)
 		}
-		cfg.Env = append(os.Environ(), claudetest.LinesVariable+"="+s.tee)
-		var ctx context.Context
-		ctx, cancel = context.WithCancel(context.Background())
-		stopped = make(chan struct{})
-		go func() {
-			defer close(stopped)
-			if err := server.Run(ctx, cfg); err != nil {
+	}
+	s.restart = func() {
+		if err := server.Stop(); err != nil {
+			t.Fatal(err)
+		}
+		start()
+	}
+	start()
+	var err error
+	if s.c, err = client.New(server.Socket, "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if *record {
+			if err := server.Stop(); err != nil {
 				t.Error(err)
 			}
-		}()
-		if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
-			t.Fatal(err)
-		}
-		var err error
-		if s.c, err = client.New(cfg.Socket, "", "", ""); err != nil {
-			t.Fatal(err)
-		}
-	}
-	stop := func() {
-		cancel()
-		<-stopped
-	}
-	s.restart = func() { stop(); start() }
-	start()
-	t.Cleanup(func() {
-		stop()
-		if *record {
 			s.save()
 		}
 	})
@@ -316,15 +284,6 @@ func assertReply(t *testing.T, events []storedEvent) {
 	if texts < 1 || completed < 1 {
 		t.Errorf("got %d text and %d completed events", texts, completed)
 	}
-}
-
-func mustModel(t *testing.T, name string) events.ModelName {
-	t.Helper()
-	model, err := events.ParseModelName(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return model
 }
 
 func toolCalls(events []storedEvent) (requested, completed []map[string]any) {

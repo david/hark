@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"maps"
@@ -27,7 +26,7 @@ import (
 // compares their logs with those of the same sessions on a server that is left alone. HARK_RESTARTS is how many times to
 // kill or restart it, at least, and HARK_RESTARTS_SEED the seed of the first round.
 func TestRestartsAtRandomMomentsLoseAndDoubleNothing(t *testing.T) {
-	want, workers, turns := 1, 2, 3
+	want, workers, turns := 25, 2, 3
 	if n := os.Getenv("HARK_RESTARTS"); n != "" {
 		var err error
 		if want, err = strconv.Atoi(n); err != nil {
@@ -178,7 +177,7 @@ type round struct {
 	t    *testing.T
 	dir  string
 	env  []string
-	db   *sql.DB
+	db   *clienttest.Server
 	stop time.Time
 	hits hits
 }
@@ -189,12 +188,11 @@ func (p *plan) run(t *testing.T, disturb bool) (map[string][]string, hits) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hark, err := exec.LookPath("hark")
-	if err != nil {
-		t.Fatal(err)
-	}
+	bin := clienttest.Bin(t)
 	r := &round{plan: p, t: t, dir: dir, stop: time.Now().Add(3 * time.Minute), env: []string{
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + clienttest.Path(bin),
+		// Built with -race, a program sleeps a second as it exits.
+		"GORACE=atexit_sleep_ms=0",
 		"HOME=" + dir,
 		"TMPDIR=" + os.TempDir(),
 		"WORK=" + dir,
@@ -206,9 +204,10 @@ func (p *plan) run(t *testing.T, disturb bool) (map[string][]string, hits) {
 		t.Fatal(err)
 	}
 	r.write("fake-claude/script.jsonl", p.script[onClaude])
-	r.write("claude.toml", fmt.Sprintf("path = %q\n", filepath.Join(filepath.Dir(hark), "claude")))
+	r.write("claude.toml", fmt.Sprintf("path = %q\n", filepath.Join(bin, "claude")))
 	r.write("hark.toml", "[server]\nidle-timeout = \"200ms\"\n[stream]\ntext-flush = \"20ms\"\n")
-	if r.db, err = sql.Open("sqlite", filepath.Join(dir, "hark.db")+"?_pragma=busy_timeout(5000)"); err != nil {
+	// It only reads the database of the servers here, which are the real hark.
+	if r.db, err = clienttest.Open(dir); err != nil {
 		t.Fatal(err)
 	}
 	defer r.db.Close()
@@ -235,7 +234,7 @@ func (r *round) read(name string) string {
 }
 
 func (r *round) hark(args ...string) (string, error) {
-	cmd := exec.Command("hark", args...)
+	cmd := exec.Command(filepath.Join(clienttest.Bin(r.t), "hark"), args...)
 	cmd.Env, cmd.Dir = r.env, r.dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -264,7 +263,7 @@ func (r *round) startServer() *exec.Cmd {
 		r.t.Fatal(err)
 	}
 	defer log.Close()
-	cmd := exec.Command("hark", "server", "run", "--config", filepath.Join(r.dir, "hark.toml"), "--db", filepath.Join(r.dir, "hark.db"))
+	cmd := exec.Command(filepath.Join(clienttest.Bin(r.t), "hark"), "server", "run", "--config", filepath.Join(r.dir, "hark.toml"), "--db", filepath.Join(r.dir, "hark.db"))
 	cmd.Env, cmd.Dir, cmd.Stderr = r.env, r.dir, log
 	if err := cmd.Start(); err != nil {
 		r.t.Fatal(err)
@@ -332,7 +331,7 @@ func (r *round) disturb(random *rand.Rand, done <-chan struct{}) {
 		again.Stop()
 		if random.IntN(4) == 0 {
 			// The next server migrates again.
-			r.db.Exec("delete from goose_db_version where version_id = 21")
+			r.query(clienttest.Query{SQL: "delete from goose_db_version where version_id = 21", Exec: true})
 		}
 		if random.IntN(2) == 0 {
 			pause(200 * time.Millisecond)
@@ -427,11 +426,11 @@ func (r *round) work() map[string]string {
 			}
 			// It may exist, although its server died before it could say so.
 			time.Sleep(50 * time.Millisecond)
-			var id string
-			if r.db.QueryRow(`select json_extract(data, '$.sessionId') from events where type = 'session-titled.v1' and json_extract(data, '$.title') = ?`, name).Scan(&id) != nil {
+			rows, err := r.query(clienttest.Query{SQL: `select json_extract(data, '$.sessionId') from events where type = 'session-titled.v1' and json_extract(data, '$.title') = ?`, Args: []string{name}})
+			if err != nil || len(rows) == 0 {
 				return false
 			}
-			ids[name] = id
+			ids[name] = rows[0][0]
 			return true
 		})
 	}
@@ -482,18 +481,16 @@ func (r *round) work() map[string]string {
 				}
 				// It may have worked, although its server died before it could say so. A second one could stop the next turn.
 				time.Sleep(50 * time.Millisecond)
-				var n int
-				err := r.db.QueryRow(`select (select count(*) from open_turns o join events e on e.type = 'turn-started.v1' and json_extract(e.data, '$.turnId') = o.turn_id where o.stopped_by != '' and json_extract(e.data, '$.sessionId') = ?1)
-					+ (select count(*) from events where type = 'turn-ended.v1' and json_extract(data, '$.sessionId') = ?1 and json_extract(data, '$.reason') = 'interrupted')`, id).Scan(&n)
+				n, err := r.number(`select (select count(*) from open_turns o join events e on e.type = 'turn-started.v1' and json_extract(e.data, '$.turnId') = o.turn_id where o.stopped_by != '' and json_extract(e.data, '$.sessionId') = ?1)
+					+ (select count(*) from events where type = 'turn-ended.v1' and json_extract(data, '$.sessionId') = ?1 and json_extract(data, '$.reason') = 'interrupted')`, id)
 				return err == nil && n > 0
 			})
 		})
 	}
 	working.Wait()
 	settled := r.until("the mailbox to be read", func() bool {
-		var waiting int
-		err := r.db.QueryRow(`select (select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.sessionId') = ?1)
-			- (select coalesce(sum(json_array_length(data, '$.messageIds')), 0) from events where type = 'turn-started.v1' and json_extract(data, '$.sessionId') = ?1)`, ids[mailbox]).Scan(&waiting)
+		waiting, err := r.number(`select (select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.sessionId') = ?1)
+			- (select coalesce(sum(json_array_length(data, '$.messageIds')), 0) from events where type = 'turn-started.v1' and json_extract(data, '$.sessionId') = ?1)`, ids[mailbox])
 		return err == nil && waiting == 0 && r.count("turn-ended.v1", ids[mailbox]) == r.count("turn-started.v1", ids[mailbox]) && r.count("message-received.v1", ids[mailbox]) >= 1+r.turns
 	})
 	if r.t.Failed() || !settled {
@@ -502,9 +499,22 @@ func (r *round) work() map[string]string {
 	return ids
 }
 
+func (r *round) query(q clienttest.Query) ([][]string, error) {
+	q.DB, q.Keep = filepath.Join(r.dir, "hark.db")+"?_pragma=busy_timeout(5000)", true
+	return r.db.Query(q)
+}
+
+func (r *round) number(query string, args ...string) (int, error) {
+	rows, err := r.query(clienttest.Query{SQL: query, Args: args})
+	if err != nil {
+		return 0, err
+	}
+	return strconv.Atoi(rows[0][0])
+}
+
 func (r *round) count(kind, session string) int {
-	var n int
-	if err := r.db.QueryRow(`select count(*) from events where type = ? and json_extract(data, '$.sessionId') = ?`, kind, session).Scan(&n); err != nil {
+	n, err := r.number(`select count(*) from events where type = ? and json_extract(data, '$.sessionId') = ?`, kind, session)
+	if err != nil {
 		return -1
 	}
 	return n
@@ -517,8 +527,7 @@ func (r *round) send(session, text string) {
 			return true
 		}
 		time.Sleep(50 * time.Millisecond)
-		var n int
-		err := r.db.QueryRow(`select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.text') = ?`, text).Scan(&n)
+		n, err := r.number(`select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.text') = ?`, text)
 		return err == nil && n > 0
 	})
 }
@@ -539,25 +548,17 @@ func (e loggedEvent) text(field string) string {
 }
 
 func (r *round) events(session string) []loggedEvent {
-	rows, err := r.db.Query(`select type, data, metadata from events where json_extract(data, '$.sessionId') = ? order by position`, session)
+	rows, err := r.query(clienttest.Query{SQL: `select type, data, metadata from events where json_extract(data, '$.sessionId') = ? order by position`, Args: []string{session}})
 	if err != nil {
 		r.t.Fatal(err)
 	}
-	defer rows.Close()
 	var all []loggedEvent
-	for rows.Next() {
-		var e loggedEvent
-		var data []byte
-		if err := rows.Scan(&e.Type, &data, &e.Meta); err != nil {
-			r.t.Fatal(err)
-		}
-		if err := json.Unmarshal(data, &e.Data); err != nil {
+	for _, row := range rows {
+		e := loggedEvent{Type: row[0], Meta: row[2]}
+		if err := json.Unmarshal([]byte(row[1]), &e.Data); err != nil {
 			r.t.Fatal(err)
 		}
 		all = append(all, e)
-	}
-	if err := rows.Err(); err != nil {
-		r.t.Fatal(err)
 	}
 	return all
 }
@@ -693,8 +694,7 @@ func (r *round) log(name string, all []loggedEvent, requested, sent map[string]s
 }
 
 func (r *round) checkNothingIsLeft() {
-	var rows int
-	if err := r.db.QueryRow(`select (select count(*) from runners) + (select count(*) from open_turns)`).Scan(&rows); err != nil || rows > 0 {
+	if rows, err := r.number(`select (select count(*) from runners) + (select count(*) from open_turns)`); err != nil || rows > 0 {
 		r.t.Errorf("the stopped server left %d runners and turns: %v", rows, err)
 	}
 	for pid := range strings.FieldsSeq(r.read("background")) {

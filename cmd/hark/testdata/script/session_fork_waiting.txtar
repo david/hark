@@ -32,6 +32,9 @@ cmpenv stdout forks
 exec sh each.sh 'hark message send --session $f again > sent.json; sh ended.sh $f 2; sh chat.sh $f | grep -c changed'
 stdout -count=2 '^1$'
 
+-- hark.toml --
+[stream]
+text-flush = "1m"
 -- positions --
 10
 10

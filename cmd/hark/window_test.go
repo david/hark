@@ -9,34 +9,28 @@ import (
 	"time"
 
 	"hark/client"
+	"hark/client/clienttest"
 	"hark/harktest"
 	"hark/harktest/servertest"
+	"hark/server"
 )
 
 const testSession = "00000000-0000-7000-8000-000000000001"
 
-func followUntil(t *testing.T, c *client.Client, path string, live func(), done func(client.Event) bool) []client.Event {
+func serve(t *testing.T, cfg server.Config) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), awaitTimeout)
-	defer cancel()
-	var seen []client.Event
-	finished := false
-	c.Follow(ctx, path, 0, func(e client.Event) error {
-		seen = append(seen, e)
-		if done(e) {
-			finished = true
-			cancel()
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		if err := server.Run(ctx, cfg); err != nil {
+			t.Error(err)
 		}
-		return nil
-	}, func(state client.State, _ error) {
-		if state == client.Live {
-			live()
-		}
-	})
-	if !finished {
-		t.Fatalf("the stream ended early, after %+v", seen)
+	}()
+	t.Cleanup(func() { cancel(); <-stopped })
+	if err := clienttest.WaitReady(cfg.Socket, stopped); err != nil {
+		t.Fatal(err)
 	}
-	return seen
 }
 
 func TestAnAgentSendsAnEventToTheWindowItsUserTypedIn(t *testing.T) {
@@ -56,7 +50,7 @@ func TestAnAgentSendsAnEventToTheWindowItsUserTypedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	seen := followUntil(t, window, "/sessions/"+testSession+"/events", func() {
+	seen := clienttest.FollowUntil(t, window, "/sessions/"+testSession+"/events", func() {
 		if _, err := window.Send(t.Context(), testSession, "go"); err != nil {
 			t.Error(err)
 		}
@@ -91,7 +85,7 @@ func TestAnEventForAWindowLeavesTheRateLimitsForLaterFollowers(t *testing.T) {
 	}
 	window := "11111111-1111-4111-8111-111111111111"
 	events := "/sessions/" + testSession + "/events"
-	followUntil(t, c, events, func() {
+	clienttest.FollowUntil(t, c, events, func() {
 		if _, err := c.Send(ctx, testSession, "go"); err != nil {
 			t.Error(err)
 		}
@@ -101,14 +95,14 @@ func TestAnEventForAWindowLeavesTheRateLimitsForLaterFollowers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	followUntil(t, inWindow, events, func() {
+	clienttest.FollowUntil(t, inWindow, events, func() {
 		if _, err := c.Call(ctx, http.MethodPost, events, map[string]any{"type": "client:note", "payload": map[string]int{}, "window": window}); err != nil {
 			t.Error(err)
 		}
 	}, func(e client.Event) bool { return e.Name() == "client:note" })
 
 	limits := false
-	for _, e := range followUntil(t, inWindow, events, func() {
+	for _, e := range clienttest.FollowUntil(t, inWindow, events, func() {
 		time.AfterFunc(200*time.Millisecond, func() {
 			c.Call(ctx, http.MethodPost, events, map[string]any{"type": "client:end", "payload": map[string]int{}})
 		})

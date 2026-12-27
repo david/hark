@@ -66,6 +66,9 @@ stdout '"The word is HERON\."'
 exec sh -c 'hark message read --session $G | jq -c "map([.text, .inheritedFrom != null])"'
 stdout '^\[\["The word is HERON.",true\],\["PELICAN",true\],\["two",false\],\["PELICAN",false\]\]$'
 
+-- hark.toml --
+[stream]
+text-flush = "1m"
 -- claude.toml --
 env = { FAKE_CLAUDE_SAVE_LATE = "1" }
 -- original --
