@@ -45,10 +45,16 @@ func TestRestartsAtRandomMomentsLoseAndDoubleNothing(t *testing.T) {
 		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
 			p := newPlan(seed, workers, turns)
 			alone, _ := p.run(t, false)
+			if t.Failed() {
+				return
+			}
 			disturbed, got := p.run(t, true)
 			total.killed += got.killed
 			total.restarted += got.restarted
 			t.Logf("%d kills, %d restarts; in all %d and %d", got.killed, got.restarted, total.killed, total.restarted)
+			if disturbed == nil {
+				return
+			}
 			for name, want := range alone {
 				if got := disturbed[name]; !slices.Equal(got, want) {
 					t.Errorf("the log of %s differs\n%s", name, firstDifference(got, want))
@@ -86,6 +92,9 @@ type plan struct {
 
 const mailbox, onClaude = "mailbox", "claude"
 
+// hang is longer than any test, so what ends it is never the time.
+const hang = "sleep 1d"
+
 func newPlan(seed uint64, workers, turns int) *plan {
 	r := rand.New(rand.NewPCG(seed, 0))
 	p := &plan{seed: seed, turns: turns, script: map[string]string{}, hangs: map[string]string{}}
@@ -113,7 +122,7 @@ func newPlan(seed uint64, workers, turns int) *plan {
 			}
 			if turn == hangs {
 				p.hangs[name] = key(9)
-				steps = append(steps, "bash "+encode(p.traced(key(9), "sleep 600; echo never")), "reply never")
+				steps = append(steps, "bash "+encode(p.traced(key(9), hang+"; echo never")), "reply never")
 			}
 			script = append(script, strings.Join(append(steps, "reply end of "+key(0)), "\n"))
 		}
@@ -132,7 +141,7 @@ func newPlan(seed uint64, workers, turns int) *plan {
 		if turn == hangs {
 			p.hangs[onClaude] = key
 			p.keys = slices.DeleteFunc(p.keys, func(k string) bool { return k == key })
-			call = p.traced(key, "sleep 600; echo never")
+			call = p.traced(key, hang+"; echo never")
 		}
 		command := encode(call.Command)
 		p.script[onClaude] += "# sleep 2ms\n" + strings.ReplaceAll(string(recorded), `"command":"echo hi"`, `"command":`+command)
@@ -166,7 +175,7 @@ func (p *plan) call(r *rand.Rand, key string) bashCall {
 	case 1:
 		return p.traced(key, pause+`hark events $HARK_SESSION_ID --type tool-call-requested | grep -c $HARK_TOOL_CALL_ID`)
 	case 2:
-		return p.traced(key, `sleep 600 > /dev/null 2>&1 & echo $! >> "$WORK/background"; `+pause+`echo started`)
+		return p.traced(key, hang+` > /dev/null 2>&1 & `+pause+`echo started`)
 	}
 	return p.traced(key, pause+"echo done; echo failed >&2; exit 3")
 }
@@ -178,7 +187,6 @@ type round struct {
 	dir  string
 	env  []string
 	db   *clienttest.Server
-	stop time.Time
 	hits hits
 }
 
@@ -189,7 +197,7 @@ func (p *plan) run(t *testing.T, disturb bool) (map[string][]string, hits) {
 		t.Fatal(err)
 	}
 	bin := clienttest.Bin(t)
-	r := &round{plan: p, t: t, dir: dir, stop: time.Now().Add(3 * time.Minute), env: []string{
+	r := &round{plan: p, t: t, dir: dir, env: []string{
 		"PATH=" + clienttest.Path(bin),
 		// Built with -race, a program sleeps a second as it exits.
 		"GORACE=atexit_sleep_ms=0",
@@ -245,19 +253,46 @@ func (r *round) hark(args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// until tries again and again, as the server may be away.
+// until tries again and again, as the server may be away. It gives up only when the log has not grown for as long as limit,
+// however slow the machine is.
 func (r *round) until(what string, done func() bool) bool {
+	limit := 3 * time.Minute
+	if r.t.Failed() {
+		// What failed is known, and is to be told before go test's own limit.
+		limit = 10 * time.Second
+	}
+	newest, stop := r.newest(), time.Now().Add(limit)
 	for !done() {
-		if time.Now().After(r.stop) {
-			r.t.Errorf("in vain: %s", what)
-			return false
+		if time.Now().After(stop) {
+			now := r.newest()
+			if now == newest {
+				r.t.Errorf("in vain: %s", what)
+				return false
+			}
+			newest, stop = now, time.Now().Add(limit)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
 	return true
 }
 
-func (r *round) startServer() *exec.Cmd {
+type server struct {
+	*exec.Cmd
+	// exited is closed once it is gone, and err is then what it ended with.
+	exited chan struct{}
+	err    error
+}
+
+func (s *server) gone() bool {
+	select {
+	case <-s.exited:
+		return true
+	default:
+		return false
+	}
+}
+
+func (r *round) startServer() *server {
 	log, err := os.OpenFile(filepath.Join(r.dir, "server.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		r.t.Fatal(err)
@@ -268,67 +303,88 @@ func (r *round) startServer() *exec.Cmd {
 	if err := cmd.Start(); err != nil {
 		r.t.Fatal(err)
 	}
-	return cmd
+	s := &server{Cmd: cmd, exited: make(chan struct{})}
+	go func() {
+		s.err = cmd.Wait()
+		close(s.exited)
+	}()
+	return s
 }
 
-// awaitServer returns once it serves: before it listens for signals, SIGTERM ends it but not its runners.
-func (r *round) awaitServer() {
-	r.until("the server", func() bool { _, err := r.hark("session", "list"); return err == nil })
-}
+// The backup before a migration is named by the second, so a server refuses when that was undone and made again within one.
+var refused = regexp.MustCompile(`(?m)^error: back up database before migrating to .*: file already exists$`)
 
-// startLastServer starts one again that refuses because the migration was undone and made again within a second, as the
-// backup before it is named by the second.
-func (r *round) startLastServer() *exec.Cmd {
-	refused := regexp.MustCompile(`(?m)^error: back up database before migrating to .*: file already exists$`)
+// serve returns a server once it answers, or once one failed to start.
+func (r *round) serve() *server {
 	for {
 		before := len(r.read("server.log"))
-		server := r.startServer()
-		again := false
-		r.until("the last server", func() bool {
-			again = refused.MatchString(r.read("server.log")[before:])
-			_, err := r.hark("session", "list")
-			return again || err == nil
-		})
-		if !again {
-			return server
+		s := r.startServer()
+		r.until("a server", func() bool { return r.answers(s.exited) || s.gone() })
+		if !s.gone() {
+			return s
 		}
-		server.Wait()
+		if log := r.read("server.log")[before:]; !refused.MatchString(log) {
+			r.t.Errorf("a server ended by itself with %v:\n%s", s.err, log)
+			return s
+		}
 		time.Sleep(100 * time.Millisecond)
 	}
+}
+
+func (r *round) answers(stopped <-chan struct{}) bool {
+	return clienttest.WaitReady(filepath.Join(r.dir, "hark.sock"), stopped) == nil
+}
+
+// settle returns once a request that failed has either been done or never will be: the server that answers then isn't the
+// one that broke off, which no longer listens, and starts only when that is gone.
+func (r *round) settle() {
+	r.until("the next server", func() bool { return r.answers(nil) })
 }
 
 // disturb kills or restarts the server until done is closed: as it starts, as it serves and as it stops.
 func (r *round) disturb(random *rand.Rand, done <-chan struct{}) {
 	pause := func(most time.Duration) { time.Sleep(time.Duration(random.Int64N(int64(most)))) }
-	for {
+	isDone := func() bool {
 		select {
 		case <-done:
-			return
+			return true
 		default:
+			return false
 		}
-		server := r.startServer()
+	}
+	for !isDone() {
+		var s *server
 		if random.IntN(3) == 0 {
+			s = r.startServer()
 			pause(150 * time.Millisecond)
 		} else {
-			// However slow the machine is, or the sessions would never get on.
-			clienttest.WaitReady(filepath.Join(r.dir, "hark.sock"), nil)
+			newest := r.newest()
+			s = r.serve()
 			pause(time.Second)
+			// However slow the machine is, or the sessions might never get on.
+			r.until("the sessions to get on", func() bool { return isDone() || r.newest() != newest })
 		}
-		if random.IntN(2) == 0 {
-			r.hits.killed++
-			server.Process.Kill()
-		} else {
-			r.hits.restarted++
-			server.Process.Signal(syscall.SIGUSR1)
+		if !s.gone() {
 			if random.IntN(2) == 0 {
-				pause(100 * time.Millisecond)
-				server.Process.Kill()
+				r.hits.killed++
+				s.Process.Kill()
+			} else {
+				r.hits.restarted++
+				s.Process.Signal(syscall.SIGUSR1)
+				if random.IntN(2) == 0 {
+					pause(100 * time.Millisecond)
+					s.Process.Kill()
+				}
 			}
 		}
-		// Before it listens for signals, SIGUSR1 is lost.
-		again := time.AfterFunc(3*time.Second, func() { server.Process.Signal(syscall.SIGUSR1) })
-		server.Wait()
-		again.Stop()
+		// Before it listens for signals, SIGUSR1 is lost. Once it does, it heeds only the first.
+		for !s.gone() {
+			select {
+			case <-s.exited:
+			case <-time.After(100 * time.Millisecond):
+				s.Process.Signal(syscall.SIGUSR1)
+			}
+		}
 		if random.IntN(4) == 0 {
 			// The next server migrates again.
 			r.query(clienttest.Query{SQL: "delete from goose_db_version where version_id = 21", Exec: true})
@@ -340,7 +396,7 @@ func (r *round) disturb(random *rand.Rand, done <-chan struct{}) {
 }
 
 func (r *round) run(disturb bool) map[string][]string {
-	var server *exec.Cmd
+	var s *server
 	done, disturbed := make(chan struct{}), make(chan struct{})
 	if disturb {
 		go func() {
@@ -349,36 +405,39 @@ func (r *round) run(disturb bool) map[string][]string {
 		}()
 	} else {
 		close(disturbed)
-		server = r.startServer()
+		s = r.serve()
 	}
 	ids := r.work()
 	close(done)
 	<-disturbed
-	if server == nil {
-		server = r.startLastServer()
+	if s == nil {
+		s = r.serve()
 	}
-	r.awaitServer()
+	var stopped []string
 	defer func() {
-		server.Process.Signal(syscall.SIGTERM)
-		if err := server.Wait(); err != nil {
-			r.t.Errorf("the server ended with %v", err)
+		s.Process.Signal(syscall.SIGTERM)
+		if <-s.exited; s.err != nil {
+			r.t.Errorf("the server ended with %v", s.err)
 		}
 		r.checkNothingIsLeft()
+		for _, id := range stopped {
+			r.checkStoppedOnce(id)
+		}
 	}()
 	if ids == nil {
 		return nil
 	}
 	logs := r.logs(ids)
 	if disturb {
-		server = r.killWhileItStops(server)
+		s, stopped = r.killWhileItStops(s)
 	}
 	return logs
 }
 
-// killWhileItStops stops the server for good, so that it ends its turns, and kills it before it is done. The next one ends
-// what it left, each turn once.
-func (r *round) killWhileItStops(server *exec.Cmd) *exec.Cmd {
-	call := bashCall{`sleep 600 > /dev/null 2>&1 & echo $! >> "$WORK/background"; echo $HARK_SESSION_ID >> "$WORK/last"; sleep 600`, "Run on"}
+// killWhileItStops stops the server for good, so that it ends its turns, and kills it before it is done. It returns the
+// next server, and the sessions whose turns that has to end when it is stopped too, if they haven't ended yet.
+func (r *round) killWhileItStops(s *server) (*server, []string) {
+	call := bashCall{hang + ` > /dev/null 2>&1 & echo "$HARK_SESSION_ID $$" >> "$WORK/last"; exec ` + hang, "Run on"}
 	r.write("last.txt", "stream "+strings.Repeat("word ", 20)+"\nbash "+encode(call)+"\nreply never")
 	const sessions = 4
 	var ids []string
@@ -392,25 +451,48 @@ func (r *round) killWhileItStops(server *exec.Cmd) *exec.Cmd {
 		ids = append(ids, id)
 		r.send(id, "go "+id)
 	}
-	r.until("the last commands", func() bool { return strings.Count(r.read("last"), "\n") == sessions })
-	server.Process.Signal(syscall.SIGTERM)
-	time.Sleep(time.Duration(rand.Int64N(int64(80 * time.Millisecond))))
-	server.Process.Kill()
-	server.Wait()
-	server = r.startServer()
-	r.awaitServer()
-	for _, id := range ids {
-		r.until("the end of a stopped turn", func() bool { return r.count("turn-ended.v1", id) > 0 })
-		for _, e := range r.events(id) {
-			if e.Type == "turn-ended.v1" && e.text("reason") != "error" {
-				r.t.Errorf("a turn whose server was stopped ended as %s", encode(e.Data))
-			}
+	// running are the sessions whose command runs.
+	running := func() map[string]bool {
+		sessions, processes := map[string]bool{}, r.processes()
+		for line := range strings.Lines(r.read("last")) {
+			id, pid, _ := strings.Cut(strings.TrimSpace(line), " ")
+			sessions[id] = processes[pid] != ""
 		}
-		if n := r.count("turn-ended.v1", id); n != 1 {
-			r.t.Errorf("a turn ended %d times", n)
+		return sessions
+	}
+	r.until("the last commands", func() bool {
+		sessions := running()
+		return !slices.ContainsFunc(ids, func(id string) bool { return !sessions[id] })
+	})
+	s.Process.Signal(syscall.SIGTERM)
+	// Every other round at once, before it has told its runners.
+	if r.seed%2 == 0 {
+		time.Sleep(time.Duration(rand.New(rand.NewPCG(r.seed, 2)).Int64N(int64(80 * time.Millisecond))))
+	}
+	s.Process.Kill()
+	<-s.exited
+	s = r.serve()
+	// To the turns that it hadn't stopped yet, this was a crash, so they go on, and so do their commands. The others end.
+	r.until("the end of a stopped turn", func() bool {
+		sessions := running()
+		return !slices.ContainsFunc(ids, func(id string) bool { return !sessions[id] && r.count("turn-ended.v1", id) == 0 })
+	})
+	return s, ids
+}
+
+func (r *round) checkStoppedOnce(session string) {
+	ends := 0
+	for _, e := range r.events(session) {
+		if e.Type != "turn-ended.v1" {
+			continue
+		}
+		if ends++; e.text("reason") != "error" {
+			r.t.Errorf("a turn whose server was stopped ended as %s", encode(e.Data))
 		}
 	}
-	return server
+	if ends != 1 {
+		r.t.Errorf("a turn whose server was stopped ended %d times", ends)
+	}
 }
 
 // work has the sessions run the plan to its end, and returns their IDs by their names.
@@ -425,9 +507,9 @@ func (r *round) work() map[string]string {
 				return true
 			}
 			// It may exist, although its server died before it could say so.
-			time.Sleep(50 * time.Millisecond)
-			rows, err := r.query(clienttest.Query{SQL: `select json_extract(data, '$.sessionId') from events where type = 'session-titled.v1' and json_extract(data, '$.title') = ?`, Args: []string{name}})
-			if err != nil || len(rows) == 0 {
+			r.settle()
+			rows := r.rows(`select json_extract(data, '$.sessionId') from events where type = 'session-titled.v1' and json_extract(data, '$.title') = ?`, name)
+			if len(rows) == 0 {
 				return false
 			}
 			ids[name] = rows[0][0]
@@ -480,18 +562,22 @@ func (r *round) work() map[string]string {
 					return true
 				}
 				// It may have worked, although its server died before it could say so. A second one could stop the next turn.
-				time.Sleep(50 * time.Millisecond)
-				n, err := r.number(`select (select count(*) from open_turns o join events e on e.type = 'turn-started.v1' and json_extract(e.data, '$.turnId') = o.turn_id where o.stopped_by != '' and json_extract(e.data, '$.sessionId') = ?1)
-					+ (select count(*) from events where type = 'turn-ended.v1' and json_extract(data, '$.sessionId') = ?1 and json_extract(data, '$.reason') = 'interrupted')`, id)
-				return err == nil && n > 0
+				r.settle()
+				return r.number(`select (select count(*) from open_turns o join events e on e.type = 'turn-started.v1' and json_extract(e.data, '$.turnId') = o.turn_id where o.stopped_by != '' and json_extract(e.data, '$.sessionId') = ?1)
+					+ (select count(*) from events where type = 'turn-ended.v1' and json_extract(data, '$.sessionId') = ?1 and json_extract(data, '$.reason') = 'interrupted')`, id) > 0
 			})
 		})
 	}
 	working.Wait()
+	// The notices of a worker's turns come after these have ended.
 	settled := r.until("the mailbox to be read", func() bool {
-		waiting, err := r.number(`select (select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.sessionId') = ?1)
-			- (select coalesce(sum(json_array_length(data, '$.messageIds')), 0) from events where type = 'turn-started.v1' and json_extract(data, '$.sessionId') = ?1)`, ids[mailbox])
-		return err == nil && waiting == 0 && r.count("turn-ended.v1", ids[mailbox]) == r.count("turn-started.v1", ids[mailbox]) && r.count("message-received.v1", ids[mailbox]) >= 1+r.turns
+		return r.number(`with
+			mail as (select type, data from events where json_extract(data, '$.sessionId') = ?),
+			received as (select json_extract(data, '$.text') as text from mail where type = 'message-received.v1'),
+			started as (select json_array_length(data, '$.messageIds') as messages from mail where type = 'turn-started.v1')
+			select (select count(*) from received where text like '{%') >= cast(? as integer)
+				and (select count(*) from received) = (select sum(messages) from started)
+				and (select count(*) from started) = (select count(*) from mail where type = 'turn-ended.v1')`, ids[mailbox], strconv.Itoa(r.turns)) == 1
 	})
 	if r.t.Failed() || !settled {
 		return nil
@@ -500,24 +586,51 @@ func (r *round) work() map[string]string {
 }
 
 func (r *round) query(q clienttest.Query) ([][]string, error) {
-	q.DB, q.Keep = filepath.Join(r.dir, "hark.db")+"?_pragma=busy_timeout(5000)", true
+	db := filepath.Join(r.dir, "hark.db")
+	// It would be made.
+	if _, err := os.Stat(db); err != nil {
+		return nil, err
+	}
+	q.DB, q.Keep = db+"?_pragma=busy_timeout(5000)", true
 	return r.db.Query(q)
 }
 
-func (r *round) number(query string, args ...string) (int, error) {
-	rows, err := r.query(clienttest.Query{SQL: query, Args: args})
-	if err != nil {
-		return 0, err
+// rows asks until it is answered, as a server that starts may lock the database: no answer doesn't say that there is nothing.
+func (r *round) rows(query string, args ...string) [][]string {
+	var rows [][]string
+	var err error
+	if !r.until("reading the database", func() bool {
+		rows, err = r.query(clienttest.Query{SQL: query, Args: args})
+		return err == nil
+	}) {
+		r.t.Error(err)
 	}
-	return strconv.Atoi(rows[0][0])
+	return rows
+}
+
+func (r *round) number(query string, args ...string) int {
+	rows := r.rows(query, args...)
+	if len(rows) == 0 {
+		return -1
+	}
+	n, err := strconv.Atoi(rows[0][0])
+	if err != nil {
+		r.t.Error(err)
+	}
+	return n
 }
 
 func (r *round) count(kind, session string) int {
-	n, err := r.number(`select count(*) from events where type = ? and json_extract(data, '$.sessionId') = ?`, kind, session)
+	return r.number(`select count(*) from events where type = ? and json_extract(data, '$.sessionId') = ?`, kind, session)
+}
+
+// newest is the log's last position, or "" before there is one.
+func (r *round) newest() string {
+	rows, err := r.query(clienttest.Query{SQL: "select coalesce(max(position), '') from events"})
 	if err != nil {
-		return -1
+		return ""
 	}
-	return n
+	return rows[0][0]
 }
 
 // send sends a message once, also when a server died before it could say that it has it.
@@ -526,9 +639,8 @@ func (r *round) send(session, text string) {
 		if _, err := r.hark("message", "send", "--session", session, text); err == nil {
 			return true
 		}
-		time.Sleep(50 * time.Millisecond)
-		n, err := r.number(`select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.text') = ?`, text)
-		return err == nil && n > 0
+		r.settle()
+		return r.number(`select count(*) from events where type = 'message-received.v1' and json_extract(data, '$.text') = ?`, text) > 0
 	})
 }
 
@@ -548,12 +660,8 @@ func (e loggedEvent) text(field string) string {
 }
 
 func (r *round) events(session string) []loggedEvent {
-	rows, err := r.query(clienttest.Query{SQL: `select type, data, metadata from events where json_extract(data, '$.sessionId') = ? order by position`, Args: []string{session}})
-	if err != nil {
-		r.t.Fatal(err)
-	}
 	var all []loggedEvent
-	for _, row := range rows {
+	for _, row := range r.rows(`select type, data, metadata from events where json_extract(data, '$.sessionId') = ? order by position`, session) {
 		e := loggedEvent{Type: row[0], Meta: row[2]}
 		if err := json.Unmarshal([]byte(row[1]), &e.Data); err != nil {
 			r.t.Fatal(err)
@@ -694,18 +802,39 @@ func (r *round) log(name string, all []loggedEvent, requested, sent map[string]s
 }
 
 func (r *round) checkNothingIsLeft() {
-	if rows, err := r.number(`select (select count(*) from runners) + (select count(*) from open_turns)`); err != nil || rows > 0 {
-		r.t.Errorf("the stopped server left %d runners and turns: %v", rows, err)
+	if n := r.number(`select (select count(*) from runners) + (select count(*) from open_turns)`); n != 0 {
+		r.t.Errorf("the stopped server left %d runners and turns", n)
 	}
-	for pid := range strings.FieldsSeq(r.read("background")) {
-		id, _ := strconv.Atoi(pid)
-		if id <= 1 || syscall.Kill(id, 0) == nil && strings.Contains(commandOf(id), "sleep") {
-			r.t.Errorf("the background process %s is left", pid)
+	// Nothing ends them now, but one that was killed may still be about to go.
+	if !r.until("the end of every process", func() bool { return len(r.processes()) == 0 }) {
+		for pid, process := range r.processes() {
+			r.t.Errorf("the process %s is left: %s", pid, process)
+			if id, _ := strconv.Atoi(pid); id > 1 {
+				syscall.Kill(id, syscall.SIGKILL)
+			}
 		}
 	}
 }
 
-func commandOf(pid int) string {
-	data, _ := os.ReadFile(fmt.Sprintf("/proc/%d/comm", pid))
-	return string(data)
+// processes are all that run of this round, by their PID, and what they are. A zombie has ended, and only waits for its
+// parent.
+func (r *round) processes() map[string]string {
+	found := map[string]string{}
+	dirs, _ := filepath.Glob("/proc/[0-9]*")
+	for _, dir := range dirs {
+		read := func(dir, name string) string {
+			data, _ := os.ReadFile(filepath.Join(dir, name))
+			return strings.TrimRight(strings.ReplaceAll(string(data), "\x00", " "), " \n")
+		}
+		if !slices.Contains(strings.Fields(read(dir, "environ")), "WORK="+r.dir) {
+			continue
+		}
+		stat := read(dir, "stat")
+		fields := strings.Fields(stat[strings.LastIndex(stat, ")")+1:])
+		if len(fields) < 2 || fields[0] == "Z" || fields[0] == "X" {
+			continue
+		}
+		found[filepath.Base(dir)] = fmt.Sprintf("%s, state %s, parent %s (%s)", read(dir, "cmdline"), fields[0], fields[1], read("/proc/"+fields[1], "cmdline"))
+	}
+	return found
 }
