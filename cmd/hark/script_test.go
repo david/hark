@@ -31,8 +31,16 @@ func noClaude() {
 }
 
 func TestScript(t *testing.T) {
-	testscript.Run(t, testscript.Params{
-		Dir:                 "testdata/script",
+	testscript.Run(t, params("testdata/script"))
+}
+
+func TestServerScript(t *testing.T) {
+	testscript.Run(t, params("../hark-server/testdata/script"))
+}
+
+func params(dir string) testscript.Params {
+	return testscript.Params{
+		Dir:                 dir,
 		RequireExplicitExec: true,
 		RequireUniqueNames:  true,
 		UpdateScripts:       *update,
@@ -45,7 +53,7 @@ func TestScript(t *testing.T) {
 			"sqlq":   sqlqCmd,
 			"png":    pngCmd,
 		},
-	})
+	}
 }
 
 type serverKey struct{}
