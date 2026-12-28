@@ -2,7 +2,7 @@
 # trial never runs claude with the settings in the user's home.
 env HOME=$WORK/home
 env XDG_CONFIG_HOME=
-claude-script reply reply reply compact_manual
+claude-script reply reply
 exec sh serve.sh /dev/null &trial&
 ready $WORK/hark.sock
 exec sh new.sh
@@ -17,32 +17,7 @@ stdout '^\[".*/home/.config/hark/claude.toml: path is blank"\]$'
 kill -INT theirs
 wait theirs
 
-# Settings that are left in hark.toml, where they once were, fail the turns and
-# the compactions. The error says where they go, but not what they are.
-exec sh serve.sh old/hark.toml &old&
-ready $WORK/hark.sock
-exec sh new.sh
-exec sh say.sh hello
-stdout '^\["the settings in the \[claude\] table of .*/old/hark.toml aren''t read any more: move them to .*/old/claude.toml, without the heading, or delete the table"\]$'
-! exists $FAKE_CLAUDE_DIR/log/2
-cp example.toml old/claude.toml
-exec sh say.sh hello
-stdout 'aren''t read any more'
-cp moved.toml old/claude.toml
-exec sh say.sh hello
-stdout '^\[\]$'
-exec grep '^TOKEN$' $FAKE_CLAUDE_DIR/log/2/env-names
-rm old/claude.toml
-cp example.toml old/claude.toml
-exec sh compacted.sh
-stdout 'error: the settings in the \[claude\] table of .*/old/hark.toml aren''t read any more'
-kill -INT old
-wait old
-! stderr hunter2
-sqlq 'select count(*) from events where cast(data as text) like ''%hunter2%'' or cast(metadata as text) like ''%hunter2%'''
-stdout '^0$'
-
-# Once there are none, a mistake in hark.toml is the server's alone.
+# A mistake in hark.toml is the server's alone.
 exec sh serve.sh empty/hark.toml &empty&
 ready $WORK/hark.sock
 exec sh new.sh
@@ -54,17 +29,7 @@ wait empty
 
 -- home/.config/hark/claude.toml --
 path = " "
--- old/hark.toml --
-[claude.env]
-TOKEN = "hunter2"
--- example.toml --
-# Nothing is set here.
--- moved.toml --
-[env]
-TOKEN = "hunter2"
 -- empty/hark.toml --
-[claude]
-# path = "claude"
 [server]
 -- serve.sh --
 exec hark server run ${1:+--config "$1"} --db $WORK/hark.db
@@ -81,13 +46,6 @@ for i in $(seq 600); do
     hark events $S --type turn-ended | tail -n 1 | jq -c .data.errors
     exit 0
   fi
-  sleep 0.05
-done
-exit 1
--- compacted.sh --
-hark session compact $(cat id) > asked.json
-for i in $(seq 600); do
-  hark events $(cat id) --type run-ended | grep . && exit 0
   sleep 0.05
 done
 exit 1

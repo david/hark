@@ -72,17 +72,6 @@ idle-timeout = "30s"
 	}
 }
 
-func TestTablesThatMovedAreLeftAlone(t *testing.T) {
-	path := write(t, "[claude]\npath = 3\n[compactor]\n# idle = 1\n[titler.x]\nllm = 'x'\n[server]\nmodel = 'sonnet'\n")
-	cfg, err := Load(path, true, "claude", "compactor", "titler")
-	if err != nil || !reflect.DeepEqual(cfg.Leftover, []string{"claude", "titler"}) || cfg.Server.Model != "sonnet" {
-		t.Errorf("got %+v, %v", cfg, err)
-	}
-	if _, err := Load(path, true, "claude", "titler"); err == nil || !strings.HasSuffix(err.Error(), "unknown tables compactor: want server, bash, context, stream") {
-		t.Errorf("got %v", err)
-	}
-}
-
 func TestAFileThatIsNotTOMLIsRefusedWithoutWhatItSays(t *testing.T) {
 	for content, line := range map[string]string{
 		"[claude.env]\nTOKEN = hunter2\n":          "line 2 ",
@@ -91,7 +80,7 @@ func TestAFileThatIsNotTOMLIsRefusedWithoutWhatItSays(t *testing.T) {
 		"[claude.env\nTOKEN = \"hunter2\"\n":       "line ",
 	} {
 		path := write(t, content)
-		if _, err := Load(path, true, "claude"); err == nil || strings.Contains(err.Error(), "hunter2") || !strings.HasPrefix(err.Error(), path+": toml: "+line) {
+		if _, err := Load(path, true); err == nil || strings.Contains(err.Error(), "hunter2") || !strings.HasPrefix(err.Error(), path+": toml: "+line) {
 			t.Errorf("%q: got %v", content, err)
 		}
 	}
@@ -107,7 +96,7 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 		"[server]\nsocket = \"hark.sock\"\n":     `server.socket: "hark.sock" is not an absolute path`,
 		"[server]\ndb = \"~/hark.db\"\n":         `server.db: "~/hark.db" is not an absolute path`,
 		"[server]\nextra-path = [\"/a:/b\"]\n":   `(last key "server.extra-path"): "/a:/b" is not the absolute path of one directory`,
-		"[compactor]\nidle = \"40m\"\n":          "unknown tables compactor: want server, bash,",
+		"[titler]\nllm = 'hunter2'\n[claude]\n":  "unknown tables titler, claude: want server, bash, context, stream",
 		"[Server]\nmodel = \"x\"\n":              "unknown tables Server",
 		"idle = 3\n":                             "unknown tables idle",
 		"[other]\n":                              "unknown tables other",
@@ -119,7 +108,7 @@ func TestMalformedFilesAreRefused(t *testing.T) {
 		"[stream]\ntext-flush = \"soon\"\n":      `stream.text-flush: invalid duration "soon"`,
 		"[server]\nidle-timeout = \"0s\"\n":      `server.idle-timeout: "0s" is not a positive Go duration`,
 	} {
-		if _, err := Load(write(t, content), true); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := Load(write(t, content), true); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%q: got %v, want %q", content, err, want)
 		}
 	}

@@ -25,7 +25,7 @@ exec sh say.sh id hello
 stdout '^\["starting claude, which path in claude.toml names if it is set: permission denied"\]$'
 cp idle.toml claude.toml
 exec sh say.sh id hello
-stdout '^\[".*/claude.toml: idle-timeout is a setting of the server: it goes in the \[server\] table of hark.toml"\]$'
+stdout '^\[".*/claude.toml: unknown keys idle-timeout"\]$'
 
 cp good.toml claude.toml
 exec sh say.sh id hello

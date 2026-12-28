@@ -85,27 +85,6 @@ func TestAMistakeInTheFileIsRefusedWithoutItsValue(t *testing.T) {
 	}
 }
 
-func TestSettingsThatAreLeftInHarkTOMLAreRefused(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.Mkdir(dir+"/hark", 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeFile(dir+"/hark/hark.toml", "[server]\nmodel = 'a mistake\n[titler]\nllm = 'hunter2'\n"); err != nil {
-		t.Fatal(err)
-	}
-	getenv := func(name string) string { return map[string]string{"XDG_CONFIG_HOME": dir}[name] }
-	_, err := parseSettings([]string{"--llm", "x"}, getenv)
-	if want := "the settings in the [titler] table of " + dir + "/hark/hark.toml aren't read any more: move them to " + dir + "/hark/titler.toml, without the heading, or delete the table"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
-	}
-	if err := writeFile(dir+"/hark/titler.toml", "llm = 'y'\n"); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := parseSettings(nil, getenv); err != nil || got.LLM != "y" {
-		t.Errorf("got %+v, %v", got, err)
-	}
-}
-
 func TestABadPromptIsRefusedAtStart(t *testing.T) {
 	dir := t.TempDir()
 	env := map[string]string{"HARK_SERVER": dir + "/s.sock", "HOME": dir}

@@ -50,8 +50,8 @@ type tables struct {
 	} `toml:"stream"`
 }
 
-// read decodes the file at path, if there is one, and leaves out the tables called moved. Without it, set is nil.
-func read(path string, explicit bool, moved []string) (raw tables, set *toml.MetaData, err error) {
+// read decodes the file at path, if there is one. Without it, set is nil.
+func read(path string, explicit bool) (raw tables, set *toml.MetaData, err error) {
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) && !explicit {
 		return raw, nil, nil
@@ -70,7 +70,7 @@ func read(path string, explicit bool, moved []string) (raw tables, set *toml.Met
 	known := map[string]any{"server": &raw.Server, "bash": &raw.Bash, "context": &raw.Context, "stream": &raw.Stream}
 	var unknown []string
 	for _, key := range meta.Keys() {
-		if name := key[0]; known[name] == nil && !slices.Contains(moved, name) && !slices.Contains(unknown, name) {
+		if name := key[0]; known[name] == nil && !slices.Contains(unknown, name) {
 			unknown = append(unknown, name)
 		}
 	}

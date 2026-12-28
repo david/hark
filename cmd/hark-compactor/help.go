@@ -25,9 +25,7 @@ session, when:
 Settings are the flags below, or the same names without the dashes in
 compactor.toml, such as idle = "55m" or min-tokens = 100000; a flag wins over
 the file. It is read at start: restart to apply a change. A mistake in it is
-refused, and so are settings that are left in a [compactor] table of hark.toml,
-where they once were. doc/examples/compactor.toml has every setting. It also
-takes
+refused. doc/examples/compactor.toml has every setting. It also takes
 
   server = "http://100.x.y.z:7070"   the server, when HARK_SERVER isn't set
 

@@ -133,35 +133,6 @@ func TestAMistakeInTheFileIsRefusedWithoutItsValue(t *testing.T) {
 	}
 }
 
-func TestSettingsThatAreLeftInHarkTOMLAreRefused(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, content string) {
-		if err := os.WriteFile(filepath.Join(dir, "hark", name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.Mkdir(filepath.Join(dir, "hark"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	getenv := func(name string) string { return map[string]string{"XDG_CONFIG_HOME": dir}[name] }
-	write("hark.toml", "[server]\nmodel = 'a mistake\n[compactor]\n# idle = '30m'\n")
-	if got, err := parseSettings(nil, getenv); err != nil || got != defaults() {
-		t.Errorf("an empty table: got %+v, %v", got, err)
-	}
-	write("hark.toml", "[compactor]\nidle = '31m'\n")
-	for _, content := range []string{"", "# idle = '55m'\n"} {
-		_, err := parseSettings(nil, getenv)
-		if want := "the settings in the [compactor] table of " + dir + "/hark/hark.toml aren't read any more: move them to " + dir + "/hark/compactor.toml, without the heading, or delete the table"; err == nil || err.Error() != want {
-			t.Errorf("got %v, want %s", err, want)
-		}
-		write("compactor.toml", content)
-	}
-	write("compactor.toml", "idle = '30m'\n")
-	if got, err := parseSettings(nil, getenv); err != nil || got.Idle.Duration != 30*time.Minute {
-		t.Errorf("got %+v, %v", got, err)
-	}
-}
-
 func writeSettings(t *testing.T, content string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "compactor.toml")

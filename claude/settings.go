@@ -14,8 +14,6 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"hark/client"
 )
 
 const (
@@ -28,12 +26,9 @@ const (
 // Place is where a server has its settings, as it tells runners and runs. This program never looks for them itself: one
 // that a server on trial started would find the user's, and run on their account.
 type Place struct {
-	// Dir is the directory. It is empty in what a server from before claude.toml tells, and then that of HarkTOML.
 	Dir string
 	// Seen has the names of the files that the server has seen in Dir.
 	Seen []string
-	// HarkTOML is the server's own file, empty when it had none.
-	HarkTOML string
 }
 
 type fileKeys struct {
@@ -47,23 +42,14 @@ type fileKeys struct {
 // the prompt cache. What they don't say is as in cfg. Its errors name the setting and never a value: the file may hold
 // secrets, one may be in the wrong place, and a turn's error is recorded.
 func Load(at Place, cfg Config) (Config, error) {
-	if at.Dir == "" && at.HarkTOML != "" {
-		at.Dir = filepath.Dir(at.HarkTOML)
-	}
 	if at.Dir != "" {
 		path := filepath.Join(at.Dir, FileName)
 		data, err := at.read(path)
 		if err != nil {
 			return Config{}, err
 		}
-		set, err := cfg.take(data)
-		if err != nil {
+		if err := cfg.take(data); err != nil {
 			return Config{}, fmt.Errorf("%s: %w", path, err)
-		}
-		if !set {
-			if err := at.checkMoved(path); err != nil {
-				return Config{}, err
-			}
 		}
 	}
 	if cfg.Path == "" {
@@ -89,21 +75,6 @@ func (at Place) read(path string) ([]byte, error) {
 	return data, err
 }
 
-// checkMoved refuses settings that are left in hark.toml, where they were before claude.toml.
-func (at Place) checkMoved(path string) error {
-	if at.HarkTOML == "" {
-		return nil
-	}
-	data, err := readSaved(at.HarkTOML)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	if client.HasTable(data, "claude") {
-		return fmt.Errorf("the settings in the [claude] table of %s aren't read any more: move them to %s, without the heading, or delete the table", at.HarkTOML, path)
-	}
-	return nil
-}
-
 // readSaved reads a file, and again if it is missing or empty, as it may be being saved.
 func readSaved(path string) ([]byte, error) {
 	data, err := os.ReadFile(path)
@@ -114,18 +85,17 @@ func readSaved(path string) ([]byte, error) {
 	return data, err
 }
 
-// take says whether data sets anything.
-func (c *Config) take(data []byte) (bool, error) {
+func (c *Config) take(data []byte) error {
 	// Neither the error's text nor its last key: a value may be a secret, and with a quote missing it is taken for a key.
 	if _, err := toml.Decode(string(data), &map[string]any{}); err != nil {
 		at := toml.ParseError{}
 		errors.As(err, &at)
-		return false, fmt.Errorf("toml: line %d can't be read, from column %d on; what is there isn't shown, as it may be a secret", at.Position.Line, at.Position.Col)
+		return fmt.Errorf("toml: line %d can't be read, from column %d on; what is there isn't shown, as it may be a secret", at.Position.Line, at.Position.Col)
 	}
 	var keys fileKeys
 	file, err := toml.Decode(string(data), &keys)
 	if err != nil {
-		return false, err
+		return err
 	}
 	var unknown []string
 	for _, key := range file.Undecoded() {
@@ -133,39 +103,36 @@ func (c *Config) take(data []byte) (bool, error) {
 			unknown = append(unknown, key.String())
 		}
 	}
-	switch {
-	case file.IsDefined("idle-timeout"):
-		return false, errors.New("idle-timeout is a setting of the server: it goes in the [server] table of hark.toml")
-	case len(unknown) > 0:
-		return false, fmt.Errorf("unknown keys %s", strings.Join(unknown, ", "))
+	if len(unknown) > 0 {
+		return fmt.Errorf("unknown keys %s", strings.Join(unknown, ", "))
 	}
 	if file.IsDefined("path") {
 		if strings.TrimSpace(keys.Path) == "" {
-			return false, errors.New("path is blank")
+			return errors.New("path is blank")
 		}
 		c.Path = keys.Path
 	}
 	if file.IsDefined("env") {
 		env, ok := keys.Env.(map[string]any)
 		if !ok {
-			return false, errors.New("env is not a table")
+			return errors.New("env is not a table")
 		}
 		for _, name := range slices.Sorted(maps.Keys(env)) {
 			if name == "" || strings.ContainsAny(name, "=\x00") {
-				return false, errors.New(`env: a variable's name is empty or has a "=" or a NUL in it`)
+				return errors.New(`env: a variable's name is empty or has a "=" or a NUL in it`)
 			}
 			value, ok := env[name].(string)
 			if !ok || strings.Contains(value, "\x00") {
-				return false, fmt.Errorf("env.%s is not a string without NUL", name)
+				return fmt.Errorf("env.%s is not a string without NUL", name)
 			}
 			c.Env = append(c.Env, name+"="+value)
 		}
 	}
 	if file.IsDefined("config-dir") {
 		if !filepath.IsAbs(keys.ConfigDir) {
-			return false, errors.New("config-dir is not an absolute path")
+			return errors.New("config-dir is not an absolute path")
 		}
 		c.ConfigDir = keys.ConfigDir
 	}
-	return len(file.Keys()) > 0, nil
+	return nil
 }

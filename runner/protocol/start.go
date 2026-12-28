@@ -9,7 +9,7 @@ type Start struct {
 	// Runtime is the name of the one to run, as a program may have several.
 	Runtime string `json:"runtime"`
 	// ConfigFile is the path of the hark.toml that the server read when it started, empty when there was none. It has only
-	// the server's settings, but a program may find some of its own there, from before ConfigDir.
+	// the server's settings, and hark-claude doesn't read it.
 	ConfigFile string `json:"configFile"`
 	// ConfigDir is the directory for settings files, each program's its own: a program that looked elsewhere could find
 	// another server's. It is empty in version 1, and when the server has none.

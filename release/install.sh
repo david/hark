@@ -99,7 +99,7 @@ needed=(RELEASE bin/hark bin/hark-tui)
 if [ "$mode" = server ]; then
   programs=()
   for path in "$src"/bin/*; do programs+=("${path##*/}"); done
-  needed+=(copy-settings.sh bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml doc/examples/compactor.toml doc/examples/titler.toml)
+  needed+=(bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml doc/examples/compactor.toml doc/examples/titler.toml)
 fi
 for path in "${needed[@]}"; do
   [ -s "$src/$path" ] || die "$src/$path is missing: run install.sh from a whole unpacked release"
@@ -124,33 +124,6 @@ writable() {
   [ -d "$dir" ] && [ -w "$dir" ] || errors+=("can't write to $(short "$1"): $(short "$dir") is not a directory you can write to")
 }
 
-# Each of these programs once had its settings in a table of hark.toml, and refuses to run on what is left there.
-moved=(claude compactor titler)
-
-has_settings() { [ -f "$1" ] && grep -q '^[[:space:]]*[^#[:space:]]' "$1"; }
-
-left_in_hark_toml() {
-  local line quote="[\"']?" top=yes inside=
-  local name="$quote$1${quote}[[:space:]]*"
-  [ -r "$settings" ] || return 1
-  while read -r line || [ -n "$line" ]; do
-    line=${line#$'\xef\xbb\xbf'}
-    case $line in
-      '' | '#'* | $'\r') ;;
-      '['*)
-        top=
-        inside=
-        if [[ $line =~ ^\[+[[:space:]]*${name}[].] ]]; then inside=yes; fi
-        ;;
-      *)
-        if [ -n "$inside" ]; then return 0; fi
-        if [ -n "$top" ] && [[ $line =~ ^${name}[.=] ]]; then return 0; fi
-        ;;
-    esac
-  done <"$settings"
-  return 1
-}
-
 writable "$bin"
 if [ "$mode" = server ]; then
   writable "$units"
@@ -163,11 +136,6 @@ if [ "$mode" = server ]; then
       errors+=("systemd's user manager has XDG_CONFIG_HOME=$config, so it would not find the units in ~/.config: hark supports only ~/.config. Take it out of the manager's environment first")
     fi
   fi
-  for name in "${moved[@]}"; do
-    if left_in_hark_toml "$name" && ! has_settings "${settings%/*}/$name.toml"; then
-      errors+=("the settings in the [$name] table of $(short "$settings") aren't read any more: run $src/copy-settings.sh, which copies them to $(short "${settings%/*}/$name.toml") and shows none of them, or delete the table")
-    fi
-  done
   command -v systemctl >/dev/null || errors+=("systemctl was not found: a hark server runs as systemd user services. For a machine that only uses a server elsewhere, use --client")
 fi
 
@@ -278,7 +246,7 @@ if [ "$mode" = server ]; then
   for path in "$src"/doc/examples/*.service; do
     consider "$path" "$units/${path##*/}" "$units/${path##*/}.old"
   done
-  for name in hark "${moved[@]}"; do consider "$src/doc/examples/$name.toml" "$share/$name.example.toml"; done
+  for name in hark claude compactor titler; do consider "$src/doc/examples/$name.toml" "$share/$name.example.toml"; done
 fi
 
 # --- Changes: everything is copied next to its target first, then renamed into place. ---

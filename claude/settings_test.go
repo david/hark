@@ -30,7 +30,6 @@ func TestTheSettingsAreReadOverTheDefaults(t *testing.T) {
 	defaults := Config{Path: "/default/claude", MaxOutput: 7}
 	set := Config{Path: "/opt/claude", ConfigDir: "/c", Env: []string{"A=1", "B=2"}, MaxOutput: 7}
 	const all = "path = '/opt/claude'\nconfig-dir = '/c'\n[env]\nB = '2'\nA = '1'\n"
-	both := settings(t, FileName, all, "hark.toml", "[claude]\npath = '/old'\n")
 	for _, tc := range []struct {
 		at   Place
 		want Config
@@ -39,12 +38,8 @@ func TestTheSettingsAreReadOverTheDefaults(t *testing.T) {
 		{Place{Dir: settings(t)}, defaults},
 		{Place{Dir: settings(t, FileName, "# path = '/opt/claude'\n")}, defaults},
 		{Place{Dir: settings(t, FileName, all)}, set},
-		{Place{Dir: both, Seen: []string{FileName, "hark.toml"}, HarkTOML: both + "/hark.toml"}, set},
-		// What a server from before claude.toml says.
-		{Place{HarkTOML: both + "/hark.toml"}, set},
-		// Its hark.toml was deleted, so nothing is left there.
-		{Place{Dir: settings(t), Seen: []string{"hark.toml"}, HarkTOML: settings(t) + "/hark.toml"}, defaults},
-		{Place{HarkTOML: settings(t, "hark.toml", "[claude]\n[server]\nmodel = 'x'\n") + "/hark.toml"}, defaults},
+		{Place{Dir: settings(t, FileName, all), Seen: []string{FileName, "hark.toml"}}, set},
+		{Place{Dir: settings(t), Seen: []string{"hark.toml"}}, defaults},
 	} {
 		if got, err := Load(tc.at, defaults); err != nil || !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("%+v: got %+v, %v; want %+v", tc.at, got, err, tc.want)
@@ -68,8 +63,6 @@ func TestSettingsThatWouldBeMissedAreAnError(t *testing.T) {
 	if err := os.Symlink("nowhere", filepath.Join(linked, FileName)); err != nil {
 		t.Fatal(err)
 	}
-	left := settings(t, "hark.toml", "[server]\nmodel = 'a mistake\n[claude]\npath = 'hunter2'\n")
-	empty := settings(t, FileName, "", "hark.toml", "claude.path = 'hunter2'\n")
 	gone := settings(t)
 	for _, tc := range []struct {
 		at   Place
@@ -77,11 +70,8 @@ func TestSettingsThatWouldBeMissedAreAnError(t *testing.T) {
 	}{
 		{Place{Dir: gone, Seen: []string{FileName}}, gone + "/claude.toml is missing"},
 		{Place{Dir: linked}, linked + "/claude.toml is missing"},
-		{Place{Dir: left, HarkTOML: left + "/hark.toml"}, "move them to " + left + "/claude.toml"},
-		{Place{HarkTOML: left + "/hark.toml"}, "move them to " + left + "/claude.toml"},
-		{Place{Dir: empty, Seen: []string{FileName}, HarkTOML: empty + "/hark.toml"}, "move them to " + empty + "/claude.toml"},
 	} {
-		if _, err := Load(tc.at, Config{}); err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "hunter2") {
+		if _, err := Load(tc.at, Config{}); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%+v: got %v, want %q", tc.at, err, tc.want)
 		}
 	}
@@ -108,7 +98,7 @@ func TestAMistakeInTheSettingsIsNamedWithoutItsValue(t *testing.T) {
 		"path = ' '":                           "path is blank",
 		"path = { hunter2 = 'hunter2' }":       "path",
 		"config-dir = 'hunter2'":               "config-dir is not an absolute path",
-		"idle-timeout = 'hunter2'":             "idle-timeout is a setting of the server: it goes in the [server] table of hark.toml",
+		"idle-timeout = 'hunter2'":             "unknown keys idle-timeout",
 		"env = 'hunter2'":                      "env is not a table",
 		"env = ['TOKEN=hunter2']":              "env is not a table",
 		"env = { 'TOKEN=hunter2' = '' }":       "env: a variable's name",

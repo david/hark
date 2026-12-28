@@ -26,7 +26,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache-dependency-path: go.sum
-      - run: shellcheck check release/install.sh release/copy-settings.sh
+      - run: shellcheck check release/install.sh
       - run: ./check
       - name: go generate leaves git clean
         run: |

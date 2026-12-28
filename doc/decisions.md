@@ -43,12 +43,6 @@ by accident.
   (`RestartPreventExitStatus=`), as a Go panic also exits 2 and a crash would
   then stop the program for good. The defaults are in the programs, never in a unit, and tests
   hold the example files to them.
-- A program refuses to run on settings that are left in its table of `hark.toml`,
-  where they were before it had a file of its own, as long as that file sets nothing:
-  it would run on its defaults, and nobody would notice. `install.sh` refuses too,
-  before it changes anything. The server ignores these tables, or it wouldn't start
-  after an update, and warns of them: an older version, should one go back to it,
-  still needs them. All of this can go a few releases later.
 - `install.sh` never starts, stops or restarts anything: a stop cuts off running
   turns, and an agent in a hark session would cut off its own. It prints the
   commands instead, worked out from what systemd and the running server say,
@@ -160,11 +154,8 @@ by accident.
   it saw when it started, and since then at each start of a runner or a run. One that
   is missing or empty is looked at again a moment later, as an editor may be saving it.
   Only a file that was deleted before a server started isn't missed.
-- Settings that are left in a table of `hark.toml` are looked for line by line, not as
-  TOML, as any other mistake in that file is the server's alone.
-- `idle-timeout` is in `[server]` all the same: the server decides when a session
-  was idle for long enough, for every runtime. Among Claude's, where it once was, it
-  is an error, as ignoring it would go unnoticed.
+- `idle-timeout` is in `[server]`, not among Claude's settings: the server decides when
+  a session was idle for long enough, for every runtime.
 - A restart, or a crash, leaves the turns running; a stop ends them. They are two
   signals, since a server can't tell why it is asked to leave: SIGUSR1, which the
   unit sends for `systemctl restart`, and SIGTERM. A stop has to leave nothing

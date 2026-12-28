@@ -211,7 +211,7 @@ func given() (at claude.Place, maxOutput int64, err error) {
 	if limit == "" {
 		return at, 0, errors.New("the hark server is older than this program: it has to be restarted")
 	}
-	at = claude.Place{Dir: os.Getenv(bash.ConfigDirVariable), Seen: filepath.SplitList(os.Getenv(bash.ConfigFilesVariable)), HarkTOML: os.Getenv(bash.ConfigVariable)}
+	at = claude.Place{Dir: os.Getenv(bash.ConfigDirVariable), Seen: filepath.SplitList(os.Getenv(bash.ConfigFilesVariable))}
 	maxOutput, err = strconv.ParseInt(limit, 10, 64)
 	return at, maxOutput, err
 }

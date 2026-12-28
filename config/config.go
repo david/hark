@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -25,9 +24,7 @@ const (
 
 type Config struct {
 	// Found is whether there is a hark.toml. Without one, all else is the defaults.
-	Found bool
-	// Leftover are the tables that are other programs', which don't read them any more.
-	Leftover      []string
+	Found         bool
 	Server        Server
 	Middleware    []protocol.Middleware
 	MaxOutput     int64
@@ -52,20 +49,14 @@ func Default() Config {
 	return Config{MaxOutput: bash.DefaultMaxOutput, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Server: Server{IdleTimeout: 5 * time.Minute}}
 }
 
-// Load reads the server's settings. Tables called moved are other programs', from before these had files of their own: they
-// are allowed, and those that set anything are in Leftover.
-func Load(path string, explicit bool, moved ...string) (Config, error) {
+// Load reads the server's settings.
+func Load(path string, explicit bool) (Config, error) {
 	cfg := Default()
-	raw, set, err := read(path, explicit, moved)
+	raw, set, err := read(path, explicit)
 	if err != nil || set == nil {
 		return cfg, err
 	}
 	cfg.Found = true
-	for _, name := range moved {
-		if slices.ContainsFunc(set.Keys(), func(key toml.Key) bool { return key[0] == name && len(key) > 1 }) {
-			cfg.Leftover = append(cfg.Leftover, name)
-		}
-	}
 	if cfg.Server, err = loadServer(raw, set); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
 	}

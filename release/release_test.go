@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 }
 
 // tools are the only real programs the installer finds in a test: never the machine's own systemctl or hark.
-var tools = strings.Fields("awk bash cat chmod cp cut dirname env find flock grep gzip id ln mkdir mktemp mv readlink rm sed sleep sh sha256sum stat tar timeout uname")
+var tools = strings.Fields("bash cat chmod cp cut dirname env find flock grep gzip id ln mkdir mktemp mv readlink rm sed sleep sh sha256sum stat tar timeout uname")
 
 func TestInstall(t *testing.T) {
 	testscript.Run(t, testscript.Params{

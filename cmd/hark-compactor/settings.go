@@ -12,8 +12,6 @@ import (
 	"time"
 
 	"github.com/BurntSushi/toml"
-
-	"hark/client"
 )
 
 type options struct {
@@ -53,11 +51,6 @@ func parseSettings(args []string, getenv func(string) string) (options, error) {
 	set, err := readSettings(path, named, &opts)
 	if err != nil {
 		return opts, fmt.Errorf("%s: %w", path, err)
-	}
-	if old := filepath.Join(filepath.Dir(path), "hark.toml"); !set && !named {
-		if data, _ := os.ReadFile(old); client.HasTable(data, "compactor") {
-			return opts, fmt.Errorf("the settings in the [compactor] table of %s aren't read any more: move them to %s, without the heading, or delete the table", old, path)
-		}
 	}
 	// Again, over the file's values, so that a given flag wins.
 	if _, err := parseFlags(args, &opts); err != nil {

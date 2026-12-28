@@ -256,34 +256,12 @@ finish on the version they started with. Do the clients
 before the server restarts, and have every open `hark tui` reopened, the server's too: an
 older one may show a newer server's notices as raw JSON.
 
-**Before installing**, look whether settings have to move: those of Claude Code,
-`hark-compactor` and `hark-titler` were once in tables of `hark.toml`, and are now in
-`claude.toml`, `compactor.toml` and `titler.toml` next to it, without the tables'
-headings. Once the release is unpacked, which is all but the last line of section 3, this
-copies them. It shows none, as they may be secret, and leaves a new file that sets
-something as it is, so it is safe to repeat:
-
-```sh
-"./hark-linux-$arch/copy-settings.sh"
-```
-
-If it can't copy a table with certainty, it says so and writes nothing for it: the user
-copies that one by hand, as it tells.
-
-Then install and restart. If settings are left where they aren't read, the installer
-stops before it changes anything, `hark-claude` fails the turns, and the others don't
-start. Keep the old tables for now: turns that ran during the update still read them,
-and so does an older version, should you go back to one. Without them, that one would
-run Claude on the defaults, perhaps on another account, and say nothing: put them back
-first. The server warns of the tables until they are deleted.
+**Before restarting `hark`**, delete the tables `[claude]`, `[compactor]` and `[titler]`
+from `hark.toml` if they are still there, empty ones too: the server refuses to start
+with them, and those programs have files of their own.
 
 When you go back to an older version, restart `hark` right after installing it: until
 then, turns may fail with `update hark-claude`.
-
-If `idle-timeout` was in the `[claude]` table, take it out of `claude.toml`, and put it
-under `[server]` in `hark.toml` right before `hark` restarts: a version from when it
-was in `[claude]` doesn't start with it there. `grep -n '^ *idle-timeout'` on both files
-shows no secret.
 
 From a version whose turns don't outlive a restart, the installer's steps are
 these, in this order, and the first cuts off every running turn:
@@ -353,7 +331,6 @@ $hark session archive "$id"
 | A turn fails with `hark-claude … isn't next to hark` | Run the installer again, which puts it there. Then send the message again. |
 | A turn fails with `speaks runner protocol`, or `the start from the hark server can't be read` | The programs are of different versions: run the installer again, then ask to restart `hark`. |
 | A turn or a compaction fails with an error that names `claude.toml` or `hark.toml` | A mistake in the file, or it is missing. Fix it, or put it back, and send the message again; no restart. Never restart `hark` while `hark.toml` has a mistake: it wouldn't start. If `claude.toml` was deleted on purpose, make an empty one. |
-| … `aren't read any more: move them to …` | Settings are left in `hark.toml`: copy them as under Updating, or delete the table if you want the defaults, then send the message again. |
 | `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |
 | `status=243/CREDENTIALS` | Rename `server-token.cred` to `server-token.cred.unused` and tell the user. On systemd older than 258, also remove `listen`, then `systemctl --user reset-failed` and start `hark`. Otherwise it was made for another user or machine: ask before making a new one, which every client needs. |
 | With `listen`, `hark` `failed` after a reboot | The private network wasn't up yet: `systemctl --user reset-failed hark && systemctl --user start hark`. |

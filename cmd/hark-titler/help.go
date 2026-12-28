@@ -20,9 +20,7 @@ title is the current one, nothing is recorded.
 Settings are the flags below, or the same names without the dashes in
 titler.toml, with schedule as a list, [1, 2, 4, 8], and absolute paths; a flag
 wins over the file. It is read at start: restart to apply a change. A mistake in
-it is refused, and so are settings that are left in a [titler] table of
-hark.toml, where they once were. doc/examples/titler.toml has every setting. It
-also takes
+it is refused. doc/examples/titler.toml has every setting. It also takes
 
   server = "http://100.x.y.z:7070"   the server, when HARK_SERVER isn't set
   extra-path = ["/abs/bin"]          directories added at the end of CMD's PATH

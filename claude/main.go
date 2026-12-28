@@ -33,8 +33,7 @@ So a change needs no restart: it applies to each session from its next turn
 that starts a claude, which is once the session was idle for [server]
 idle-timeout. A mistake in the file fails the turns, with an error that names
 the setting but never its value. So does a file that is gone since the server
-saw it, and settings that are left in a [claude] table of hark.toml, where they
-once were. For a server with --config FILE, claude.toml is the one next to FILE.
+saw it. For a server with --config FILE, claude.toml is the one next to FILE.
 doc/examples/claude.toml in hark's repository has every setting.
 `
 
@@ -65,7 +64,7 @@ func open(start protocol.Start, cfg Config, log *slog.Logger) (runner.Runtime, e
 	cfg.MaxOutput, cfg.Log = start.MaxOutput, log
 	r := New(cfg)
 	r.load = func() (Config, error) {
-		return Load(Place{Dir: start.ConfigDir, Seen: start.ConfigFiles, HarkTOML: start.ConfigFile}, cfg)
+		return Load(Place{Dir: start.ConfigDir, Seen: start.ConfigFiles}, cfg)
 	}
 	return r, nil
 }
