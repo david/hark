@@ -251,12 +251,8 @@ fi
 
 # --- Changes: everything is copied next to its target first, then renamed into place. ---
 
-before="no hark"
-if [ -e "$bin/hark" ]; then
-  before=$("$bin/hark" --version 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/hark \1/p' || true)
-  before=${before:-"a hark too old to tell its version"}
-fi
-printf 'hark %s (commit %s) for a %s. Installed until now: %s.\n' "$version" "$(field commit)" "$mode" "$before"
+before=$("$bin/hark" --version 2>/dev/null | sed -n 's/.*"version":"\([^"]*\)".*/hark \1/p' || true)
+printf 'hark %s (commit %s) for a %s. Installed until now: %s.\n' "$version" "$(field commit)" "$mode" "${before:-no version found}"
 places="The programs go into $(short "$bin")"
 if [ "$mode" = server ]; then places+=", and the systemd user units into $(short "$units")"; fi
 printf '%s.\n' "$places"
@@ -391,26 +387,7 @@ fi
 socket=${socket:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hark.sock}
 hark="HARK_SERVER=$socket $(short "$bin/hark")"
 
-# keeps_turns: the running server, whose file may be gone by now, is one that a restart takes no turns from. An older one
-# ignores the signal that the unit now restarts it with, or ends its turns on it.
-keeps_turns() {
-  local pid
-  pid=$(ctl show -P MainPID hark.service || true)
-  # Not grep -q: it leaves at the first match, and the program, cut off while it prints, would count as failed.
-  [ "${pid:-0}" -gt 0 ] && timeout 5 "/proc/$pid/exe" server run --help 2>/dev/null | grep 'SIGUSR1 is for a restart: the turns go on' >/dev/null
-}
-
-soon="Don't leave it for long: the running server already uses the new hark for each bash command."
-stop_hark() {
-  local warning=(
-    "WARNING: this cuts off every running turn, and none is resumed. See what is running first:"
-    "$hark session list --children | jq '.[] | select(.status==\"running\") | {sessionId,title}'"
-  )
-  if [ -n "${HARK_SESSION_ID-}" ]; then
-    warning+=("You are in a hark session, so it would cut off your own turn: ask the user to run it.")
-  fi
-  do_next "systemctl --user stop hark$1" "${warning[@]}" "${@:2}"
-}
+turns_go_on="Running turns go on meanwhile. Only a compaction, or a command that hark run started, ends."
 compactor_needed="hark-compactor is not optional: hark turns off Claude Code's own auto-compaction."
 compactor_why="It must run before the server restarts: hark turns off Claude Code's own auto-compaction, so without it long sessions fill up."
 
@@ -445,9 +422,9 @@ if [ ${#pending[@]} -gt 0 ]; then
 fi
 if [ -z "$manager" ]; then
   printf "(systemd's user manager can't be reached from here, so this doesn't know what is running. Run these as the user, in a login session.)\n"
-  stop_hark '   # only if it was running before this install'
   do_next 'systemctl --user daemon-reload'
-  do_next 'systemctl --user enable --now hark hark-compactor' "$compactor_needed"
+  do_next 'systemctl --user enable hark hark-compactor' "$compactor_needed"
+  do_next 'systemctl --user restart hark hark-compactor   # starts what is not running' "$turns_go_on"
   check=yes
 else
   hark_state=$(state hark)
@@ -457,23 +434,17 @@ else
     failing hark-compactor "$compactor_state"
     failing hark-titler "$(state hark-titler)"
   fi
-  parts="hark hark-compactor"
   if [ "$hark_state" = active ]; then
     running=$(HARK_SERVER=$socket HARK_SESSION_TOKEN='' timeout 5 "$bin/hark" server version 2>/dev/null || true)
     if outdated hark || { [ -n "$running" ] && [ "$running" != "$("$bin/hark" --version)" ]; }; then
       restart=yes
-      if ! keeps_turns; then
-        stop_hark '' "$soon" "It is a version that a restart would do the same to. From this one on, turns go on during a restart."
-        if [ "$(state hark-titler)" = active ]; then parts+=" hark-titler"; fi
-        hark_state=inactive
-      fi
     fi
   fi
   case $units_changed$(ctl show -P NeedDaemonReload hark.service hark-compactor.service hark-titler.service || true) in
     *yes*) do_next 'systemctl --user daemon-reload' ;;
   esac
   if [ "$hark_state" = inactive ]; then
-    do_next "systemctl --user enable --now $parts" "$compactor_needed"
+    do_next 'systemctl --user enable --now hark hark-compactor' "$compactor_needed"
     check=yes
   else
     if [ "$compactor_state" != active ] || ! enabled hark-compactor; then
@@ -487,8 +458,8 @@ else
     else
       if [ -n "$restart" ]; then
         do_next 'systemctl --user restart hark' \
-          "Running turns go on meanwhile. Only a compaction, or a command that hark run started, ends." \
-          "$soon" \
+          "$turns_go_on" \
+          "Don't leave it for long: the running server already uses the new hark for each bash command." \
           "It restarts hark-compactor and hark-titler too, if they are running."
         check=yes
       else

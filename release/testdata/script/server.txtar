@@ -2,7 +2,7 @@
 # starts nothing and says what to run next.
 release v1.0.0
 exec v1.0.0/install.sh --server
-stdout '^hark v1\.0\.0 \(commit 0123abc\) for a server\. Installed until now: no hark\.$'
+stdout '^hark v1\.0\.0 \(commit 0123abc\) for a server\. Installed until now: no version found\.$'
 stdout '^The programs go into ~/\.local/bin, and the systemd user units into ~/\.config/systemd/user\.$'
 stdout '^- added ~/\.local/bin/hark$'
 stdout '^- added ~/\.config/systemd/user/hark\.service$'
@@ -50,8 +50,7 @@ stdout '^nothing: the running server says it is hark v1\.0\.0$'
 cp other-version running
 exec v1.0.0/install.sh --server
 ! stdout '^nothing'
-stdout '^1\. systemctl --user stop hark$'
-stdout '^   HARK_SERVER=/run/test/hark\.sock ~/\.local/bin/hark session list --children'
+stdout '^1\. systemctl --user restart hark$'
 stdout '^   HARK_SERVER=/run/test/hark\.sock ~/\.local/bin/hark server version   # v1\.0\.0$'
 rm running
 exec v1.0.0/install.sh --server
@@ -59,12 +58,14 @@ exec v1.0.0/install.sh --server
 stdout '^1\. hark is active, but the server doesn''t tell its version at /run/test/hark\.sock'
 stdout '^   journalctl --user -u hark -n 20 --no-pager$'
 
-# Without a user manager to ask, it lists the commands for both cases.
+# Without a user manager to ask, it lists commands that do whether hark runs or not.
 cp v1.0.0/RELEASE systemd/down
 exec v1.0.0/install.sh --server
-stdout '^1\. systemctl --user stop hark   # only if it was running'
-stdout '^2\. systemctl --user daemon-reload$'
-stdout '^3\. systemctl --user enable --now hark hark-compactor$'
+stdout '^1\. systemctl --user daemon-reload$'
+stdout '^2\. systemctl --user enable hark hark-compactor$'
+stdout '^3\. systemctl --user restart hark hark-compactor   # starts what is not running$'
+stdout 'Running turns go on meanwhile\.'
+! stdout 'WARNING: this|stop hark'
 
 -- other-version --
 {"version":"v0.9.0","commit":"0123abc"}

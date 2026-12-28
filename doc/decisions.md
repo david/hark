@@ -49,13 +49,8 @@ by accident.
   so a second run, also after a failure, still tells what is left. It records
   the hash of each unit it installs (`~/.local/share/hark/installed`), which
   tells an old unit of hark's, safe to replace, from one somebody edited, which
-  it keeps as `.old`. It has a server that was made before turns outlived a
-  restart stopped, and then started: such a server ignores the signal that the
-  unit now restarts it with, so `systemctl restart` would wait for its timeout.
-  It tells them apart by the help of the program that runs, `/proc/PID/exe`, as
-  the one on disk is already the new one.
-  It records each kept unit too, and tells of it until the file is deleted:
-  nothing else shows whether its settings were moved. It never
+  it keeps as `.old`. It records each kept unit too, and tells of it until the
+  file is deleted: nothing else shows whether its settings were moved. It never
   touches skills: tools made for that install them, and let people choose which.
 - The user service's token is encrypted at rest as a systemd credential, never
   in a unit file or in `hark.toml`, which people copy and commit. The server,

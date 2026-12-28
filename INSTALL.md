@@ -16,9 +16,7 @@ machine only talks to a server elsewhere. Run everything as hark's user.
   `~/.local/bin/hark session list --children | jq '.[] | select(.status=="running") | {sessionId,title}'`.
   From inside a hark session (`HARK_SESSION_ID` is set), don't: ask the user to.
 - **Restarting it** leaves the running turns alone, and ends only compactions and
-  commands of `hark run`. Ask before that too. An older `hark` can't do it: when
-  the installer says `stop hark`, follow that, and never `restart` it instead. It
-  would hang for a minute and a half, and cut off every turn anyway.
+  commands of `hark run`. Ask before that too.
 - Starting it when it isn't running needs no question.
 
 ## 1. Find out
@@ -263,18 +261,9 @@ with them, and those programs have files of their own.
 When you go back to an older version, restart `hark` right after installing it: until
 then, turns may fail with `update hark-claude`.
 
-From a version whose turns don't outlive a restart, the installer's steps are
-these, in this order, and the first cuts off every running turn:
-
-```sh
-systemctl --user stop hark
-systemctl --user daemon-reload
-systemctl --user enable --now hark hark-compactor    # and hark-titler, if it ran
-```
-
 The first start upgrades the database, and backs it up first: it may take some
-seconds. From then on, an update needs only `daemon-reload`, if a unit changed,
-and `restart hark`.
+seconds. An update needs only `daemon-reload`, if a unit changed, and
+`restart hark`.
 
 A `.old` file the installer names is a unit that was edited. **Don't open it:**
 it may hold secrets. Say where it is, ask which settings to carry over, and give

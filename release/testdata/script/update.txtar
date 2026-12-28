@@ -17,19 +17,18 @@ cp yes systemd/hark.reload
 snapshot home/.config/hark settings-before.txt
 
 exec v1.0.0/install.sh --server
-stdout 'Installed until now: a hark too old to tell its version\.$'
+stdout 'Installed until now: no version found\.$'
 stdout '^- updated ~/\.local/bin/hark$'
 stdout '^- updated ~/\.config/systemd/user/hark\.service \(the previous one is kept as ~/\.config/systemd/user/hark\.service\.old\.1\)$'
 stdout '^- updated ~/\.config/systemd/user/hark-titler\.service \(it was a symlink to .*dotfiles/hark-titler\.service, which is left as it is; the previous one is kept as ~/\.config/systemd/user/hark-titler\.service\.old\)$'
 ! stdout 'There is no ~/\.config/hark/hark\.toml'
 
-# The stop is warned about.
 stdout '^1\. Carry over the settings in what was kept: ~/\.config/systemd/user/hark-titler\.service\.old ~/\.config/systemd/user/hark\.service\.old\.1$'
-stdout '^2\. systemctl --user stop hark$'
-stdout '^3\. systemctl --user daemon-reload$'
-stdout '^4\. systemctl --user enable --now hark hark-compactor$'
-stdout 'WARNING: this cuts off every running turn'
-! stdout 'You are in a hark session'
+stdout '^2\. systemctl --user daemon-reload$'
+stdout '^3\. systemctl --user enable --now hark-compactor$'
+stdout '^4\. systemctl --user restart hark$'
+stdout 'Running turns go on meanwhile\.'
+! stdout 'WARNING: this|stop hark'
 ! grep FORBIDDEN systemd/calls
 
 exec home/.local/bin/hark --version
@@ -44,13 +43,6 @@ cmp dotfiles/hark-titler.service linked
 cmp home/.agents/skills/hark-schedule/SKILL.md my-skill
 snapshot home/.config/hark settings-after.txt
 cmp settings-before.txt settings-after.txt
-
-# From a hark session, it says who has to restart the server.
-env HARK_SESSION_ID=00000000-0000-7000-8000-000000000001
-exec v1.0.0/install.sh --server
-stdout '^none: everything was already in place$'
-stdout 'You are in a hark session, so it would cut off your own turn: ask the user to run it\.$'
-env HARK_SESSION_ID=
 
 # What the last install put there is replaced without keeping it.
 cp edited v2.0.0/doc/examples/hark.service

@@ -1,6 +1,6 @@
 # hark needs a restart while its unit isn't loaded yet, or its process runs a
-# program that was replaced. One that a restart takes the turns from is stopped
-# and started: the new unit's restart signal is not for it.
+# program that was replaced. Its turns go on meanwhile, also that of the session
+# that installs.
 release v1.0.0
 exec v1.0.0/install.sh --server
 cp v1.0.0/RELEASE systemd/hark.active
@@ -12,31 +12,16 @@ cp stdout running
 
 cp yes systemd/hark.reload
 exec v1.0.0/install.sh --server
-stdout '^1\. systemctl --user stop hark$'
-stdout 'WARNING: this cuts off every running turn'
-stdout '^2\. systemctl --user daemon-reload$'
-stdout '^3\. systemctl --user enable --now hark hark-compactor$'
-! stdout 'restart hark$'
+stdout '^1\. systemctl --user daemon-reload$'
+stdout '^2\. systemctl --user restart hark$'
 rm systemd/hark.reload
 
-# A copy of bash stands for hark: as "server run --help" it runs the file
-# server.
 exec sh -c 'cp $(readlink -f tools/bash) program'
 exec sh -c 'echo $$ >systemd/hark.pid; exec ./program -c "sleep 60; true"' &service&
 exec sh -c 'until [ "$(readlink /proc/$(cat systemd/hark.pid)/exe)" = $WORK/program ]; do sleep 0.01; done'
 exec v1.0.0/install.sh --server
 stdout '^nothing: '
 rm program
-exec v1.0.0/install.sh --server
-stdout '^1\. systemctl --user stop hark$'
-stdout '^2\. systemctl --user enable --now hark hark-compactor$'
-cp yes systemd/hark-titler.active
-exec v1.0.0/install.sh --server
-stdout '^2\. systemctl --user enable --now hark hark-compactor hark-titler$'
-
-# A server that leaves its turns running is only restarted, also from a
-# session.
-cp keeps-turns server
 env HARK_SESSION_ID=00000000-0000-7000-8000-000000000001
 exec v1.0.0/install.sh --server
 stdout '^1\. systemctl --user restart hark$'
@@ -47,8 +32,3 @@ kill service
 
 -- yes --
 yes
--- keeps-turns --
-test "$*" = "run --help" || exit 1
-echo "SIGINT and SIGTERM end every running turn. SIGUSR1 is for a restart: the turns go on."
-sleep 0.2
-echo "More help, which must find a reader."
