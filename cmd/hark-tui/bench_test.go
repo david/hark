@@ -8,13 +8,13 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
-	"hark/client"
+	"hark/api"
 )
 
 const sampleReply = "## Plan\n\nI'll **check** the `config` first, then:\n\n1. read the file\n2. fix the [bug](https://example.com)\n\n```go\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n```\n\n| name | value |\n|---|---|\n| a | 1 |\n| b | 2 |\n\nDone, with one line\nand another.\n"
 
 func longSession(tb testing.TB, turns int) *model {
-	m := newModel(tb.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1", Model: "opus"})
+	m := newModel(tb.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "s1", Model: "opus"})
 	e := &events{}
 	for i := range turns {
 		e.add("message-received.v1", fmt.Sprintf(`{"messageId":"m%d","from":"user","text":"message %d"}`, i, i))

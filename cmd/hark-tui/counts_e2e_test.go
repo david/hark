@@ -12,6 +12,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -31,7 +32,7 @@ func (s *testServer) tokenOf(c *client.Client, id string) *client.Client {
 
 func (s *testServer) newSession(c *client.Client, script string) string {
 	s.t.Helper()
-	id, err := c.NewSession(s.t.Context(), client.NewSession{Title: "a worker", Runtime: "scripted", Script: script, Cwd: s.dir})
+	id, err := c.NewSession(s.t.Context(), api.NewSession{Title: "a worker", Runtime: "scripted", Script: script, Cwd: s.dir})
 	if err != nil {
 		s.t.Fatal(err)
 	}
@@ -174,7 +175,7 @@ func TestNoLimitAndNoSessionCountShowWhateverTheServerReports(t *testing.T) {
 	root := s.newSession(c, s.saveToken())
 	asRoot := s.tokenOf(c, root)
 	s.newSession(c, "reply hi\n")
-	reporting, err := c.NewSession(t.Context(), client.NewSession{Cwd: s.dir})
+	reporting, err := c.NewSession(t.Context(), api.NewSession{Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}

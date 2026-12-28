@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"hark/client"
+	"hark/api"
 )
 
 func TestTheWindowShowsACommandWaitingRunningAndHowItEnded(t *testing.T) {
@@ -15,7 +15,7 @@ func TestTheWindowShowsACommandWaitingRunningAndHowItEnded(t *testing.T) {
 	s := startServer(t, false)
 	c := s.client()
 	wait := func(file string) string { return "while [ ! -e " + file + " ]; do sleep 0.01; done" }
-	id, err := c.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: `bash {"command":"` + wait("turn-go") + `","description":"Wait for the file turn-go"}` + "\nreply PELICAN\n", Cwd: s.dir})
+	id, err := c.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: `bash {"command":"` + wait("turn-go") + `","description":"Wait for the file turn-go"}` + "\nreply PELICAN\n", Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}

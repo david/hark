@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/clienttest"
 	"hark/client/conversation"
@@ -58,7 +59,7 @@ func TestEveryNoticeTheServerSendsIsRecognised(t *testing.T) {
 
 func TestANoticeNamesItsSubagentOnceItsTitleIsKnown(t *testing.T) {
 	notice := func(from string) client.Event {
-		return client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + from + `","text":"{\"type\":\"turn-ended.v1\",\"reason\":\"completed\",\"errors\":[]}"}`), Metadata: jsontext.Value(`{"client":"notify"}`)}
+		return client.Event{Event: api.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + from + `","text":"{\"type\":\"turn-ended.v1\",\"reason\":\"completed\",\"errors\":[]}"}`), Metadata: jsontext.Value(`{"client":"notify"}`)}}
 	}
 	m := testModel(t, &fakeAPI{titles: map[string]string{"abc": "builder"}})
 	m.events(notice("abc"))

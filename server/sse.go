@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"hark/api"
 	"hark/core"
 	"hark/events"
 	"hark/sessions"
@@ -29,7 +30,7 @@ type envelope struct {
 	RecordedAt string         `json:"recordedAt"`
 }
 
-func (a *api) allEvents(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) allEvents(w http.ResponseWriter, r *http.Request, _ caller) error {
 	item, since, err := streamParams(r)
 	if err != nil {
 		return err
@@ -40,7 +41,7 @@ func (a *api) allEvents(w http.ResponseWriter, r *http.Request, _ caller) error 
 	return a.stream(w, r, item, core.Query{item}, since, nil, nil)
 }
 
-func (a *api) sessionEvents(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) sessionEvents(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -98,7 +99,7 @@ func following(r *http.Request) bool {
 
 // stream sends the stored events that match the query and that include, if given, accepts, the transient ones that match
 // live, and those sent to the one window that follows, if toWindow isn't nil.
-func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem, query core.Query, since int64, include func(core.StoredEvent) bool, toWindow <-chan core.StoredEvent) error {
+func (a *handlers) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem, query core.Query, since int64, include func(core.StoredEvent) bool, toWindow <-chan core.StoredEvent) error {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		return errors.New("streaming is not supported")
@@ -175,9 +176,9 @@ func (a *api) stream(w http.ResponseWriter, r *http.Request, live core.QueryItem
 }
 
 // The 200 header is already sent, so the failure travels as an error event the client turns into a failure.
-func (a *api) streamFailed(w http.ResponseWriter, err error) {
+func (a *handlers) streamFailed(w http.ResponseWriter, err error) {
 	a.cfg.Log.Error("stream failed", "err", err)
-	data, _ := json.Marshal(map[string]string{"error": err.Error()})
+	data, _ := json.Marshal(api.Error{Error: err.Error()})
 	fmt.Fprintf(w, "event: error\ndata: %s\n\n", data)
 }
 

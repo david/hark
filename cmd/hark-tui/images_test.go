@@ -19,6 +19,7 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -251,7 +252,7 @@ func TestEnterSendsTheTextAndOnlyTheImagesStillTagged(t *testing.T) {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m.Update(result(cmd))
 
-	want := []client.Image{{Number: 2, Data: second}}
+	want := []api.Image{{Number: 2, Data: second}}
 	if len(a.sent) != 1 || a.sent[0] != "compare [image 2]" || len(a.images[0]) != 1 || a.images[0][0].Number != 2 || !bytes.Equal(a.images[0][0].Data, want[0].Data) {
 		t.Errorf("sent %q with %v", a.sent, a.images)
 	}
@@ -304,7 +305,7 @@ func receivedWithImages(position int64, id, text string, images ...string) clien
 	for i, image := range images {
 		refs = append(refs, fmt.Sprintf(`{"number":%d,"id":"%s","mediaType":"image/png","size":10}`, i+1, image))
 	}
-	return client.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `","images":[` + strings.Join(refs, ",") + `]}`)}
+	return client.Event{Event: api.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `","images":[` + strings.Join(refs, ",") + `]}`)}}
 }
 
 func TestASentMessagesThumbnailsShowBelowItsTextFetchedOnce(t *testing.T) {
@@ -570,7 +571,7 @@ func sentPictures(position int64, id, text string, data ...[]byte) client.Event 
 		}
 		refs = append(refs, fmt.Sprintf(`{"number":%d,"id":"%s","mediaType":"image/png","size":%d,"dimensions":%s}`, i+1, imageID(d), len(d), shape))
 	}
-	return client.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `","images":[` + strings.Join(refs, ",") + `]}`)}
+	return client.Event{Event: api.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `","images":[` + strings.Join(refs, ",") + `]}`)}}
 }
 
 func stored(data ...[]byte) *fakeAPI {

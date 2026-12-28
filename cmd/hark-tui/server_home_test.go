@@ -9,13 +9,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
 func changedFileLine(t *testing.T, serverHome, path string) string {
 	t.Helper()
 	t.Setenv("HOME", "/home/you")
-	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1", Model: "opus", Home: serverHome})
+	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "s1", Model: "opus", Home: serverHome})
 	m.observe = func(string) {}
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	var events []client.Event
@@ -24,7 +25,7 @@ func changedFileLine(t *testing.T, serverHome, path string) string {
 		{"message-received.v1", `{"messageId":"s1","from":"system","text":"File changed."}`},
 		{"file-change-sent.v1", `{"messageId":"s1","path":` + strconv.Quote(path) + `,"content":"text"}`},
 	} {
-		events = append(events, client.Event{Position: int64(len(events) + 1), Type: e[0], Data: jsontext.Value(e[1]), Metadata: jsontext.Value(`{"actor":"system"}`)})
+		events = append(events, client.Event{Event: api.Event{Position: int64(len(events) + 1), Type: e[0], Data: jsontext.Value(e[1]), Metadata: jsontext.Value(`{"actor":"system"}`)}})
 	}
 	m.events(events...)
 	first, _, _ := strings.Cut(ansi.Strip(strings.Join(m.lines, "\n")), "\n")

@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -30,7 +31,7 @@ type turns struct {
 
 func (f *turns) add(typ, data string) {
 	f.position++
-	f.m.events(client.Event{Position: f.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"actor":"system"}`)})
+	f.m.events(client.Event{Event: api.Event{Position: f.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"actor":"system"}`)}})
 }
 
 // turn runs a turn that ends with the context it used, after reporting the window if it is given.
@@ -96,7 +97,7 @@ func TestTheContextSegmentTurnsAmberBelow30AndRedBelow10(t *testing.T) {
 }
 
 func TestTheModelAndTheContextSitAtTheRightAndANarrowBarDropsThemFirst(t *testing.T) {
-	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1", Model: "claude-opus-4-7"})
+	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "s1", Model: "claude-opus-4-7"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	m.Update(streamMsg{state: client.Live})
 	right := "claude-opus-4-7 · " + battery100 + " 100%"

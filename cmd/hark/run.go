@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+
+	"hark/api"
 )
 
 var runCommand = command{
@@ -64,10 +66,5 @@ func runRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(*session)+"/runs", map[string]any{
-		"after":        *after,
-		"holdNextTurn": *hold,
-		"command":      words,
-		"cwd":          cwd,
-	})
+	return call(out, http.MethodPost, "/sessions/"+url.PathEscape(*session)+"/runs", api.RequestRun{After: *after, HoldNextTurn: *hold, Command: words, Cwd: cwd})
 }

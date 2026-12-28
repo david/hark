@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -118,7 +119,7 @@ type changesMsg struct {
 }
 
 // listed is the tally of the session list, and the position to follow lifecycle events from.
-func listed(list []client.Listed) (tally, int64) {
+func listed(list []api.ListedSession) (tally, int64) {
 	t := tally{}
 	var position int64
 	for _, l := range list {
@@ -141,7 +142,7 @@ func listed(list []client.Listed) (tally, int64) {
 // already right, without replaying every session's history. It's decoration: a list that fails is tried again, a
 // stream that fails leaves it as it was, and the conversation's own stream reports the connection.
 func (m *model) followSessions() {
-	var list []client.Listed
+	var list []api.ListedSession
 	for {
 		var err error
 		if list, err = m.api.Sessions(m.ctx); err == nil {

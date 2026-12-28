@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"hark/api"
 	"hark/loop"
 	"hark/messages/read_messages"
 	"hark/messages/send_message"
@@ -83,5 +84,5 @@ func writeError(w http.ResponseWriter, log *slog.Logger, err error) {
 	default:
 		log.Error("request failed", "err", err)
 	}
-	writeJSON(w, status, map[string]string{"error": err.Error()})
+	writeJSON(w, status, api.Error{Error: err.Error()})
 }

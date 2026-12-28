@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -211,7 +212,7 @@ func TestACopyOfAnotherSessionsMessageLeavesOutTheSenderName(t *testing.T) {
 				return nil
 			}
 			m.Update(tea.WindowSizeMsg{Width: width, Height: 60})
-			m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + id + `","text":"hello"}`)})
+			m.events(client.Event{Event: api.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:` + id + `","text":"hello"}`)}})
 			m.Update(m.lookUp(id)())
 			first := inside(ansi.Strip(m.lines[1]))
 			want := strings.TrimRight(ansi.Truncate(sender, width-2*bandEdge, "…"), " ")
@@ -308,7 +309,7 @@ func TestACopyOfANoticeHoldsTheSentence(t *testing.T) {
 		return nil
 	}
 	m.Update(tea.WindowSizeMsg{Width: 60, Height: 14})
-	m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:abc","text":"{\"type\":\"turn-ended.v1\",\"reason\":\"completed\",\"errors\":[]}"}`), Metadata: jsontext.Value(`{"client":"notify"}`)})
+	m.events(client.Event{Event: api.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"session:abc","text":"{\"type\":\"turn-ended.v1\",\"reason\":\"completed\",\"errors\":[]}"}`), Metadata: jsontext.Value(`{"client":"notify"}`)}})
 	dragCopy(t, m, 0, 0, 59, m.ends[0]-1)
 	if want := []string{"Subagent finished its turn"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
@@ -499,7 +500,7 @@ func TestACopyOfAWrappedMessageHoldsWhatItShows(t *testing.T) {
 			return nil
 		}
 		m.Update(tea.WindowSizeMsg{Width: 30, Height: 20})
-		m.events(client.Event{Position: 1, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"` + strings.ReplaceAll(text, "\n", `\n`) + `"}`)})
+		m.events(client.Event{Event: api.Event{Position: 1, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"` + strings.ReplaceAll(text, "\n", `\n`) + `"}`)}})
 		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if len(copied) != 1 || strings.TrimRight(copied[0], "\n") != c.want {
 			t.Errorf("%s: copied %q, want %q", name, copied, c.want)
@@ -551,7 +552,7 @@ func TestACopyOfYourMessageKeepsItsIndents(t *testing.T) {
 			return nil
 		}
 		m.Update(tea.WindowSizeMsg{Width: 40, Height: 20})
-		m.events(client.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"all:\n\tgo build ./...\n\tgo test ./...\n\tgo vet ./..."}`)})
+		m.events(client.Event{Event: api.Event{Position: 1, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"all:\n\tgo build ./...\n\tgo test ./...\n\tgo vet ./..."}`)}})
 		dragCopy(t, m, c.x0, c.y0, c.x1, c.y1)
 		if want := []string{c.want}; !slices.Equal(copied, want) {
 			t.Errorf("%s: copied %q, want %q", name, copied, want)

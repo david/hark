@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"hark/api"
 	"hark/api/recorded"
 	"hark/client"
 )
@@ -31,7 +32,7 @@ func TestTheClientsRequestsAreAsRecorded(t *testing.T) {
 		return c
 	}
 	c := open(srv, "")
-	full := client.NewSession{Title: "Fix it", Runtime: "scripted", Model: "opus", Effort: "high", Cwd: "/home/you", SystemPrompt: "Be brief.", Script: "reply ok\n"}
+	full := api.NewSession{Title: "Fix it", Runtime: "scripted", Model: "opus", Effort: "high", Cwd: "/home/you", SystemPrompt: "Be brief.", Script: "reply ok\n"}
 
 	var got []recorded.Sent
 	record := func(by string, from *recorded.Recorder, call func() error) {
@@ -44,15 +45,15 @@ func TestTheClientsRequestsAreAsRecorded(t *testing.T) {
 	record("Sessions", srv, func() error { _, err := c.Sessions(t.Context()); return err })
 	record("NewSession", created, func() error { _, err := open(created, "").NewSession(t.Context(), full); return err })
 	record("NewSession of the defaults", created, func() error {
-		_, err := open(created, "").NewSession(t.Context(), client.NewSession{})
+		_, err := open(created, "").NewSession(t.Context(), api.NewSession{})
 		return err
 	})
 	record("CheckNewSession", srv, func() error { _, err := c.CheckNewSession(t.Context(), full); return err })
-	record("CheckNewSession of the defaults", srv, func() error { _, err := c.CheckNewSession(t.Context(), client.NewSession{}); return err })
+	record("CheckNewSession of the defaults", srv, func() error { _, err := c.CheckNewSession(t.Context(), api.NewSession{}); return err })
 	record("Session", srv, func() error { _, err := c.Session(t.Context(), "a/b"); return err })
 	record("Send", srv, func() error { _, err := c.Send(t.Context(), "a", "hello"); return err })
 	record("Send with images, from a window", srv, func() error {
-		_, err := open(srv, "", client.WithWindow(window)).Send(t.Context(), "a", "see [image 3]", client.Image{Number: 3, Data: []byte("GIF89a")})
+		_, err := open(srv, "", client.WithWindow(window)).Send(t.Context(), "a", "see [image 3]", api.Image{Number: 3, Data: []byte("GIF89a")})
 		return err
 	})
 	record("Send from a schedule", srv, func() error {

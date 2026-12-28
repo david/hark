@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -83,7 +84,7 @@ func messageSend(fs *flag.FlagSet, args []string, out io.Writer) error {
 		return usageError{errors.New("the message text is blank")}
 	}
 	if len(images) == 0 {
-		return call(out, http.MethodPost, "/sessions/"+url.PathEscape(*session)+"/messages", map[string]string{"text": text}, client.WithSchedule(*schedule))
+		return call(out, http.MethodPost, "/sessions/"+url.PathEscape(*session)+"/messages", api.SendMessage{Text: text}, client.WithSchedule(*schedule))
 	}
 	return sendImages(out, *schedule, *session, text, images)
 }
@@ -109,7 +110,7 @@ func sendImages(out io.Writer, schedule, session, text string, paths []string) e
 		File   string `json:"file"`
 		Number int    `json:"number"`
 	}
-	var uploads []client.Image
+	var uploads []api.Image
 	var numbers []sent
 	for i, path := range paths {
 		data, err := os.ReadFile(path)
@@ -119,7 +120,7 @@ func sendImages(out io.Writer, schedule, session, text string, paths []string) e
 		if data, err = client.PrepareImage(data); err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
-		uploads = append(uploads, client.Image{Number: next + i, Data: data})
+		uploads = append(uploads, api.Image{Number: next + i, Data: data})
 		numbers = append(numbers, sent{path, next + i})
 	}
 	i := 0

@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+
+	"hark/api"
 )
 
 func requireServerToken(token string, log *slog.Logger, next http.Handler) http.Handler {
@@ -22,7 +24,7 @@ func requireServerToken(token string, log *slog.Logger, next http.Handler) http.
 }
 
 func checkServerToken(r *http.Request, want [sha256.Size]byte) error {
-	if r.Header.Get("Hark-Session-Token") != "" {
+	if r.Header.Get(api.HeaderSessionToken) != "" {
 		return errors.New("HARK_SESSION_TOKEN is only accepted on the server's socket")
 	}
 	scheme, given, _ := strings.Cut(r.Header.Get("Authorization"), " ")

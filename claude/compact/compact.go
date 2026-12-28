@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"hark/api"
 	"hark/claude"
 	"hark/client"
 	"hark/runner/bash"
@@ -98,14 +99,14 @@ func compact(ctx context.Context, id string) (compacted, error) {
 		return compacted{}, fmt.Errorf("session %s is %s", id, session.Status)
 	case session.Runtime != claude.RuntimeName:
 		return compacted{}, fmt.Errorf("the %s runtime can't compact a session: %s is only for %s", session.Runtime, client.CompactProgram, claude.RuntimeName)
-	case session.RuntimeSession.ID == "":
+	case session.RuntimeSession.Value.ID == "":
 		return compacted{}, fmt.Errorf("session %s has nothing new to compact: the model has answered no turn since it was created, or since its context was last compacted or replaced", id)
 	}
 	runtime, err := launcher(at, maxOutput)
 	if err != nil {
 		return compacted{}, err
 	}
-	done := compacted{SessionID: id, UpTo: session.RuntimeSession.UpTo}
+	done := compacted{SessionID: id, UpTo: session.RuntimeSession.Value.UpTo}
 	if err := compactCopy(ctx, runtime, session, &done); err != nil {
 		return compacted{}, err
 	}
@@ -130,9 +131,7 @@ func compact(ctx context.Context, id string) (compacted, error) {
 	if err != nil {
 		return compacted{}, err
 	}
-	var recorded struct {
-		Position int64 `json:"position"`
-	}
+	var recorded api.ReplacedContext
 	err = json.Unmarshal(answer, &recorded)
 	done.Position = recorded.Position
 	return done, err
@@ -229,7 +228,7 @@ func holdsHark(dir string) bool {
 //   - Once claude has exited, the copy can be resumed and continues from the summary.
 //
 // A copy whose compaction didn't finish is never handed over: what it holds is unknown.
-func compactCopy(ctx context.Context, runtime *claude.Runtime, session client.Session, done *compacted) (err error) {
+func compactCopy(ctx context.Context, runtime *claude.Runtime, session api.Session, done *compacted) (err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeLimit)
 	defer cancel()
 	defer func() {
@@ -247,7 +246,7 @@ func compactCopy(ctx context.Context, runtime *claude.Runtime, session client.Se
 		Effort:       session.Effort,
 		Cwd:          session.Cwd,
 		SystemPrompt: session.SystemPrompt,
-		Resume:       protocol.Resume{RuntimeSessionID: session.RuntimeSession.ID},
+		Resume:       protocol.Resume{RuntimeSessionID: session.RuntimeSession.Value.ID},
 	})
 	if err != nil {
 		return err

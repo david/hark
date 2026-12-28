@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -121,7 +122,7 @@ func TestThePlainViewRendersOnlyRepliesAsMarkdown(t *testing.T) {
 
 func appended(position int64, text string) client.Event {
 	data, _ := json.Marshal(map[string]string{"messageId": "a1", "text": text})
-	return client.Event{Position: position, Type: "assistant-text-appended.v1", Data: data}
+	return client.Event{Event: api.Event{Position: position, Type: "assistant-text-appended.v1", Data: data}}
 }
 
 func TestAStreamingReplyShowsAsMarkdownAndAnOpenFenceAsCode(t *testing.T) {

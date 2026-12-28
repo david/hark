@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -23,7 +24,7 @@ func (e *events) add(typ, data string, metadata ...string) *events {
 	if len(metadata) > 0 {
 		meta = metadata[0]
 	}
-	e.list = append(e.list, client.Event{Position: e.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(meta)})
+	e.list = append(e.list, client.Event{Event: api.Event{Position: e.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(meta)}})
 	return e
 }
 

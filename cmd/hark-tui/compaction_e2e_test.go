@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"hark/client"
+	"hark/api"
 	"hark/client/clienttest"
 )
 
@@ -37,7 +37,7 @@ func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 		}
 	}
 	c := s.client()
-	id, err := c.NewSession(t.Context(), client.NewSession{Cwd: s.dir})
+	id, err := c.NewSession(t.Context(), api.NewSession{Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestTheWindowShowsAReplacedContextAndNoneOfTheTextsTheModelGets(t *testing.
 		t.Fatal(err)
 	}
 	c := s.client()
-	id, err := c.NewSession(t.Context(), client.NewSession{Cwd: s.dir})
+	id, err := c.NewSession(t.Context(), api.NewSession{Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}

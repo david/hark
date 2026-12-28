@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/clienttest"
 	"hark/harktest"
@@ -44,7 +45,7 @@ func TestAnAgentSendsAnEventToTheWindowItsUserTypedIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	script := `bash {"command":"hark events append --session $HARK_SESSION_ID --window $HARK_WINDOW_ID --type client:note --payload '{\"a\": 1}'","description":"Send an event to the window"}` + "\nreply-stdout\n"
-	if _, err := window.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: script, Cwd: dir}); err != nil {
+	if _, err := window.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: script, Cwd: dir}); err != nil {
 		t.Fatal(err)
 	}
 

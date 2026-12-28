@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -27,18 +28,18 @@ func TestAForkShowsItsOriginalsConversationThenItsOwn(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, false)
 	c := s.client()
-	say := func(id, text string, turn int, images ...client.Image) {
+	say := func(id, text string, turn int, images ...api.Image) {
 		t.Helper()
 		if _, err := c.Send(t.Context(), id, text, images...); err != nil {
 			t.Fatal(err)
 		}
 		s.await(id, "turn-ended", turn)
 	}
-	original, err := c.NewSession(t.Context(), client.NewSession{Title: "Birds", Runtime: "scripted", Script: "reply PELICAN\n---\nreply PELICAN\n---\nreply PELICAN\n", Cwd: s.dir})
+	original, err := c.NewSession(t.Context(), api.NewSession{Title: "Birds", Runtime: "scripted", Script: "reply PELICAN\n---\nreply PELICAN\n---\nreply PELICAN\n", Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	say(original, "look at [image 1]", 1, client.Image{Number: 1, Data: picture(t, 30, 20, color.RGBA{0, 128, 255, 255})})
+	say(original, "look at [image 1]", 1, api.Image{Number: 1, Data: picture(t, 30, 20, color.RGBA{0, 128, 255, 255})})
 	child := s.fork(c, original, "")
 	say(original, "only in the original", 2)
 	say(child, "in the child", 1)

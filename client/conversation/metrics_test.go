@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -74,7 +75,7 @@ func TestTheContextLeftIsTheLastTurnsShareOfTheWindow(t *testing.T) {
 	position := int64(0)
 	apply := func(typ, data string) {
 		position++
-		c.Apply(client.Event{Position: position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"actor":"system"}`)})
+		c.Apply(client.Event{Event: api.Event{Position: position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"actor":"system"}`)}})
 	}
 	check := func(want int, when string) {
 		t.Helper()

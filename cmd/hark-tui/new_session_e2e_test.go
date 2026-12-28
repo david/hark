@@ -21,6 +21,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -104,7 +105,7 @@ func TestTheFirstMessageCreatesTheSessionWithTheFlags(t *testing.T) {
 
 	id := a.id()
 	session, err := s.client().Session(t.Context(), id)
-	if want := (client.Session{SessionID: id, Title: "My work", Runtime: "scripted", Model: "my-model", Effort: "low", Cwd: cwd, SystemPrompt: "test base prompt\n\nBe brief.", SpawnedBy: "none", Status: "idle", Home: s.Home}); err != nil || session != want {
+	if want := (api.Session{SessionID: id, Title: "My work", Runtime: "scripted", Model: "my-model", Effort: "low", Cwd: cwd, SystemPrompt: "test base prompt\n\nBe brief.", SpawnedBy: "none", Status: "idle", Home: s.Home}); err != nil || session != want {
 		t.Errorf("got %+v, %v; want %+v", session, err, want)
 	}
 	if shown, err := s.client().Call(t.Context(), "GET", "/sessions/"+id, nil); err != nil || !strings.Contains(string(shown), `Be brief."`) {
@@ -210,9 +211,9 @@ func TestAMessageThatFailsAfterItsSessionWasCreatedIsSentAgainToThatSession(t *t
 	}
 }
 
-func newSessionModel(t *testing.T, a api) *model {
+func newSessionModel(t *testing.T, a serverAPI) *model {
 	t.Helper()
-	m := newModel(t.Context(), a, "hark-tui", client.Session{})
+	m := newModel(t.Context(), a, "hark-tui", api.Session{})
 	m.observe = func(string) {}
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	return m
@@ -463,11 +464,11 @@ func (m *model) checkOrder(t *testing.T, when string, want ...string) {
 }
 
 func turnStarts(position int64, ids string) client.Event {
-	return client.Event{Position: position, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":["` + ids + `"]}`)}
+	return client.Event{Event: api.Event{Position: position, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":["` + ids + `"]}`)}}
 }
 
 func turnEnds(position int64) client.Event {
-	return client.Event{Position: position, Type: "turn-ended.v1", Data: jsontext.Value(`{"reason":"completed","errors":[]}`)}
+	return client.Event{Event: api.Event{Position: position, Type: "turn-ended.v1", Data: jsontext.Value(`{"reason":"completed","errors":[]}`)}}
 }
 
 func TestAQueuedMessageThatFailsStaysBetweenTheOnesAroundIt(t *testing.T) {
@@ -525,7 +526,7 @@ type addressedAPI struct {
 	sentTo []string
 }
 
-func (f *addressedAPI) Send(ctx context.Context, id, text string, images ...client.Image) (string, error) {
+func (f *addressedAPI) Send(ctx context.Context, id, text string, images ...api.Image) (string, error) {
 	f.sentTo = append(f.sentTo, id)
 	return f.fakeAPI.Send(ctx, id, text, images...)
 }
@@ -568,7 +569,7 @@ func TestTextTypedDuringASlowCreationThatIsRefusedStays(t *testing.T) {
 
 type silentCreate struct{ fakeAPI }
 
-func (silentCreate) NewSession(ctx context.Context, _ client.NewSession) (string, error) {
+func (silentCreate) NewSession(ctx context.Context, _ api.NewSession) (string, error) {
 	<-ctx.Done()
 	return "", ctx.Err()
 }

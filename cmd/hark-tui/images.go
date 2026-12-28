@@ -23,6 +23,7 @@ import (
 	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -361,14 +362,14 @@ func (m *model) prune() {
 }
 
 // uploads are the draft's images, or why the server would refuse them.
-func (m *model) uploads() ([]client.Image, string) {
-	var images []client.Image
+func (m *model) uploads() ([]api.Image, string) {
+	var images []api.Image
 	total := 0
 	for _, d := range m.draft {
 		if len(d.data) > client.MaxImageBytes {
 			return nil, fmt.Sprintf("not sent: %s is %.1f MB; an image may be at most 3.75 MB", tag(d.number), megabytes(len(d.data)))
 		}
-		images = append(images, client.Image{Number: d.number, Data: d.data})
+		images = append(images, api.Image{Number: d.number, Data: d.data})
 		total += len(d.data)
 	}
 	if total > client.MaxMessageImageBytes {

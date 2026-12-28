@@ -14,7 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"hark/client"
+	"hark/api"
 )
 
 // terminalTUI is hark-tui as its own process in a real terminal, a pseudo-terminal whose other end the test holds.
@@ -181,7 +181,7 @@ func (p *terminalTUI) stall() {
 
 func newSession(t *testing.T, s *testServer) string {
 	t.Helper()
-	id, err := s.client().NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: "reply hi there\n", Cwd: s.dir})
+	id, err := s.client().NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: "reply hi there\n", Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}

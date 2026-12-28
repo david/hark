@@ -13,6 +13,7 @@ import (
 
 	"github.com/charmbracelet/x/term"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -124,7 +125,7 @@ type environment struct {
 
 type options struct {
 	id      string
-	session client.NewSession
+	session api.NewSession
 	system  string
 	script  string
 }
@@ -247,8 +248,8 @@ func open(ctx context.Context, env environment, opts options) (*model, error) {
 	}
 	starting, cancel := context.WithTimeout(ctx, env.timeout)
 	defer cancel()
-	var request client.NewSession
-	var session client.Session
+	var request api.NewSession
+	var session api.Session
 	if opts.id == "" {
 		if request, err = newSessionRequest(server, opts); err != nil {
 			return nil, err
@@ -270,7 +271,7 @@ func open(ctx context.Context, env environment, opts options) (*model, error) {
 	return m, nil
 }
 
-func newSessionRequest(server string, opts options) (client.NewSession, error) {
+func newSessionRequest(server string, opts options) (api.NewSession, error) {
 	s := opts.session
 	var err error
 	if s.Cwd, err = client.RequestCwd(server, s.Cwd); err != nil {

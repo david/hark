@@ -41,7 +41,7 @@ func (m *model) follow() tea.Cmd {
 	}
 }
 
-func (f *feed) run(a api, path string) {
+func (f *feed) run(a serverAPI, path string) {
 	send := func(msg streamMsg) error {
 		select {
 		case f.stream <- msg:

@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -20,7 +21,7 @@ func changedNotice(path string) string {
 func contextEvents() []client.Event {
 	var list []client.Event
 	add := func(typ, data string) {
-		list = append(list, client.Event{Position: int64(len(list) + 1), Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"actor":"system"}`)})
+		list = append(list, client.Event{Event: api.Event{Position: int64(len(list) + 1), Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"actor":"system"}`)}})
 	}
 	add("session-created.v1", `{"cwd":"/w/main"}`)
 	add("skill-added.v1", `{"skill":"commit","path":"/w/main/.agents/skills/commit/SKILL.md"}`)

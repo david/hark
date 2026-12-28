@@ -18,6 +18,23 @@ by accident.
 - Plain HTTP on a Unix socket: file permissions are the access control, and
   a sandbox reaches the server if the socket is mounted.
 - SSE ids are event positions, so a reconnect resumes exactly.
+- What the server and its clients send each other is in a package of its own, `api`,
+  and not in `client`, or the server would depend on its own client. It has only
+  what would go wrong unnoticed: a client that reads a field by another name than
+  the server's just reads nothing. A wrong address, or a field that the server
+  doesn't know in a request, fails at once, so those aren't shared. All else is held
+  by the recordings in `api/recorded`: the server's answers and events byte for byte, also
+  for programs that aren't written in Go. They change only in a commit that means
+  to change the API, which `-update` then writes them for.
+- An answer is described twice, on purpose: in the server, with all that it tells, and in
+  `api`, with the fields that a Go client reads. If the server filled in `api`'s types,
+  they would need every field, and its parsed values a mapping to them; and a client
+  would fail on a field that it never uses once that changed its type. Tests hold the
+  two together: each field of `api` is in a recorded answer with the same value.
+- The API may still change in any way until hark 1.0, as what uses it is updated with
+  it; from then on it only grows. It has no version number: a client ignores
+  what it doesn't know, and the server refuses it. The rules are the documentation
+  of `api`.
 - Transient events (`rate-limit-observed`) are never stored: how much of a
   subscription limit is used is true only until the next report, so past ones
   would fill the log and be replayed to clients as if they were current. They

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/clienttest"
 )
@@ -165,7 +166,7 @@ func turns(n int) string {
 
 func (h *harness) session(title string, n int) string {
 	h.t.Helper()
-	id, err := h.c.NewSession(h.t.Context(), client.NewSession{Title: title, Runtime: "scripted", Script: turns(n), Cwd: h.dir})
+	id, err := h.c.NewSession(h.t.Context(), api.NewSession{Title: title, Runtime: "scripted", Script: turns(n), Cwd: h.dir})
 	if err != nil {
 		h.t.Fatal(err)
 	}

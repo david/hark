@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -276,7 +277,7 @@ func TestALongReplyDoesntMoveASelectionWhoseEndGoesBackToTheEnd(t *testing.T) {
 func TestASessionOpensAtItsEndHoweverLongItsLastReply(t *testing.T) {
 	long := paragraphs("one", 12)
 	for name, sized := range map[string]bool{"sized first": true, "sized last": false} {
-		m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "s1"})
+		m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "s1"})
 		size := tea.WindowSizeMsg{Width: 60, Height: 19}
 		if sized {
 			m.Update(size)
@@ -328,7 +329,9 @@ func TestAResizeStopsTheViewOnlyForAReplyStillBeingWritten(t *testing.T) {
 
 func TestTheFeedEndsABatchWhereTheHistoryDoes(t *testing.T) {
 	f := newFeed(t.Context())
-	event := func(position int64) streamMsg { return streamMsg{events: []client.Event{{Position: position}}} }
+	event := func(position int64) streamMsg {
+		return streamMsg{events: []client.Event{{Event: api.Event{Position: position}}}}
+	}
 	for _, msg := range []streamMsg{{state: client.Live}, event(1), event(2), {caughtUp: true}, event(3)} {
 		f.stream <- msg
 	}

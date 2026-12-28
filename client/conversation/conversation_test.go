@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -21,7 +22,7 @@ func (e *events) add(typ, data string, metadata ...string) *events {
 	if len(metadata) > 0 {
 		meta = metadata[0]
 	}
-	e.list = append(e.list, client.Event{Position: e.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(meta)})
+	e.list = append(e.list, client.Event{Event: api.Event{Position: e.position, Type: typ, Data: jsontext.Value(data), Metadata: jsontext.Value(meta)}})
 	return e
 }
 
@@ -46,7 +47,7 @@ func TestAnEventAtOrBeforeTheLastOneIsIgnored(t *testing.T) {
 func TestATransientEventChangesNothing(t *testing.T) {
 	c := project((&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"once"}`))
 	revision := c.Revision()
-	c.Apply(client.Event{Type: "rate-limit-observed.v1", Data: jsontext.Value(`{"sessionId":"s","windows":[]}`)})
+	c.Apply(client.Event{Event: api.Event{Type: "rate-limit-observed.v1", Data: jsontext.Value(`{"sessionId":"s","windows":[]}`)}})
 	if len(c.Items()) != 1 || c.Revision() != revision || c.Last() != 1 {
 		t.Errorf("a transient event changed the conversation: %d items, revision %d, last %d", len(c.Items()), c.Revision(), c.Last())
 	}
@@ -300,13 +301,13 @@ func TestAMessageKeepsItsImageReferences(t *testing.T) {
 func TestAMessageKeepsWhenTheServerReceivedIt(t *testing.T) {
 	c := New()
 	at := time.Date(2026, 12, 22, 14, 5, 0, 0, time.UTC)
-	c.Apply(client.Event{Position: 1, Type: "turn-started.v1", RecordedAt: "2026-12-22T14:00:00Z", Data: jsontext.Value(`{"messageIds":[]}`)})
-	c.Apply(client.Event{Position: 2, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"hi"}`)})
+	c.Apply(client.Event{Event: api.Event{Position: 1, Type: "turn-started.v1", RecordedAt: "2026-12-22T14:00:00Z", Data: jsontext.Value(`{"messageIds":[]}`)}})
+	c.Apply(client.Event{Event: api.Event{Position: 2, Type: "message-received.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"messageId":"m1","from":"user","text":"hi"}`)}})
 	if q := c.Queued(); len(q) != 1 || !q[0].At.Equal(at) {
 		t.Fatalf("queued: got %+v", q)
 	}
-	c.Apply(client.Event{Position: 3, Type: "turn-ended.v1", RecordedAt: "2026-12-22T14:06:00Z", Data: jsontext.Value(`{"reason":"completed","errors":[]}`)})
-	c.Apply(client.Event{Position: 4, Type: "turn-started.v1", RecordedAt: "2026-12-22T14:07:00Z", Data: jsontext.Value(`{"messageIds":["m1"]}`)})
+	c.Apply(client.Event{Event: api.Event{Position: 3, Type: "turn-ended.v1", RecordedAt: "2026-12-22T14:06:00Z", Data: jsontext.Value(`{"reason":"completed","errors":[]}`)}})
+	c.Apply(client.Event{Event: api.Event{Position: 4, Type: "turn-started.v1", RecordedAt: "2026-12-22T14:07:00Z", Data: jsontext.Value(`{"messageIds":["m1"]}`)}})
 	items := c.Items()
 	if last := items[len(items)-1]; last.Kind != UserMessage || last.Queued || !last.At.Equal(at) {
 		t.Errorf("after its turn started: got %+v", last)
@@ -316,7 +317,7 @@ func TestAMessageKeepsWhenTheServerReceivedIt(t *testing.T) {
 func TestATurnsEndKeepsWhenItEnded(t *testing.T) {
 	for _, reason := range []string{"completed", "interrupted", "error"} {
 		c := New()
-		c.Apply(client.Event{Position: 1, Type: "turn-ended.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"reason":"` + reason + `","errors":[]}`)})
+		c.Apply(client.Event{Event: api.Event{Position: 1, Type: "turn-ended.v1", RecordedAt: "2026-12-22T14:05:00Z", Data: jsontext.Value(`{"reason":"` + reason + `","errors":[]}`)}})
 		if items := c.Items(); len(items) != 1 || !items[0].At.Equal(time.Date(2026, 12, 22, 14, 5, 0, 0, time.UTC)) {
 			t.Errorf("%s: got %+v", reason, items)
 		}

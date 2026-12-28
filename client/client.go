@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"hark/api"
 )
 
 type Client struct {
@@ -153,16 +155,16 @@ func (c *Client) request(ctx context.Context, method, path string, body any) (*h
 
 func (c *Client) send(req *http.Request) (*http.Response, error) {
 	if c.label != "" {
-		req.Header.Set("Hark-Client", c.label)
+		req.Header.Set(api.HeaderClient, c.label)
 	}
 	if c.sessionToken != "" {
-		req.Header.Set("Hark-Session-Token", c.sessionToken)
+		req.Header.Set(api.HeaderSessionToken, c.sessionToken)
 	}
 	if c.window != "" {
-		req.Header.Set("Hark-Window", c.window)
+		req.Header.Set(api.HeaderWindow, c.window)
 	}
 	if c.schedule != "" {
-		req.Header.Set("Hark-Schedule", c.schedule)
+		req.Header.Set(api.HeaderSchedule, c.schedule)
 	}
 	if c.tcp && c.serverToken != "" {
 		req.Header.Set("Authorization", "Bearer "+c.serverToken)
@@ -182,9 +184,7 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 	}
 	if resp.StatusCode >= 300 {
 		defer resp.Body.Close()
-		var failure struct {
-			Error string `json:"error"`
-		}
+		var failure api.Error
 		if err := json.UnmarshalRead(resp.Body, &failure); err != nil || failure.Error == "" {
 			return nil, &StatusError{resp.StatusCode, "server answered " + resp.Status}
 		}
@@ -327,9 +327,7 @@ func readFrames(r io.Reader, active func(line string), frame func(Frame) error) 
 }
 
 func streamError(data string) error {
-	var failure struct {
-		Error string `json:"error"`
-	}
+	var failure api.Error
 	if err := json.Unmarshal([]byte(data), &failure); err != nil || failure.Error == "" {
 		return fmt.Errorf("the server ended the stream with an error: %s", data)
 	}

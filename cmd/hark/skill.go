@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"hark/api"
 )
 
 var skillAddCommand = command{
@@ -61,10 +63,7 @@ func addContext(out io.Writer, path string, body any) error {
 	if err != nil {
 		return err
 	}
-	var file struct {
-		Path string `json:"path"`
-		Text string `json:"text"`
-	}
+	var file api.LoadedText
 	if err := json.Unmarshal(response, &file); err != nil {
 		return err
 	}

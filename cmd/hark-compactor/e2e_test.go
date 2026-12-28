@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/clienttest"
 )
@@ -194,7 +195,7 @@ func (h *harness) looked() {
 
 func (h *harness) session() string {
 	h.t.Helper()
-	id, err := h.c.NewSession(h.t.Context(), client.NewSession{Runtime: "claude-code", Cwd: h.dir})
+	id, err := h.c.NewSession(h.t.Context(), api.NewSession{Runtime: "claude-code", Cwd: h.dir})
 	if err != nil {
 		h.t.Fatal(err)
 	}
@@ -497,7 +498,7 @@ func TestSkipsKilledAndArchivedSessionsAndOtherRuntimes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	scripted, err := h.c.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: "reply hi\n", Cwd: h.dir})
+	scripted, err := h.c.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: "reply hi\n", Cwd: h.dir})
 	if err != nil {
 		t.Fatal(err)
 	}

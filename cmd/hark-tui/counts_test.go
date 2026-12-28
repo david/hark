@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -92,16 +93,16 @@ func TestTheStatusBarsPassingTextsStayLeftOfTheWorkerCount(t *testing.T) {
 }
 
 func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T) {
-	row := func(id, parent, status string, waiting int) client.Listed {
-		return client.Listed{SessionID: id, SpawnedBy: parent, Status: status, Archived: status == "archived", Waiting: waiting, Position: 42}
+	row := func(id, parent, status string, waiting int) api.ListedSession {
+		return api.ListedSession{SessionID: id, SpawnedBy: parent, Status: status, Archived: status == "archived", Waiting: waiting, Position: 42}
 	}
 	release := make(chan struct{})
 	since := make(chan int64, 1)
 	event := func(position int64, kind, data string) client.Event {
-		return client.Event{Position: position, Type: kind + ".v1", Data: jsontext.Value(data)}
+		return client.Event{Event: api.Event{Position: position, Type: kind + ".v1", Data: jsontext.Value(data)}}
 	}
 	f := &fakeAPI{
-		listed: []client.Listed{
+		listed: []api.ListedSession{
 			row("s1", "none", "idle", 0), row("c1", "s1", "running", 0), row("c2", "s1", "idle", 1), row("gone", "s1", "archived", 0),
 			row("t1", "none", "killed", 2), row("t2", "none", "running", 0), row("t3", "none", "idle", 0),
 		},

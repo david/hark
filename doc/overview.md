@@ -80,6 +80,7 @@ client connections are planned.
 |---|---|
 | The CLI and its help | `cmd/hark` |
 | HTTP API, SSE, socket and TCP, auth, the token credential | `server`, `client` |
+| The requests and headers that the server and its clients share, the fields that clients read of its answers and events, and what of all that may change | `api` |
 | What the server answers on every route, each type of event as it sends it, and what the clients request, as recordings that tests hold both to | `api/recorded` |
 | A session's events as a conversation, for every client | `client/conversation` |
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
@@ -116,16 +117,18 @@ client connections are planned.
   checks that `hark`'s dependencies include neither. `hark-worktree`, run as
   `hark worktree`, is another separate binary, and so are `hark-schedule`,
   `hark-titler`, `hark-compactor`, `hark-claude` and `hark-claude-compact`.
-- Clients of hark (`hark tui`, and later a phone app) build on `client` and
+- `api` is what the server and every client share, and uses only the standard
+  library. The answers and events that the server sends are types of its own.
+- Clients of hark (`hark tui`, and later a phone app) build on `api`, `client` and
   `client/conversation`, and their tests on `client/clienttest`, which use only
-  the standard library: no server code and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
-  `hark-compactor` only `client`, and `hark-worktree` nothing at all.
+  `api` and the standard library: no server code and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
+  `hark-compactor` only `api` and `client`, and `hark-worktree` nothing at all.
   The server's code is in the `hark` binary, but the commands that call it use only
-  `client` and `events`.
+  `api`, `client` and `events`.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't
   mention it, and `hark` links none of `claude`. Its name is in
   `cmd/hark/server_run.go` alone. `hark-claude` and `hark-claude-compact` use only
-  `runner` and `client` of hark, and `runner` uses only the standard
+  `runner`, `client` and `api` of hark, and `runner` uses only the standard
   library, so each can move to a project of its own.
 - `cmd/hark/boundaries_test.go` holds these rules.
 

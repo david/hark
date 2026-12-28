@@ -11,6 +11,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -23,7 +24,7 @@ func shortClock() styles {
 	return s
 }
 
-func shortClockModel(t *testing.T, a api, width int) *model {
+func shortClockModel(t *testing.T, a serverAPI, width int) *model {
 	t.Helper()
 	m := testModel(t, a)
 	m.styles = shortClock()
@@ -257,7 +258,7 @@ func TestACopyAcrossOneRowAndTallMessagesHoldsOnlyTheirText(t *testing.T) {
 		return nil
 	}
 	m.events(receivedAt(1, "m1", "short"), receivedAt(2, "m2", `two\nlines`),
-		client.Event{Position: 3, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m3","from":"session:abc","text":"theirs"}`)},
+		client.Event{Event: api.Event{Position: 3, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"m3","from":"session:abc","text":"theirs"}`)}},
 		receivedAt(4, "m4", "last"))
 	dragCopy(t, m, 0, 0, 39, m.ends[3]-1)
 	if want := []string{"short\n\ntwo\nlines\n\ntheirs\n\nlast"}; !slices.Equal(copied, want) {

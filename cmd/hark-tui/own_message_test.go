@@ -13,12 +13,13 @@ import (
 	uv "github.com/charmbracelet/ultraviolet"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
 func fromYou(position int64, id, text string) client.Event {
 	data, _ := json.Marshal(map[string]string{"messageId": id, "from": "user", "text": text})
-	return client.Event{Position: position, Type: "message-received.v1", RecordedAt: sentAt, Data: data}
+	return client.Event{Event: api.Event{Position: position, Type: "message-received.v1", RecordedAt: sentAt, Data: data}}
 }
 
 // checkColours holds every cell of a band without a title bar to the colours of its place in it.

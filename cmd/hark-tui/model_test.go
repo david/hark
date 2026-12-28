@@ -13,32 +13,33 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
 type fakeAPI struct {
-	created     []client.NewSession
+	created     []api.NewSession
 	newID       string
 	createErr   error
 	titles      map[string]string
 	sent        []string
-	images      [][]client.Image
+	images      [][]api.Image
 	id          string
 	err         error
 	interrupts  int
 	interrupted bool
 	stored      map[string][]byte
 	fetches     []string
-	listed      []client.Listed
+	listed      []api.ListedSession
 	lifecycle   func(since int64, onEvent func(client.Event) error)
 }
 
-func (f *fakeAPI) NewSession(_ context.Context, s client.NewSession) (string, error) {
+func (f *fakeAPI) NewSession(_ context.Context, s api.NewSession) (string, error) {
 	f.created = append(f.created, s)
 	return f.newID, f.createErr
 }
 
-func (f *fakeAPI) Sessions(context.Context) ([]client.Listed, error) {
+func (f *fakeAPI) Sessions(context.Context) ([]api.ListedSession, error) {
 	return f.listed, nil
 }
 
@@ -56,15 +57,15 @@ func (f *fakeAPI) Interrupt(context.Context, string) (bool, error) {
 	return f.interrupted, f.err
 }
 
-func (f *fakeAPI) Session(_ context.Context, id string) (client.Session, error) {
+func (f *fakeAPI) Session(_ context.Context, id string) (api.Session, error) {
 	title, ok := f.titles[id]
 	if !ok {
-		return client.Session{}, errors.New("session " + id + " not found")
+		return api.Session{}, errors.New("session " + id + " not found")
 	}
-	return client.Session{SessionID: id, Title: title}, nil
+	return api.Session{SessionID: id, Title: title}, nil
 }
 
-func (f *fakeAPI) Send(_ context.Context, _, text string, images ...client.Image) (string, error) {
+func (f *fakeAPI) Send(_ context.Context, _, text string, images ...api.Image) (string, error) {
 	f.sent = append(f.sent, text)
 	f.images = append(f.images, images)
 	return f.id, f.err
@@ -78,8 +79,8 @@ func (f *fakeAPI) Follow(ctx context.Context, path string, since int64, onEvent 
 	return ctx.Err()
 }
 
-func testModel(t *testing.T, a api) *model {
-	m := newModel(t.Context(), a, "hark-tui", client.Session{SessionID: "s1", Model: "opus"})
+func testModel(t *testing.T, a serverAPI) *model {
+	m := newModel(t.Context(), a, "hark-tui", api.Session{SessionID: "s1", Model: "opus"})
 	m.styles.clock.zone = time.UTC
 	m.observe = func(string) {}
 	m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
@@ -133,7 +134,7 @@ func result(cmd tea.Cmd) tea.Msg {
 }
 
 func received(position int64, id, text string) client.Event {
-	return client.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `"}`)}
+	return client.Event{Event: api.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"messageId":"` + id + `","from":"user","text":"` + text + `"}`)}}
 }
 
 func TestASentMessageShowsAsSendingUntilTheServerRecordsIt(t *testing.T) {
@@ -172,7 +173,7 @@ func TestAFailedSendShowsAsNotSent(t *testing.T) {
 
 type silentAPI struct{ fakeAPI }
 
-func (silentAPI) Send(ctx context.Context, _, _ string, _ ...client.Image) (string, error) {
+func (silentAPI) Send(ctx context.Context, _, _ string, _ ...api.Image) (string, error) {
 	<-ctx.Done()
 	return "", ctx.Err()
 }
@@ -246,7 +247,7 @@ func TestTheStatusLineShowsTheSessionsStateButNotItsID(t *testing.T) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
 	m.Update(streamMsg{state: client.Live})
-	m.events(client.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)})
+	m.events(client.Event{Event: api.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)}})
 	if want := "status: opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
@@ -272,7 +273,7 @@ func TestEscInterruptsARunningTurnOnly(t *testing.T) {
 	if m.Update(esc); f.interrupts != 0 || !strings.Contains(m.snapshot, "status: nothing to interrupt: the session is idle") {
 		t.Errorf("Esc on an idle session:\n%s", m.snapshot)
 	}
-	m.events(client.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)})
+	m.events(client.Event{Event: api.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)}})
 	_, cmd := m.Update(esc)
 	if !strings.Contains(m.snapshot, "status: interrupting…") {
 		t.Errorf("while interrupting:\n%s", m.snapshot)
@@ -300,7 +301,7 @@ func (silentAPI) Interrupt(ctx context.Context, _ string) (bool, error) {
 func TestAnInterruptWithoutAnAnswerFails(t *testing.T) {
 	m := testModel(t, &silentAPI{})
 	m.timeout = time.Millisecond
-	m.events(client.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)})
+	m.events(client.Event{Event: api.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)}})
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	m.Update(result(cmd))
 	if !strings.Contains(m.snapshot, "status: interrupt failed: no answer from the server") {
@@ -451,7 +452,7 @@ func TestEndAndTheWheelMoveTheView(t *testing.T) {
 }
 
 func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
-	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", client.Session{SessionID: "00000000-0000-7000-8000-000000000001", Model: "opus"})
+	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "00000000-0000-7000-8000-000000000001", Model: "opus"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
 	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
 	for _, test := range []struct {
@@ -573,20 +574,20 @@ func TestEnterGoesBackToTheEnd(t *testing.T) {
 }
 
 func TestAnArchivedSessionKeepsTheTextAndSendsNothingUntilUnarchived(t *testing.T) {
-	api := &fakeAPI{id: "m1"}
-	m := testModel(t, api)
-	m.events(client.Event{Position: 1, Type: "session-archived.v1", Data: jsontext.Value(`{"sessionId":"s1"}`), Metadata: jsontext.Value(`{"actor":"user"}`)})
+	fake := &fakeAPI{id: "m1"}
+	m := testModel(t, fake)
+	m.events(client.Event{Event: api.Event{Position: 1, Type: "session-archived.v1", Data: jsontext.Value(`{"sessionId":"s1"}`), Metadata: jsontext.Value(`{"actor":"user"}`)}})
 	if !strings.Contains(m.snapshot, "· session archived by user") || !strings.Contains(m.snapshot, "status: archived") || hasKeys(m.statusText()) || strings.Contains(m.statusText(), "unarchive") {
 		t.Fatalf("after the archive:\n%s", m.snapshot)
 	}
 	m.enter("hello")
-	if len(api.sent) != 0 || m.input.Value() != "hello" || !strings.Contains(m.snapshot, "not sent: the session is archived") {
-		t.Fatalf("after Enter: sent %q, input %q\n%s", api.sent, m.input.Value(), m.snapshot)
+	if len(fake.sent) != 0 || m.input.Value() != "hello" || !strings.Contains(m.snapshot, "not sent: the session is archived") {
+		t.Fatalf("after Enter: sent %q, input %q\n%s", fake.sent, m.input.Value(), m.snapshot)
 	}
-	m.events(client.Event{Position: 2, Type: "session-unarchived.v1", Data: jsontext.Value(`{"sessionId":"s1"}`), Metadata: jsontext.Value(`{"actor":"user"}`)})
+	m.events(client.Event{Event: api.Event{Position: 2, Type: "session-unarchived.v1", Data: jsontext.Value(`{"sessionId":"s1"}`), Metadata: jsontext.Value(`{"actor":"user"}`)}})
 	m.Update(result(m.enter("hello")))
-	if len(api.sent) != 1 {
-		t.Errorf("after unarchiving: sent %q\n%s", api.sent, m.snapshot)
+	if len(fake.sent) != 1 {
+		t.Errorf("after unarchiving: sent %q\n%s", fake.sent, m.snapshot)
 	}
 }
 
@@ -604,7 +605,7 @@ func TestAMessageTypedInAForkIsntTakenForAnInheritedOneWithTheSameText(t *testin
 	m.enter("continue")
 	failed := sentMsg{send: m.pending[0], err: errors.New("boom")}
 	from := func(position int64, session, id string) client.Event {
-		return client.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"sessionId":"` + session + `","messageId":"` + id + `","from":"user","text":"continue"}`), Metadata: jsontext.Value(`{"actor":"user","client":"hark-tui"}`)}
+		return client.Event{Event: api.Event{Position: position, Type: "message-received.v1", Data: jsontext.Value(`{"sessionId":"` + session + `","messageId":"` + id + `","from":"user","text":"continue"}`), Metadata: jsontext.Value(`{"actor":"user","client":"hark-tui"}`)}}
 	}
 	m.events(from(1, "original", "m1"))
 	if len(m.pending) != 1 {

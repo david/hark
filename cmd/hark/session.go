@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -52,17 +53,16 @@ func sessionNew(fs *flag.FlagSet, args []string, out io.Writer) error {
 			return err
 		}
 	}
-	body := map[string]any{
-		"script":       string(scriptText),
-		"cwd":          dir,
-		"runtime":      *runtime,
-		"model":        *model,
-		"effort":       *effort,
-		"systemPrompt": string(prompt),
-		"noParent":     *noParent,
-		"title":        *title,
-	}
-	return call(out, http.MethodPost, "/sessions", body)
+	return call(out, http.MethodPost, "/sessions", api.NewSession{
+		Title:        *title,
+		Runtime:      *runtime,
+		Model:        *model,
+		Effort:       *effort,
+		Cwd:          dir,
+		SystemPrompt: string(prompt),
+		Script:       string(scriptText),
+		NoParent:     noParent,
+	})
 }
 
 var sessionForkCommand = command{

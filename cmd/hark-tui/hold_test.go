@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -495,7 +496,7 @@ func TestTextStaysSelectedForAsLongAsItReadsTheSame(t *testing.T) {
 			m.enter("say alpha beta")
 			return "alpha beta", func() {
 				f.e.position++
-				m.events(client.Event{Position: f.e.position, Type: "message-received.v1", Data: []byte(`{"messageId":"mine","from":"user","text":"say alpha beta"}`), Metadata: []byte(`{"actor":"user","client":"hark-tui"}`)})
+				m.events(client.Event{Event: api.Event{Position: f.e.position, Type: "message-received.v1", Data: []byte(`{"messageId":"mine","from":"user","text":"say alpha beta"}`), Metadata: []byte(`{"actor":"user","client":"hark-tui"}`)}})
 				if len(m.pending) != 0 {
 					t.Fatal("set up: still being sent")
 				}

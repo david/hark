@@ -20,6 +20,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/exp/teatest/v2"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/clienttest"
 )
@@ -273,7 +274,7 @@ func (a *attached) id() string {
 		if err != nil {
 			a.t.Fatal(err)
 		}
-		list = slices.DeleteFunc(list, func(l client.Listed) bool { return l.SpawnedBy != "none" })
+		list = slices.DeleteFunc(list, func(l api.ListedSession) bool { return l.SpawnedBy != "none" })
 		if len(list) == 1 {
 			return list[0].SessionID
 		}
@@ -324,7 +325,7 @@ func TestAttachReplaysHistoryThenFollowsAndQueuesWhileBusy(t *testing.T) {
 	gate := filepath.Join(s.dir, "go")
 	script := s.script("reply first reply\n---\nbash {\"command\":\"while [ ! -e '" + gate + "' ]; do sleep 0.01; done\",\"description\":\"Wait for the gate file\"}\nreply second reply\n---\nreply-input\n")
 	c := s.client()
-	id, err := c.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: readFile(t, script), Cwd: s.dir})
+	id, err := c.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: readFile(t, script), Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -392,7 +393,7 @@ func TestAttachShowsAPastRunOfCallsAsOneLine(t *testing.T) {
 	s := startServer(t, false)
 	script := s.script("bash {\"command\":\"true\",\"description\":\"Do one\"}\nbash {\"command\":\"false\",\"description\":\"Do two\"}\nbash {\"command\":\"true\",\"description\":\"Do three\"}\nreply done\n")
 	c := s.client()
-	id, err := c.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: readFile(t, script), Cwd: s.dir})
+	id, err := c.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: readFile(t, script), Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -659,7 +660,7 @@ func TestASubagentsNoticeNamesItByItsTitle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := parent.NewSession(t.Context(), client.NewSession{Title: "builder", Runtime: "scripted", Script: "reply ok\n", Cwd: s.dir})
+	child, err := parent.NewSession(t.Context(), api.NewSession{Title: "builder", Runtime: "scripted", Script: "reply ok\n", Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -724,7 +725,7 @@ func TestAReopenedSessionShowsItsOriginalTimesInTuiTomlsFormat(t *testing.T) {
 	t.Parallel()
 	s := startServer(t, false)
 	c := s.client()
-	id, err := c.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: "reply first\n---\nreply second\n", Cwd: s.dir})
+	id, err := c.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: "reply first\n---\nreply second\n", Cwd: s.dir})
 	if err != nil {
 		t.Fatal(err)
 	}

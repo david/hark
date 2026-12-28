@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/clienttest"
 )
@@ -178,7 +179,7 @@ func newSession(t *testing.T, c *client.Client, turns int) string {
 	for i := range turns {
 		script = append(script, "reply r"+string(rune('1'+i)))
 	}
-	id, err := c.NewSession(t.Context(), client.NewSession{Runtime: "scripted", Script: strings.Join(script, "\n---\n") + "\n", Cwd: os.TempDir()})
+	id, err := c.NewSession(t.Context(), api.NewSession{Runtime: "scripted", Script: strings.Join(script, "\n---\n") + "\n", Cwd: os.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}

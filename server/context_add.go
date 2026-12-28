@@ -66,7 +66,7 @@ func (cfg Config) contextObserver() send_context_changes.Observer {
 	}
 }
 
-func (a *api) addContext(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) addContext(w http.ResponseWriter, r *http.Request, c caller) error {
 	var body struct {
 		Path string `json:"path"`
 	}
@@ -90,7 +90,7 @@ func (a *api) addContext(w http.ResponseWriter, r *http.Request, c caller) error
 	return nil
 }
 
-func (a *api) addSkill(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) addSkill(w http.ResponseWriter, r *http.Request, c caller) error {
 	var body struct {
 		Cwd        string `json:"cwd"`
 		ToolCallID string `json:"toolCallId"`
@@ -130,12 +130,12 @@ func (a *api) addSkill(w http.ResponseWriter, r *http.Request, c caller) error {
 }
 
 // skillsPath is the skills a new session in cwd would be shown, found the same way, read afresh on every call.
-func (a *api) skillsPath(cwd events.Dir) ([]events.CatalogedSkill, error) {
+func (a *handlers) skillsPath(cwd events.Dir) ([]events.CatalogedSkill, error) {
 	_, skills, err := loadedContext(prompt.Loaded{Skills: a.resolveContext(cwd).Skills})
 	return skills, err
 }
 
-func (a *api) skillIn(raw, name string) (events.FilePath, error) {
+func (a *handlers) skillIn(raw, name string) (events.FilePath, error) {
 	if raw == "" {
 		raw = a.cfg.Home
 	}

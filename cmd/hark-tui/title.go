@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -13,7 +14,7 @@ const untitled = "New session"
 
 var checkoutFolders = []string{"main", "master", "repo", "worktrees"}
 
-func windowTitle(session client.Session) string {
+func windowTitle(session api.Session) string {
 	title := session.Title
 	if title == "" {
 		title = untitled

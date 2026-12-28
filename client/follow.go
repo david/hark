@@ -2,13 +2,14 @@ package client
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
+
+	"hark/api"
 )
 
 const (
@@ -17,14 +18,8 @@ const (
 	maxBackoff  = 5 * time.Second
 )
 
-// Event is an event of the log, or a transient one, which the server doesn't store: it has no position, 0 here.
 type Event struct {
-	Position   int64          `json:"position"`
-	Type       string         `json:"type"`
-	Tags       []string       `json:"tags"`
-	Data       jsontext.Value `json:"data"`
-	Metadata   jsontext.Value `json:"metadata"`
-	RecordedAt string         `json:"recordedAt"`
+	api.Event
 	// Raw is the event as the server sent it.
 	Raw string `json:"-"`
 }

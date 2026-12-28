@@ -13,6 +13,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -30,7 +31,7 @@ func finished(reason string, errors ...string) string {
 // fromSession is a message session abc wrote, and fromChild one hark sent as its notice.
 func fromSession(position int64, id, text string) client.Event {
 	data, _ := json.Marshal(map[string]string{"messageId": id, "from": "session:abc", "text": text})
-	return client.Event{Position: position, Type: "message-received.v1", RecordedAt: sentAt, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"client":"none"}`)}
+	return client.Event{Event: api.Event{Position: position, Type: "message-received.v1", RecordedAt: sentAt, Data: jsontext.Value(data), Metadata: jsontext.Value(`{"client":"none"}`)}}
 }
 
 func fromChild(position int64, id, text string) client.Event {

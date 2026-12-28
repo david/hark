@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"hark/api"
 	"hark/core"
 	"hark/events"
 	"hark/loop"
@@ -37,7 +38,7 @@ import (
 	"hark/sessions/unsubscribe_session"
 )
 
-type api struct {
+type handlers struct {
 	cfg        Config
 	store      *core.EventStore
 	transients *core.Transients
@@ -46,7 +47,7 @@ type api struct {
 }
 
 func routes(cfg Config, store *core.EventStore, transients *core.Transients, windows *core.Windows, manager *loop.Manager) http.Handler {
-	a := &api{cfg: cfg, store: store, transients: transients, windows: windows, manager: manager}
+	a := &handlers{cfg: cfg, store: store, transients: transients, windows: windows, manager: manager}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /sessions", a.handle(a.createSession))
 	mux.HandleFunc("GET /sessions", a.handle(a.listSessions))
@@ -88,7 +89,7 @@ type caller struct {
 	window  core.WindowID
 }
 
-func (a *api) handle(h func(http.ResponseWriter, *http.Request, caller) error) http.HandlerFunc {
+func (a *handlers) handle(h func(http.ResponseWriter, *http.Request, caller) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		c, err := a.resolveCaller(r)
@@ -101,8 +102,8 @@ func (a *api) handle(h func(http.ResponseWriter, *http.Request, caller) error) h
 	}
 }
 
-func (a *api) resolveCaller(r *http.Request) (caller, error) {
-	if token := r.Header.Get("Hark-Session-Token"); token != "" {
+func (a *handlers) resolveCaller(r *http.Request) (caller, error) {
+	if token := r.Header.Get(api.HeaderSessionToken); token != "" {
 		session, ok := a.manager.SessionFor(token)
 		if !ok {
 			return caller{}, httpError{http.StatusUnauthorized, errors.New("invalid HARK_SESSION_TOKEN")}
@@ -111,12 +112,12 @@ func (a *api) resolveCaller(r *http.Request) (caller, error) {
 	}
 	c := caller{actor: core.UserActor(), client: core.NoClient(), spawner: events.NoSpawner()}
 	var err error
-	if raw := r.Header.Get("Hark-Client"); raw != "" {
+	if raw := r.Header.Get(api.HeaderClient); raw != "" {
 		if c.client, err = core.ParseClientLabel(raw); err != nil {
 			return caller{}, badRequest(err)
 		}
 	}
-	if raw := r.Header.Get("Hark-Window"); raw != "" {
+	if raw := r.Header.Get(api.HeaderWindow); raw != "" {
 		if c.window, err = core.ParseWindowID(raw); err != nil {
 			return caller{}, badRequest(err)
 		}
@@ -132,14 +133,6 @@ func pathSession(r *http.Request) (events.SessionID, error) {
 	return id, nil
 }
 
-type creation struct {
-	Cwd      string `json:"cwd"`
-	Runtime  string `json:"runtime"`
-	Model    string `json:"model"`
-	Effort   string `json:"effort"`
-	NoParent bool   `json:"noParent"`
-}
-
 type resolved struct {
 	runtime events.RuntimeName
 	entry   Runtime
@@ -148,7 +141,7 @@ type resolved struct {
 	cwd     events.Dir
 }
 
-func (a *api) resolveCreation(body creation) (resolved, error) {
+func (a *handlers) resolveCreation(body api.NewSession) (resolved, error) {
 	var out resolved
 	var err error
 	out.runtime = a.cfg.DefaultRuntime
@@ -179,7 +172,7 @@ func (a *api) resolveCreation(body creation) (resolved, error) {
 	return out, nil
 }
 
-func (a *api) renderPrompt(r resolved, loaded prompt.Loaded, spawner events.Spawner, noParent bool) (string, string, error) {
+func (a *handlers) renderPrompt(r resolved, loaded prompt.Loaded, spawner events.Spawner, noParent bool) (string, string, error) {
 	_, hasParent := spawner.Session()
 	data := prompt.Data{TopLevel: !hasParent || noParent, Runtime: r.runtime.String(), Model: r.model, Effort: r.effort, Cwd: r.cwd.String()}
 	text, used, err := prompt.Render(a.cfg.SystemPromptFile, a.cfg.BasePrompt.String(), loaded, data)
@@ -193,17 +186,12 @@ func (a *api) renderPrompt(r resolved, loaded prompt.Loaded, spawner events.Spaw
 	return text, template, nil
 }
 
-func (a *api) createSession(w http.ResponseWriter, r *http.Request, c caller) error {
-	var body struct {
-		creation
-		SystemPrompt string `json:"systemPrompt"`
-		Script       string `json:"script"`
-		Title        string `json:"title"`
-	}
+func (a *handlers) createSession(w http.ResponseWriter, r *http.Request, c caller) error {
+	var body api.NewSession
 	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
 		return badRequest(err)
 	}
-	resolved, err := a.resolveCreation(body.creation)
+	resolved, err := a.resolveCreation(body)
 	if err != nil {
 		return err
 	}
@@ -213,8 +201,9 @@ func (a *api) createSession(w http.ResponseWriter, r *http.Request, c caller) er
 	if err := checkCwd(resolved.cwd); err != nil {
 		return badRequest(err)
 	}
+	noParent := body.NoParent != nil && *body.NoParent
 	loaded := a.resolveContext(resolved.cwd)
-	text, _, err := a.renderPrompt(resolved, loaded, c.spawner, body.NoParent)
+	text, _, err := a.renderPrompt(resolved, loaded, c.spawner, noParent)
 	if err != nil {
 		return err
 	}
@@ -224,7 +213,7 @@ func (a *api) createSession(w http.ResponseWriter, r *http.Request, c caller) er
 	if err != nil {
 		return err
 	}
-	command, err := create_session.Parse(id, resolved.runtime.String(), resolved.model, resolved.effort, resolved.cwd.String(), systemPrompt, body.Script, body.Title, c.spawner, body.NoParent, files, skills)
+	command, err := create_session.Parse(id, resolved.runtime.String(), resolved.model, resolved.effort, resolved.cwd.String(), systemPrompt, body.Script, body.Title, c.spawner, noParent, files, skills)
 	if err != nil {
 		return badRequest(err)
 	}
@@ -235,7 +224,7 @@ func (a *api) createSession(w http.ResponseWriter, r *http.Request, c caller) er
 	return nil
 }
 
-func (a *api) forkSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) forkSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	original, err := pathSession(r)
 	if err != nil {
 		return err
@@ -275,7 +264,7 @@ func checkCwd(cwd events.Dir) error {
 	return nil
 }
 
-func (a *api) resolveContext(cwd events.Dir) prompt.Loaded {
+func (a *handlers) resolveContext(cwd events.Dir) prompt.Loaded {
 	loaded := prompt.Resolve(a.cfg.Home, cwd.String(), a.cfg.ContextFiles, a.cfg.ContextSkills, a.cfg.ContextCeiling)
 	for _, skipped := range loaded.Skipped {
 		a.cfg.Log.Warn("skipped while loading context", "path", skipped.Path, "reason", skipped.Reason)
@@ -283,13 +272,13 @@ func (a *api) resolveContext(cwd events.Dir) prompt.Loaded {
 	return loaded
 }
 
-func (a *api) showContext(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) showContext(w http.ResponseWriter, r *http.Request, c caller) error {
 	query := r.URL.Query()
 	noParent, err := strconv.ParseBool(cmp.Or(query.Get("noParent"), "false"))
 	if err != nil {
 		return badRequest(err)
 	}
-	resolved, err := a.resolveCreation(creation{Cwd: query.Get("cwd"), Runtime: query.Get("runtime"), Model: query.Get("model"), Effort: query.Get("effort")})
+	resolved, err := a.resolveCreation(api.NewSession{Cwd: query.Get("cwd"), Runtime: query.Get("runtime"), Model: query.Get("model"), Effort: query.Get("effort")})
 	if err != nil {
 		return err
 	}
@@ -339,7 +328,7 @@ func checkScript(runtime events.RuntimeName, script string) error {
 	return nil
 }
 
-func (a *api) listSessions(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) listSessions(w http.ResponseWriter, r *http.Request, _ caller) error {
 	var spawnedBy *events.SessionID
 	if raw := r.URL.Query().Get("spawnedBy"); raw != "" {
 		id, err := events.ParseSessionID(raw)
@@ -381,7 +370,7 @@ func (a *api) listSessions(w http.ResponseWriter, r *http.Request, _ caller) err
 	return nil
 }
 
-func (a *api) showSession(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) showSession(w http.ResponseWriter, r *http.Request, _ caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -398,18 +387,12 @@ func (a *api) showSession(w http.ResponseWriter, r *http.Request, _ caller) erro
 	return nil
 }
 
-func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) sendMessage(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
 	}
-	var body struct {
-		Text   string `json:"text"`
-		Images []struct {
-			Number int    `json:"number"`
-			Data   []byte `json:"data"`
-		} `json:"images"`
-	}
+	var body api.SendMessage
 	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
 		if errors.As(err, new(*http.MaxBytesError)) {
 			return badRequest(fmt.Errorf("the message is over %d bytes; its images may be at most %d bytes (5 MB) in all", maxBody, send_message.MaxMessageImageBytes))
@@ -428,7 +411,7 @@ func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, c caller) erro
 	if err != nil {
 		return badRequest(err)
 	}
-	if schedule := r.Header.Get("Hark-Schedule"); schedule != "" {
+	if schedule := r.Header.Get(api.HeaderSchedule); schedule != "" {
 		if command, err = command.FromSchedule(schedule); err != nil {
 			return badRequest(err)
 		}
@@ -442,7 +425,7 @@ func (a *api) sendMessage(w http.ResponseWriter, r *http.Request, c caller) erro
 	return nil
 }
 
-func (a *api) nextImage(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) nextImage(w http.ResponseWriter, r *http.Request, _ caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -455,7 +438,7 @@ func (a *api) nextImage(w http.ResponseWriter, r *http.Request, _ caller) error 
 	return nil
 }
 
-func (a *api) showImage(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) showImage(w http.ResponseWriter, r *http.Request, _ caller) error {
 	id, err := events.ParseImageID(r.PathValue("id"))
 	if err != nil {
 		return badRequest(err)
@@ -474,7 +457,7 @@ func (a *api) showImage(w http.ResponseWriter, r *http.Request, _ caller) error 
 	return nil
 }
 
-func (a *api) appendClientEvent(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) appendClientEvent(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -512,7 +495,7 @@ func (a *api) appendClientEvent(w http.ResponseWriter, r *http.Request, c caller
 	return nil
 }
 
-func (a *api) readMessages(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) readMessages(w http.ResponseWriter, r *http.Request, _ caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -533,7 +516,7 @@ func (a *api) readMessages(w http.ResponseWriter, r *http.Request, _ caller) err
 	return nil
 }
 
-func (a *api) killSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) killSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -550,7 +533,7 @@ func (a *api) killSession(w http.ResponseWriter, r *http.Request, c caller) erro
 	return nil
 }
 
-func (a *api) archiveSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) archiveSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -571,7 +554,7 @@ func (a *api) archiveSession(w http.ResponseWriter, r *http.Request, c caller) e
 	return nil
 }
 
-func (a *api) unarchiveSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) unarchiveSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -590,7 +573,7 @@ func (a *api) unarchiveSession(w http.ResponseWriter, r *http.Request, c caller)
 	return nil
 }
 
-func (a *api) sessionHistory(w http.ResponseWriter, r *http.Request, _ caller) error {
+func (a *handlers) sessionHistory(w http.ResponseWriter, r *http.Request, _ caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -604,7 +587,7 @@ func (a *api) sessionHistory(w http.ResponseWriter, r *http.Request, _ caller) e
 	return nil
 }
 
-func (a *api) replaceContext(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) replaceContext(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -637,17 +620,12 @@ func (a *api) replaceContext(w http.ResponseWriter, r *http.Request, c caller) e
 	return nil
 }
 
-func (a *api) requestRun(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) requestRun(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
 	}
-	var body struct {
-		After        string   `json:"after"`
-		HoldNextTurn bool     `json:"holdNextTurn"`
-		Command      []string `json:"command"`
-		Cwd          string   `json:"cwd"`
-	}
+	var body api.RequestRun
 	if err := json.UnmarshalRead(r.Body, &body, json.RejectUnknownMembers(true)); err != nil {
 		return badRequest(err)
 	}
@@ -678,7 +656,7 @@ func (a *api) requestRun(w http.ResponseWriter, r *http.Request, c caller) error
 	return nil
 }
 
-func (a *api) titleSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) titleSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -704,7 +682,7 @@ func (a *api) titleSession(w http.ResponseWriter, r *http.Request, c caller) err
 }
 
 // Interrupting records nothing itself: the turn's end carries who interrupted it.
-func (a *api) interruptSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) interruptSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -719,7 +697,7 @@ func (a *api) interruptSession(w http.ResponseWriter, r *http.Request, c caller)
 	return nil
 }
 
-func (a *api) subscribeSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) subscribeSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -743,7 +721,7 @@ func (a *api) subscribeSession(w http.ResponseWriter, r *http.Request, c caller)
 	return nil
 }
 
-func (a *api) unsubscribeSession(w http.ResponseWriter, r *http.Request, c caller) error {
+func (a *handlers) unsubscribeSession(w http.ResponseWriter, r *http.Request, c caller) error {
 	id, err := pathSession(r)
 	if err != nil {
 		return err
@@ -763,7 +741,7 @@ func (a *api) unsubscribeSession(w http.ResponseWriter, r *http.Request, c calle
 	return nil
 }
 
-func (a *api) runtimeNames() string {
+func (a *handlers) runtimeNames() string {
 	var names []string
 	for name := range maps.Keys(a.cfg.Runtimes) {
 		names = append(names, name.String())

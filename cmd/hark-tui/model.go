@@ -17,6 +17,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"hark/api"
 	"hark/client"
 	"hark/client/conversation"
 )
@@ -29,14 +30,14 @@ const (
 	requestTimeout = 10 * time.Second
 )
 
-type api interface {
-	NewSession(ctx context.Context, s client.NewSession) (string, error)
-	Send(ctx context.Context, id, text string, images ...client.Image) (string, error)
+type serverAPI interface {
+	NewSession(ctx context.Context, s api.NewSession) (string, error)
+	Send(ctx context.Context, id, text string, images ...api.Image) (string, error)
 	Interrupt(ctx context.Context, id string) (bool, error)
 	Follow(ctx context.Context, path string, since int64, onEvent func(client.Event) error, onState func(client.State, error)) error
 	Head(ctx context.Context, path string, since int64) (int64, error)
-	Session(ctx context.Context, id string) (client.Session, error)
-	Sessions(ctx context.Context) ([]client.Listed, error)
+	Session(ctx context.Context, id string) (api.Session, error)
+	Sessions(ctx context.Context) ([]api.ListedSession, error)
 	Image(ctx context.Context, id string) ([]byte, error)
 }
 
@@ -59,7 +60,7 @@ type pendingSend struct {
 	after     string
 	text      string
 	sentAt    time.Time
-	images    []client.Image
+	images    []api.Image
 	messageID string
 	err       error
 }
@@ -71,7 +72,7 @@ type sentMsg struct {
 }
 
 type createdMsg struct {
-	session client.Session
+	session api.Session
 	err     error
 }
 
@@ -82,7 +83,7 @@ type interruptedMsg struct {
 
 // attachment is what belongs to the session, which the server may not have yet. The rest of the model belongs to the window.
 type attachment struct {
-	session   client.Session
+	session   api.Session
 	conv      *conversation.Conversation
 	pending   []*pendingSend
 	renders   map[*conversation.Item]*rendered
@@ -97,9 +98,9 @@ type attachment struct {
 type model struct {
 	*attachment
 	feed       *feed
-	request    client.NewSession
+	request    api.NewSession
 	creating   bool
-	api        api
+	api        serverAPI
 	label      string
 	timeout    time.Duration
 	ctx        context.Context
@@ -189,13 +190,13 @@ type rendered struct {
 	blocks         blockCache
 }
 
-func newAttachment(session client.Session) *attachment {
+func newAttachment(session api.Session) *attachment {
 	a := &attachment{conv: conversation.New(), renders: map[*conversation.Item]*rendered{}}
 	a.setSession(session)
 	return a
 }
 
-func (a *attachment) setSession(session client.Session) {
+func (a *attachment) setSession(session api.Session) {
 	home := session.Home
 	if home == "" {
 		// An older server sends none, and is most likely on this machine.
@@ -208,7 +209,7 @@ func (a *attachment) setSession(session client.Session) {
 // isNew says whether the session is still to be created, by its first message.
 func (a *attachment) isNew() bool { return a.session.SessionID == "" }
 
-func newModel(ctx context.Context, a api, label string, session client.Session) *model {
+func newModel(ctx context.Context, a serverAPI, label string, session api.Session) *model {
 	ctx, cancel := context.WithCancel(ctx)
 	input := textarea.New()
 	input.Placeholder = "Message"
@@ -555,7 +556,7 @@ func (m *model) retry(msg headMsg) tea.Cmd {
 	return cmd
 }
 
-func (m *model) send(text string, images []client.Image) tea.Cmd {
+func (m *model) send(text string, images []api.Image) tea.Cmd {
 	if !m.creating {
 		m.holdNotice("")
 	}

@@ -43,12 +43,25 @@ func TestHarkDoesNotLinkTheTUILibraries(t *testing.T) {
 	}
 }
 
+// The server and every client share it, so it depends on neither, nor on anything else.
+func TestTheAPIUsesOnlyTheStandardLibrary(t *testing.T) {
+	deps := goList(t, "-deps", "-test", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/api/...")
+	for _, dep := range deps {
+		if !strings.HasPrefix(dep, "hark/api") && !strings.HasPrefix(dep, "[hark/api") {
+			t.Errorf("the API depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/api") {
+		t.Errorf("go list didn't list hark/api: %v", deps)
+	}
+}
+
 // Every client of hark, such as hark tui or a phone app, builds on these packages, so they stay free of the server
 // and of any UI.
-func TestTheClientPackagesUseOnlyTheStandardLibrary(t *testing.T) {
+func TestTheClientPackagesUseOnlyTheAPIAndTheStandardLibrary(t *testing.T) {
 	deps := goList(t, "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/client/...")
 	for _, dep := range deps {
-		if !slices.Contains([]string{"hark/client", "hark/client/conversation", "hark/client/clienttest"}, dep) {
+		if !slices.Contains([]string{"hark/api", "hark/client", "hark/client/conversation", "hark/client/clienttest"}, dep) {
 			t.Errorf("the client packages depend on %s", dep)
 		}
 	}
@@ -86,7 +99,7 @@ func TestTheRunnerProtocolUsesOnlyTheStandardLibrary(t *testing.T) {
 func TestHarkAttachUsesOnlyTheClientPackages(t *testing.T) {
 	imports := goList(t, "-f", `{{join .Imports "\n"}}`, "hark/cmd/hark-tui")
 	for _, path := range imports {
-		if isHark(path) && path != "hark/client" && path != "hark/client/conversation" {
+		if isHark(path) && path != "hark/api" && path != "hark/client" && path != "hark/client/conversation" {
 			t.Errorf("hark-tui imports %s", path)
 		}
 	}
@@ -120,11 +133,11 @@ func TestHarkScheduleUsesNothingFromHark(t *testing.T) {
 }
 
 // A policy is built on hark, so it uses only what every client does.
-func TestThePoliciesUseOnlyTheClientPackage(t *testing.T) {
+func TestThePoliciesUseOnlyTheClientPackageAndTheAPI(t *testing.T) {
 	for _, name := range []string{"hark-titler", "hark-compactor"} {
 		imports := goList(t, "-f", `{{join .Imports "\n"}}`, "hark/cmd/"+name)
 		for _, path := range imports {
-			if isHark(path) && path != "hark/client" {
+			if isHark(path) && path != "hark/api" && path != "hark/client" {
 				t.Errorf("%s imports %s", name, path)
 			}
 		}
@@ -172,10 +185,10 @@ func TestTheServerKnowsNothingOfClaude(t *testing.T) {
 	}
 }
 
-func TestTheClaudeProgramsUseOnlyTheRunnerKitAndTheClient(t *testing.T) {
+func TestTheClaudeProgramsUseOnlyTheRunnerKitTheClientAndTheAPI(t *testing.T) {
 	deps := goList(t, "-deps", "-test", "-f", "{{.ImportPath}}", "hark/claude/...", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact")
 	for _, dep := range deps {
-		allowed := slices.ContainsFunc([]string{"hark/claude", "hark/runner", "hark/client", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact"}, func(name string) bool {
+		allowed := slices.ContainsFunc([]string{"hark/claude", "hark/runner", "hark/client", "hark/api", "hark/cmd/hark-claude", "hark/cmd/hark-claude-compact"}, func(name string) bool {
 			return dep == name || strings.HasPrefix(dep, name+"/") || strings.HasPrefix(dep, name+".") || strings.HasPrefix(dep, name+"_test")
 		})
 		if isHark(dep) && !allowed {
@@ -195,10 +208,10 @@ func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 		"hark/api":                nil,
 		"hark/client":             {"hark/api"},
 		"hark/runner":             nil,
-		"hark/claude":             {"hark/client", "hark/runner"},
-		"hark/cmd/hark-tui":       {"hark/client"},
-		"hark/cmd/hark-titler":    {"hark/client"},
-		"hark/cmd/hark-compactor": {"hark/client"},
+		"hark/claude":             {"hark/api", "hark/client", "hark/runner"},
+		"hark/cmd/hark-tui":       {"hark/api", "hark/client"},
+		"hark/cmd/hark-titler":    {"hark/api", "hark/client"},
+		"hark/cmd/hark-compactor": {"hark/api", "hark/client"},
 		"hark/cmd/hark-schedule":  nil,
 		"hark/cmd/hark-worktree":  nil,
 		"hark/release":            nil,
@@ -243,7 +256,7 @@ func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 
 // The server is in hark's binary, but a command is a thin client of it. The files below are what the server starts, and
 // the server itself.
-func TestTheCommandsUseOnlyTheClientAndEvents(t *testing.T) {
+func TestTheCommandsUseOnlyTheClientTheAPIAndEvents(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +273,7 @@ func TestTheCommandsUseOnlyTheClientAndEvents(t *testing.T) {
 		for _, spec := range parsed.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
 			found = found || path == "hark/client"
-			if isHark(path) && path != "hark/client" && path != "hark/events" {
+			if isHark(path) && path != "hark/api" && path != "hark/client" && path != "hark/events" {
 				t.Errorf("%s imports %s", file, path)
 			}
 		}
