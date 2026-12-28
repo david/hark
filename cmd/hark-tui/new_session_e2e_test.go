@@ -187,7 +187,15 @@ func TestAMessageThatFailsAfterItsSessionWasCreatedIsSentAgainToThatSession(t *t
 	a.waitFor(t, "you: hello (not sent: ", "status: scripted · context 100%")
 	id := a.id()
 	on.Store(false)
-	a.tm.Send(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+	a.wait(t, "retry", func(text string) bool {
+		if !strings.Contains(text, "(not sent: ") {
+			return true
+		}
+		// The window can be live before it has the session's first events, and then asks for another Ctrl-R.
+		a.tm.Send(tea.KeyPressMsg{Code: 'r', Mod: tea.ModCtrl})
+		time.Sleep(50 * time.Millisecond)
+		return false
+	})
 	if text := a.waitFor(t, "you: hello\n● user: hello\n· "); strings.Contains(text, "not sent") {
 		t.Errorf("got:\n%s", text)
 	}
