@@ -9,9 +9,9 @@ respect: the principles, the map, the invariants, the decisions whose reasons
 must not be lost, and the terms.
 
 What hark does is stated by the end-to-end tests
-(`cmd/hark-server/testdata/script`, `cmd/hark/testdata/script`, `claude/claudetest/testdata/script`,
-`cmd/hark-worktree/testdata/script`, `cmd/hark-schedule/testdata/script`,
-`cmd/hark-titler/e2e_test.go`, `cmd/hark-compactor/e2e_test.go`, `release/testdata/script`) and by
+(`testdata/script` in `hark-server/cmd/hark-server`, `hark-cli/cmd/hark`, `hark-claude/internal/claude/claudetest`,
+`hark-worktree/cmd/hark-worktree`, `hark-schedule/cmd/hark-schedule` and `release`, and `e2e_test.go` in
+`hark-titler/cmd/hark-titler` and `hark-compactor/cmd/hark-compactor`) and by
 each command's `--help`, which is complete. Planned work is in GitHub issues
 (github.com/david/hark/issues).
 
@@ -76,61 +76,66 @@ runner runs each call through the middleware chain, with
 `hark-server mw exec` innermost, and sends the server a record of everything that
 happens. The MCP client connections are planned.
 
+The repository is a folder of projects, each with a `go.mod` of its own, which shows what it needs. A project's
+programs are in its `cmd`: what is in a `*/cmd` is what a release has. Its example settings and systemd units are in its
+`examples`, and what no other project may import is in its `internal`. Only `doc`, `skills`, and the scripts `build` and
+`check` belong to no project. A path in the table that starts with none is in `hark-server/internal`.
+
 | Area | Where |
 |---|---|
-| The CLI and its help | `cmd/hark` |
-| The program that is the server, and runs its commands | `cmd/hark-server` |
-| HTTP API, SSE, socket and TCP, auth, the token credential | `server`, `config`, `client` |
-| The requests and headers that the server and its clients share, the fields that clients read of its answers and events, and what of all that may change | `api` |
-| What the server answers on every route, each type of event as it sends it, and what the clients request, as recordings that tests hold both to | `api/recorded` |
-| A session's events as a conversation, for every client | `client/conversation` |
+| The CLI and its help | `hark-cli` |
+| The program that is the server, and runs its commands | `hark-server/cmd/hark-server` |
+| HTTP API, SSE, socket and TCP, auth, the token credential | `server`, `config`, and `hark-client` for the clients' side |
+| The requests and headers that the server and its clients share, the fields that clients read of its answers and events, and what of all that may change | `hark-api` |
+| What the server answers on every route, each type of event as it sends it, and what the clients request, as recordings that tests hold both to | `hark-api/recorded` |
+| A session's events as a conversation, for every client | `hark-client/conversation` |
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |
 | Commands, one slice each | `sessions/*`, `messages/*`, `turns/*`, `runs/*` |
 | Turns, the process manager, queued messages, session tokens, the windows messages came from, checkpoints, a session's history as text, runs | `loop` |
-| What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
-| What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `runner`; the server's side is in `loop`, and it starts one in `server` |
-| `hark-claude`, the runner of sessions on Claude Code: its settings (`claude.toml`, next to `hark.toml`), how it launches `claude` | `claude`, `cmd/hark-claude` |
+| What a server and a runner send each other, its rules and its version; what past versions said | `hark-runner/protocol`, `hark-runner/protocol/conversations` |
+| What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `hark-runner`; the server's side is in `loop`, and it starts one in `server` |
+| `hark-claude`, the runner of sessions on Claude Code: its settings (`claude.toml`, next to `hark.toml`), how it launches `claude` | `hark-claude/internal/claude`, `hark-claude/cmd/hark-claude` |
 | The scripted runtime, for tests, which is in the server's own program (`hark-server runner`) | `runtimes/scripted` |
-| The bash tool, middleware, `hark-server mw exec`, `hark-server mw run`, the environment of commands | `runner/bash` |
+| The bash tool, middleware, `hark-server mw exec`, `hark-server mw run`, the environment of commands | `hark-runner/bash` |
 | The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
 | `hark.toml`, the server's settings; the other programs each read a file of their own next to it | `config` |
-| Skills shipped with hark; copied by hand to `~/.agents/skills`, and in no release | `skills` |
-| The systemd user units, and an example of each settings file, with every setting | `doc/examples` |
-| `hark tui` | `cmd/hark-tui` |
-| `hark worktree` | `cmd/hark-worktree` |
-| `hark schedule` | `cmd/hark-schedule` |
-| `hark-titler`, a policy that names sessions | `cmd/hark-titler` |
-| `hark-compactor`, a policy that compacts sessions | `cmd/hark-compactor` |
-| `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `claude/compact`, `cmd/hark-claude-compact` |
+| Skills shipped with hark; copied by hand to `~/.agents/skills`, and in no release | `skills`, at the top |
+| The systemd user units, and an example of each settings file, with every setting | `examples` of each project; `doc/examples` in a release |
+| `hark tui` | `hark-tui` |
+| `hark worktree` | `hark-worktree` |
+| `hark schedule` | `hark-schedule` |
+| `hark-titler`, a policy that names sessions | `hark-titler` |
+| `hark-compactor`, a policy that compacts sessions | `hark-compactor` |
+| `hark-claude-compact`, which `hark run` starts to compact a session on Claude Code | `hark-claude/internal/claude/compact`, `hark-claude/cmd/hark-claude-compact` |
 | The release archives, their licences, and the installer in them, `install.sh` | `release` |
 | Test helpers of the server's own tests: servers, stores | `harktest` |
-| Test helpers of all others: a server in a program of its own, and how to start it | `client/clienttest`, `harktest/testserver` |
-| The fake `claude`, a `hark-claude` that finds no other, and the end-to-end tests with them | `claude/claudetest` |
+| Test helpers of all others: a server in a program of its own, and how to start it | `hark-client/clienttest`, `harktest/testserver` |
+| The fake `claude`, a `hark-claude` that finds no other, and the end-to-end tests with them | `hark-claude/internal/claude/claudetest` |
 
 ### Language and binaries
 
 - Go. The CLI and the server are two programs, `hark` and `hark-server`. The CLI talks to the
   server only through the API, so it also works alone, for a server on another machine.
 - Fast CLI startup matters, because agents call `hark` constantly.
-- `hark` links nothing but `client`, `api` and the standard library, so it stays fast to start.
+- `hark` links nothing but `hark-client`, `hark-api` and the standard library, so it stays fast to start.
   The TUI is a separate binary, `hark-tui`, run as `hark tui`. `hark-worktree`, run as
   `hark worktree`, is another separate binary, and so are `hark-schedule`,
   `hark-titler`, `hark-compactor`, `hark-claude` and `hark-claude-compact`.
-- `api` is what the server and every client share, and uses only the standard
+- `hark-api` is what the server and every client share, and uses only the standard
   library. The answers and events that the server sends are types of its own.
-- Clients of hark (`hark tui`, and later a phone app) build on `api`, `client` and
-  `client/conversation`, and their tests on `client/clienttest`, which use only
-  `api` and the standard library: no server code and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
-  `hark-compactor` only `api` and `client`, and `hark-worktree` nothing at all.
-  The server uses `client` only in its tests.
+- Clients of hark (`hark tui`, and later a phone app) build on `hark-api` and `hark-client`, and
+  their tests on `hark-client/clienttest`, which use only `hark-api` and the standard library: no server
+  code and no UI. `hark-tui`, `hark-titler` and `hark-compactor` use nothing else from hark, and
+  `hark-worktree` and `hark-schedule` nothing at all. The server uses `hark-client` only in its tests.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't
-  mention it, and `hark-server` links none of `claude`. Its name is in
-  `cmd/hark-server/run.go` alone. `hark-claude` and `hark-claude-compact` use only
-  `runner`, `client` and `api` of hark, and `runner` uses only the standard
-  library, so each can move to a project of its own.
-- `cmd/hark/boundaries_test.go` holds these rules.
+  mention it. Its name is in `hark-server/cmd/hark-server/run.go` alone. `hark-claude` uses only
+  `hark-runner`, `hark-client` and `hark-api` of hark, and `hark-runner` uses only the standard
+  library.
+- Each project's `go.mod` holds these rules, and `internal` that nothing uses the server's packages or
+  Claude's. The two that Go can't check, that the server uses `hark-client` only in its tests and doesn't
+  mention Claude, are held by `hark-server/cmd/hark-server/boundaries_test.go`.
 
 ## Invariants
 
@@ -163,7 +168,7 @@ nothing in the system prompt changes during a session.
   restart with a different prompt, a replaced context, as by a compaction) are
   explicit and recorded in the event log.
 
-A test holds this (`claude`).
+A test holds this (`hark-claude/internal/claude`).
 
 ### JSON-only CLI
 
@@ -301,7 +306,7 @@ storage. The details of defining events are in the `event-modeling` skill.
 - A process that another server started is named by its boot, PID and start time,
   never by a PID alone, so that hark never signals one that isn't its own.
 - What a server and a runner say to each other only ever grows. The rules are in
-  the documentation of `runner/protocol`, which uses only the standard library.
+  the documentation of `hark-runner/protocol`, which uses only the standard library.
 
 ### Account safety
 
@@ -334,27 +339,27 @@ the network. It covers:
 1. sessions on the scripted runtime (`session new --runtime scripted
    --script FILE`);
 2. command logic, as pure unit tests;
-3. end-to-end CLI tests with testscript, in `cmd/hark-server/testdata/script`, `cmd/hark/testdata/script`,
-   `claude/claudetest/testdata/script` and `cmd/hark-worktree/testdata/script`;
+3. end-to-end CLI tests with testscript, in each project's `testdata/script`;
 4. middleware tests;
-5. the Claude Code adapter against a fake `claude` (`claude/claudetest`);
+5. the Claude Code adapter against a fake `claude` (`hark-claude/internal/claude/claudetest`);
    a server in a test starts real runners, but `loop`'s unit tests run them
    in-process. `restarts_test.go` there kills and restarts a server at random
    moments, and compares the logs with those of one left alone;
-   `HARK_RESTARTS=500 ./check ./claude/claudetest -run Restarts -timeout 60m`
+   `HARK_RESTARTS=500 ./check hark-claude ./internal/claude/claudetest -run Restarts -timeout 60m`
    does so for longer;
 6. the TUI, with teatest.
 
-Opt-in: a local model (`./check -tags local ./claude/claudetest`) and live Claude
+Opt-in: a local model (`./check hark-claude -tags local ./internal/claude/claudetest`) and live Claude
 (`-tags live`).
 
 The server's own tests start `hark`, and no other project's program. The tests of the
 others start the server, as they would be tested only against an imitation
-otherwise, but never link it: they start `testserver` with `client/clienttest`.
+otherwise, but never link it: they start `testserver` with `hark-client/clienttest`.
 But for `hark`, a test may start only programs that are nearer to the server than its own.
 
 ## Terms
 
+- A **project** is a folder at the top of the repository with a `go.mod` of its own.
 - A **slice** is only a vertical slice: one package per command, which
   parses, decides and appends.
 - A **transient event** is one the server passes to whoever follows, or to one

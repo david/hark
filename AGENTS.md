@@ -134,9 +134,9 @@ Other workers run tests at the same time:
 - Never put a proxy in front of Anthropic's API or rewrite Claude Code's
   requests. Never run live tests, or anything else that uses the user's Claude
   subscription, unless the user asks.
-- End-to-end tests are testscripts in `cmd/hark-server/testdata/script`, those of the CLI alone in
-  `cmd/hark/testdata/script`, and those that
-  need Claude Code, or the fake one, in `claude/claudetest/testdata/script`.
+- End-to-end tests are testscripts in `hark-server/cmd/hark-server/testdata/script`, those of the CLI alone in
+  `hark-cli/cmd/hark/testdata/script`, and those that
+  need Claude Code, or the fake one, in `hark-claude/internal/claude/claudetest/testdata/script`.
 - Stop a hung test by its PID, never with `pkill -f`: the pattern can match
   your own shell.
 - In teatest, wait with `WaitFor` and a timeout. Never call `WaitFinished` with `WithFinalTimeout`: it fails the test from another goroutine, and the test hangs.

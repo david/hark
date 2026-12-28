@@ -17,7 +17,7 @@ The user's database is never deleted. Events on `main` change in place, always
   commit adds a migration that rewrites the stored events to match, for
   example adding the new property with its value to every past event. Never
   edit a migration that's on `main`.
-- A migration that rewrites events is a goose SQL migration in `migrations/`
+- A migration that rewrites events is a goose SQL migration in `hark-server/internal/migrations/`
   that updates the `data` JSON of one event type with SQLite's JSON functions:
 
       -- +goose Up
@@ -39,10 +39,12 @@ The user's database is never deleted. Events on `main` change in place, always
 - Stored type names are hand-written and kebab-case, ending in `.v1`, independent of
   the Go name. JSON members are camelCase.
 - An event's data goes to clients as it is stored, so changing an event changes the
-  API. A new type gets its name in `api/events.go`, its fields there only once a
-  client reads them, and an event in `writeLog` of `server/recorded_test.go`. The same
+  API. A new type gets its name in `hark-api/events.go`, its fields there only once a
+  client reads them, and an event in `writeLog` of
+  `hark-server/internal/server/recorded_test.go`. The same
   commit writes the recordings anew:
-  `./check ./server ./client ./cmd/hark -run AsRecorded -update`.
+  `./check hark-server ./internal/server -run AsRecorded -update`, then the same with
+  `hark-client .` and `hark-cli ./cmd/hark`.
 - Name events for what happened, in the past tense, never a generic "updated".
 - An event of which only the latest matters may be transient: published to
   followers, never stored (`doc/overview.md`, Event sourcing). It needs no

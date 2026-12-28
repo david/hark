@@ -7,10 +7,11 @@ Usage: hark-titler [--llm CMD] [--schedule LIST] [--prompt FILE] [--state FILE]
        hark-titler --print-prompt
 
 A long-running event subscriber, meant to run as a systemd user service (see
-doc/examples/hark-titler.service). It follows turn-ended events for every
-session and, when a session's Nth turn completes for N in the schedule, asks
-CMD for a title and sets it with hark session title. N counts the session's
-completed turns; interrupted and failed ones don't count.
+hark-titler/examples/hark-titler.service in hark's repository). It
+follows turn-ended events for every session and, when a session's Nth turn
+completes for N in the schedule, asks CMD for a title and sets it with hark
+session title. N counts the session's completed turns; interrupted and failed
+ones don't count.
 
 It titles only a session with no title, or one whose title was last set by
 hark-titler (the session-titled event's client). A title set by anyone else,
@@ -20,7 +21,8 @@ title is the current one, nothing is recorded.
 Settings are the flags below, or the same names without the dashes in
 titler.toml, with schedule as a list, [1, 2, 4, 8], and absolute paths; a flag
 wins over the file. It is read at start: restart to apply a change. A mistake in
-it is refused. doc/examples/titler.toml has every setting. It also takes
+it is refused. hark-titler/examples/titler.toml in hark's repository has every
+setting. It also takes
 
   server = "http://100.x.y.z:7070"   the server, when HARK_SERVER isn't set
   extra-path = ["/abs/bin"]          directories added at the end of CMD's PATH

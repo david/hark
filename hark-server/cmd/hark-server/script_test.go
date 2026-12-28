@@ -41,7 +41,7 @@ func linkHark(t *testing.T) {
 
 // noClaude is before the real claude on PATH.
 func noClaude() {
-	fmt.Fprintln(os.Stderr, "error: the server's own tests run no claude, not even a fake one: such a test belongs in claude/claudetest")
+	fmt.Fprintln(os.Stderr, "error: the server's own tests run no claude, not even a fake one: such a test belongs in hark-claude/internal/claude/claudetest")
 	os.Exit(1)
 }
 

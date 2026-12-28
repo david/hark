@@ -6,9 +6,10 @@ Usage: hark-compactor [--idle DUR] [--deadline DUR] [--min-tokens N] [--children
                       [--max-tokens N] [--max-percent P] [--config FILE]
 
 A long-running event subscriber, meant to run as a systemd user service (see
-doc/examples/hark-compactor.service). hark turns off Claude Code's own
-auto-compaction, so while this isn't running nothing compacts a session but
-hark session compact. It follows every session's events and has the server run
+hark-compactor/examples/hark-compactor.service in hark's repository). hark turns
+off Claude Code's own auto-compaction, so while this isn't running nothing
+compacts a session but hark session compact. It follows every session's events
+and has the server run
 hark-claude-compact as hark session compact does, which never blocks the
 session, when:
 
@@ -25,7 +26,8 @@ session, when:
 Settings are the flags below, or the same names without the dashes in
 compactor.toml, such as idle = "55m" or min-tokens = 100000; a flag wins over
 the file. It is read at start: restart to apply a change. A mistake in it is
-refused. doc/examples/compactor.toml has every setting. It also takes
+refused. hark-compactor/examples/compactor.toml in hark's repository has every
+setting. It also takes
 
   server = "http://100.x.y.z:7070"   the server, when HARK_SERVER isn't set
 

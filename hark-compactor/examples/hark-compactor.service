@@ -1,8 +1,8 @@
 # A systemd user unit for hark-compactor, which compacts sessions before their
 # prompt cache expires or their context fills up. It is the same on every
 # machine, so never edit it: an update replaces it. Settings go in
-# ~/.config/hark/compactor.toml; doc/examples/compactor.toml has each one with
-# its default. After a change:
+# ~/.config/hark/compactor.toml; compactor.toml next to this file has each one
+# with its default. After a change:
 #   systemctl --user restart hark-compactor
 #
 # Install it, replacing a link rather than the file it points to, then:

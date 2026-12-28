@@ -79,7 +79,7 @@ const (
 	wantSchedule = "want positive turn numbers, such as 1,2,4,8"
 	noLLM        = `no command to write the titles with. Add one to titler.toml, or give it as --llm CMD:
   llm = 'claude -p --model haiku'
-doc/examples/titler.toml in hark's repository has one that stays apart from your Claude Code use.`
+hark-titler/examples/titler.toml in hark's repository has one that stays apart from your Claude Code use.`
 )
 
 func parseSchedule(raw string) ([]int, error) {

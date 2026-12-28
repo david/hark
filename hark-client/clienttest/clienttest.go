@@ -39,7 +39,7 @@ func Bin(t testing.TB) string {
 func bin() (string, error) {
 	dir := os.Getenv(BinVariable)
 	if !filepath.IsAbs(dir) {
-		return "", fmt.Errorf("%s is %q, but this test starts programs that have to be built first, and it has to name their directory: run ./check, or ./check PACKAGE for the tests of one package", BinVariable, dir)
+		return "", fmt.Errorf("%s is %q, but this test starts programs that have to be built first, and it has to name their directory: run ./check, or ./check PROJECT PACKAGE for the tests of one package", BinVariable, dir)
 	}
 	for _, name := range programs {
 		if info, err := os.Stat(filepath.Join(dir, name)); err != nil || !info.Mode().IsRegular() || info.Mode()&0o111 == 0 {

@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 }
 
 // The scripts here test what the commands do by themselves. What they have the server do is tested with it, in
-// cmd/hark-server.
+// hark-server/cmd/hark-server.
 func TestScript(t *testing.T) {
 	// Before any script, as what is missing would be found on PATH.
 	clienttest.Bin(t)

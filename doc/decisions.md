@@ -8,6 +8,20 @@ invariants and the terms.
 Choices whose reasons aren't visible in the code, kept so they aren't undone
 by accident.
 
+### Projects
+
+- The repository is a folder of projects, each with its own `go.mod`, so that this shows what the project
+  really needs, and Go refuses a dependency that isn't meant. In one module, only a test did that. They stay in
+  one repository and one release, as they change together.
+- `hark-server` and `hark-claude` have all their packages in `internal`, which Go lets no other project import, also
+  one that requires them. `hark-api`, `hark-client` and `hark-runner` are there to be used, so theirs are public.
+- A project requires its neighbours as `v0.0.0`, with a `replace` that names their folder. There is no `go.work`:
+  it picks one set of versions for all projects, which aren't those that a `go.mod` shows. Go ignores the
+  `replace` of a dependency, so each `go.mod` has one for every hark project that it needs, also through
+  another. The price: nobody outside this repository can require these projects.
+- The version of a build comes from `git describe`, which `./build` and the release give to the programs. Go makes
+  one up only for a module at the top of a repository.
+
 ### Server and events
 
 - Event sourcing uses a Dynamic Consistency Boundary: one log, where each
@@ -18,12 +32,12 @@ by accident.
 - Plain HTTP on a Unix socket: file permissions are the access control, and
   a sandbox reaches the server if the socket is mounted.
 - SSE ids are event positions, so a reconnect resumes exactly.
-- What the server and its clients send each other is in a package of its own, `api`,
-  and not in `client`, or the server would depend on its own client. It has only
+- What the server and its clients send each other is in a project of its own, `hark-api`,
+  and not in `hark-client`, or the server would depend on its own client. It has only
   what would go wrong unnoticed: a client that reads a field by another name than
   the server's just reads nothing. A wrong address, or a field that the server
   doesn't know in a request, fails at once, so those aren't shared. All else is held
-  by the recordings in `api/recorded`: the server's answers and events byte for byte, also
+  by the recordings in `hark-api/recorded`: the server's answers and events byte for byte, also
   for programs that aren't written in Go. They change only in a commit that means
   to change the API, which `-update` then writes them for.
 - An answer is described twice, on purpose: in the server, with all that it tells, and in
@@ -67,7 +81,7 @@ by accident.
   network's address, such as Tailscale's. hark never generates the server
   token, so it comes from wherever the user keeps secrets. Sessions keep using
   the socket, so their tokens never cross the network.
-- The unit files in `doc/examples` belong to hark: they are the same on every
+- The unit files in each project's `examples` belong to hark: they are the same on every
   machine and never edited, so an update can simply replace them. What differs
   between machines is a setting in `~/.config/hark`, which belongs to the user and
   survives updates. Each program reads and checks a file of its own, so a mistake in
@@ -159,7 +173,7 @@ by accident.
 - The server starts a program for a runtime and knows no more of it than its name.
   So a runtime can come from another project, and what is particular to Claude Code
   can't get into the server unnoticed. The price: the two may be of different
-  versions, which only the rules of `runner/protocol` and its recorded
+  versions, which only the rules of `hark-runner/protocol` and its recorded
   conversations guard. The scripted runtime stays in `hark-server`, which the server
   starts from `/proc/self/exe`, so most tests need no other program.
 - That program is looked for in the directory of `hark-server` alone, never on `PATH`. A
@@ -217,9 +231,9 @@ by accident.
 - **What a server and its runners say may only grow**, as after an update a server
   talks to runners of the version before, and `hark-server mw exec` is already the new
   one for the commands of a running turn. The rules, with what may never change,
-  are the documentation of the package `runner/protocol` (`go doc
-  ./runner/protocol`): a runner written elsewhere has to keep them too.
-  `runner/protocol/conversations` has what each version that changed something
+  are the documentation of the package `hark-runner/protocol` (`go -C
+  hark-runner doc ./protocol`): a runner written elsewhere has to keep them too.
+  `hark-runner/protocol/conversations` has what each version that changed something
   said, and tests have today's server and today's runner go through each again.
 - A runner that doesn't know its server's version of the protocol still connects,
   and fails its first turn with an error that says which side to update. If it
@@ -699,4 +713,5 @@ by accident.
   an earlier run again if nothing changed that it saw the test read. It doesn't see
   what a test starts, and ignores files outside the test's module, but it does look
   at environment variables. So a change to the server runs the tests of `hark tui`
-  again.
+  again. In the same way `HARK_TEST_FILES`, a sum of the files that tests read in other projects, runs those
+  tests again when one of them changes. A test has to read the variable itself, as Go doesn't notice it in `TestMain`.

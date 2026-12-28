@@ -10,7 +10,7 @@ import (
 
 const noticeIcon = ""
 
-// The label hark gives each notice's message (loop/notify.go).
+// The label hark gives each notice's message (hark-server's loop/notify.go).
 const noticeClient = "notify"
 
 type childNotice struct {
@@ -20,7 +20,7 @@ type childNotice struct {
 }
 
 // A parent subscribed to a child's events gets each as a message from the child whose text is the event's notice as
-// JSON (events/notice.go), labelled notify. Only such a message is a notice, so one a session wrote in the same shape
+// JSON (hark-server's events/notice.go), labelled notify. Only such a message is a notice, so one a session wrote in the same shape
 // shows as written. Fields this doesn't know are ignored, so a newer server's notice is still drawn as one. title is
 // the sender's, or "" when the TUI couldn't learn it, which leaves the subagent unnamed.
 func notice(it *conversation.Item, title string) (childNotice, bool) {

@@ -34,7 +34,7 @@ that starts a claude, which is once the session was idle for [server]
 idle-timeout. A mistake in the file fails the turns, with an error that names
 the setting but never its value. So does a file that is gone since the server
 saw it. For a server with --config FILE, claude.toml is the one next to FILE.
-doc/examples/claude.toml in hark's repository has every setting.
+hark-claude/examples/claude.toml in hark's repository has every setting.
 `
 
 // Main is the program hark-claude. How claude is launched is as in defaults where the settings don't say.

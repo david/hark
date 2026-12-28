@@ -1,7 +1,7 @@
 # A systemd user unit for hark-titler, which names sessions automatically. It
 # is the same on every machine, so never edit it: an update replaces it.
 # Settings go in ~/.config/hark/titler.toml. It needs one, llm, the command
-# that writes the titles: doc/examples/titler.toml has one for
+# that writes the titles: titler.toml next to this file has one for
 # claude, and the other settings. After a change:
 #   systemctl --user restart hark-titler
 #

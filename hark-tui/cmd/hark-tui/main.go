@@ -82,7 +82,7 @@ Keys:
 
 Settings are in $XDG_CONFIG_HOME/hark/tui.toml, else ~/.config/hark/tui.toml,
 next to hark.toml, read at start. Without the file they are the defaults; an
-unknown key or a bad value is an error. doc/examples/tui.toml in hark's
+unknown key or a bad value is an error. hark-tui/examples/tui.toml in hark's
 repository has both settings:
 
   time_format = "%m/%d/%Y · %-I:%M %p"

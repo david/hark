@@ -1,4 +1,4 @@
-// The program testserver runs a hark server for the tests of other programs, which start it with hark/client/clienttest
+// The program testserver runs a hark server for the tests of other programs, which start it with hark-client/clienttest
 // and tell it there what to do.
 package main
 

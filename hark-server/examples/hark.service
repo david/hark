@@ -1,7 +1,8 @@
 # A systemd user unit for the hark server. It is the same on every machine, so
 # never edit it: an update replaces it. Settings, such as the listen address,
 # the default model and extra PATH directories, go in the [server] table of
-# ~/.config/hark/hark.toml; doc/examples/hark.toml has them all. After a change:
+# ~/.config/hark/hark.toml; hark.toml next to this file has them all.
+# After a change:
 #   systemctl --user restart hark
 #
 # Install it, replacing a link rather than the file it points to, then:
