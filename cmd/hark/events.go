@@ -56,12 +56,11 @@ func eventsAppend(fs *flag.FlagSet, args []string, out io.Writer) error {
 }
 
 var eventsCommand = command{
-	name:           "events",
-	inSystemPrompt: true,
-	args:           "ID [--history]|--all [--follow] [--since N] [--type a,b]",
-	summary:        `→ one JSON event per line. Read a session's whole log, or every session's with --all; --history adds what a fork inherited; --follow keeps it live.`,
-	about:          `Print a session's events, or every session's with --all, one JSON object per line: {"position","type","tags","data","metadata","recordedAt"}. With --follow it keeps printing new events until it is stopped itself: when the server goes away, it waits for the next one and goes on after the last event it printed. rate-limit-observed, how much of each subscription limit is used, is live only: hark never stores it, so it needs --follow, which prints the latest since the server started, if there is one, then each new one, without "position"; a reader too slow for them gets only the latest. A fork's events (hark session fork) are only its own, from its session-created on, whose forkedFrom {"sessionId","position"} names the session it was forked from and the last position of that session's log that the fork shares. With --history they come after those it inherited: the original's up to that position, and so on back for a fork of a fork, each with the position and sessionId it was recorded with, and without the messages that waited for the original's next turn. --since, --type and --follow work on these as on any others. For a session that isn't a fork, --history changes nothing; it can't go with --all. A --type name without a version, such as session-created, matches every version; a client:NAME type (see hark events append --help) matches exactly that name.`,
-	run:            eventsRun,
+	name:    "events",
+	args:    "ID [--history]|--all [--follow] [--since N] [--type a,b]",
+	summary: `→ one JSON event per line. Read a session's whole log, or every session's with --all; --history adds what a fork inherited; --follow keeps it live.`,
+	about:   `Print a session's events, or every session's with --all, one JSON object per line: {"position","type","tags","data","metadata","recordedAt"}. With --follow it keeps printing new events until it is stopped itself: when the server goes away, it waits for the next one and goes on after the last event it printed. rate-limit-observed, how much of each subscription limit is used, is live only: hark never stores it, so it needs --follow, which prints the latest since the server started, if there is one, then each new one, without "position"; a reader too slow for them gets only the latest. A fork's events (hark session fork) are only its own, from its session-created on, whose forkedFrom {"sessionId","position"} names the session it was forked from and the last position of that session's log that the fork shares. With --history they come after those it inherited: the original's up to that position, and so on back for a fork of a fork, each with the position and sessionId it was recorded with, and without the messages that waited for the original's next turn. --since, --type and --follow work on these as on any others. For a session that isn't a fork, --history changes nothing; it can't go with --all. A --type name without a version, such as session-created, matches every version; a client:NAME type (see hark events append --help) matches exactly that name.`,
+	run:     eventsRun,
 }
 
 func eventsRun(fs *flag.FlagSet, args []string, out io.Writer) error {

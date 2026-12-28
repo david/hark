@@ -19,22 +19,15 @@ type command struct {
 	args    string
 	summary string
 	about   string
-	// inSystemPrompt puts the command's synopsis and summary in a top-level session's system prompt.
-	inSystemPrompt bool
-	run            func(fs *flag.FlagSet, args []string, out io.Writer) error
-	hidden         bool
+	run     func(fs *flag.FlagSet, args []string, out io.Writer) error
+	hidden  bool
 }
 
 func (c command) synopsis() string {
 	return strings.TrimSpace("hark " + c.name + " " + c.args)
 }
 
-// commands is set in init: server run reads it, through the system prompt it builds.
-var commands []command
-
-func init() {
-	commands = []command{serverRunCommand, serverVersionCommand, sessionNewCommand, sessionForkCommand, sessionListCommand, sessionShowCommand, sessionTitleCommand, sessionCompactCommand, sessionHistoryCommand, sessionInterruptCommand, sessionKillCommand, sessionArchiveCommand, sessionUnarchiveCommand, sessionSubscribeCommand, sessionUnsubscribeCommand, messageSendCommand, messageReadCommand, contextAddCommand, contextReplaceCommand, contextCommand, skillAddCommand, skillReadCommand, eventsAppendCommand, eventsCommand, runCommand, mwRunCommand, execCommand, runnerCommand}
-}
+var commands = []command{serverRunCommand, serverVersionCommand, sessionNewCommand, sessionForkCommand, sessionListCommand, sessionShowCommand, sessionTitleCommand, sessionCompactCommand, sessionHistoryCommand, sessionInterruptCommand, sessionKillCommand, sessionArchiveCommand, sessionUnarchiveCommand, sessionSubscribeCommand, sessionUnsubscribeCommand, messageSendCommand, messageReadCommand, contextAddCommand, contextReplaceCommand, contextCommand, skillAddCommand, skillReadCommand, eventsAppendCommand, eventsCommand, runCommand, mwRunCommand, execCommand, runnerCommand}
 
 type usageError struct{ err error }
 

@@ -3,17 +3,32 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
+	"hark/client/clienttest"
 	"hark/prompt"
 )
 
+var promptCommand = regexp.MustCompile("(?m)^- `hark ([a-z]+)( .*)`\n  (.*)$")
+
+// The server has its own copy of these commands, which are another program's.
 func TestTheSystemPromptHasTheCommandsAsTheirHelpDoes(t *testing.T) {
-	if prompt.Commands != systemPromptCommands() {
-		t.Errorf("prompt/commands.md isn't the commands' own synopses and summaries:\n%s", systemPromptCommands())
+	if !strings.HasSuffix(basePrompt().String(), "\n\n"+prompt.Commands) {
+		t.Error("hark server run's base prompt doesn't end with the commands")
 	}
-	if basePrompt().String() != prompt.Base+"\n\n"+systemPromptCommands() {
-		t.Error("hark server run's base prompt isn't prompt.Base and the commands")
+	listed := promptCommand.FindAllStringSubmatch(prompt.Commands, -1)
+	if len(listed) != strings.Count(prompt.Commands, "\n- ") || len(listed) == 0 {
+		t.Fatalf("read %d commands in prompt/commands.md:\n%s", len(listed), prompt.Commands)
+	}
+	for _, c := range listed {
+		synopsis := "hark " + c[1] + c[2]
+		help := clienttest.Output(t, "hark", c[1], "--help")
+		// A group that is a command itself, such as events, has only that command's help, which doesn't print the summary.
+		if !strings.HasPrefix(help, "Usage: "+synopsis+"\n") && !strings.Contains(help, "\n"+synopsis+"\n    "+c[3]+"\n") {
+			t.Errorf("hark %s --help doesn't have what prompt/commands.md says:\n%s\n    %s", c[1], synopsis, c[3])
+		}
 	}
 }
 

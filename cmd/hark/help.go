@@ -145,17 +145,3 @@ func externalSummary(path, name string) string {
 	}
 	return first
 }
-
-// systemPromptCommands is the commands block of a top-level session's system prompt: the same synopses and summaries
-// as hark GROUP --help, for the commands marked inSystemPrompt.
-func systemPromptCommands() string {
-	var b strings.Builder
-	b.WriteString("## Commands\n")
-	for _, cmd := range commands {
-		if cmd.inSystemPrompt && !cmd.hidden {
-			fmt.Fprintf(&b, "\n- `%s`\n  %s", cmd.synopsis(), cmd.summary)
-		}
-	}
-	b.WriteString("\n\n`hark --help` lists the rest.")
-	return b.String()
-}
