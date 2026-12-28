@@ -17,7 +17,7 @@ import (
 	"hark/harktest/servertest"
 )
 
-var update = flag.Bool("update", false, "update the testscript files from the actual output")
+var update = flag.Bool("update", false, "update the testscript files, and the recorded requests, from the actual output")
 
 func TestMain(m *testing.M) {
 	clienttest.NoRaceExitSleep()

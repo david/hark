@@ -80,6 +80,7 @@ client connections are planned.
 |---|---|
 | The CLI and its help | `cmd/hark` |
 | HTTP API, SSE, socket and TCP, auth, the token credential | `server`, `client` |
+| What the server answers on every route, each type of event as it sends it, and what the clients request, as recordings that tests hold both to | `api/recorded` |
 | A session's events as a conversation, for every client | `client/conversation` |
 | Event store, transient events, events for a window, facts, actors, tags, the images messages carry | `core` (SQLite, sqlc, goose: `migrations`) |
 | Event types and their property types | `events` |

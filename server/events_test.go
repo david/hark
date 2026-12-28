@@ -133,17 +133,23 @@ type testServer struct {
 
 func startServer(t *testing.T, configure ...func(*server.Config)) *testServer {
 	t.Helper()
+	return startServerUntil(t, context.Canceled, configure...)
+}
+
+// startServerUntil starts a server that ends for the given reason.
+func startServerUntil(t *testing.T, end error, configure ...func(*server.Config)) *testServer {
+	t.Helper()
 	cfg := servertest.Config(t.TempDir(), harktest.IDs(), harktest.Clock())
 	for _, change := range configure {
 		change(&cfg)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancelCause(context.Background())
 	done := make(chan error, 1)
 	stopped := make(chan struct{})
 	srv := &testServer{
 		http: client.HTTP(cfg.Socket),
 		stop: sync.OnceValue(func() error {
-			cancel()
+			cancel(end)
 			return <-done
 		}),
 	}

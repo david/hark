@@ -192,7 +192,8 @@ func TestTheClaudeProgramsUseOnlyTheRunnerKitAndTheClient(t *testing.T) {
 func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 	const own = "hark itself"
 	uses := map[string][]string{
-		"hark/client":             nil,
+		"hark/api":                nil,
+		"hark/client":             {"hark/api"},
 		"hark/runner":             nil,
 		"hark/claude":             {"hark/client", "hark/runner"},
 		"hark/cmd/hark-tui":       {"hark/client"},
@@ -201,7 +202,7 @@ func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 		"hark/cmd/hark-schedule":  nil,
 		"hark/cmd/hark-worktree":  nil,
 		"hark/release":            nil,
-		own:                       {"hark/client", "hark/runner"},
+		own:                       {"hark/api", "hark/client", "hark/runner"},
 	}
 	projectOf := func(path string) string {
 		if path == "hark/cmd/hark-claude" || path == "hark/cmd/hark-claude-compact" {
