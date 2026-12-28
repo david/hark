@@ -190,8 +190,8 @@ A test holds this (`claude`).
   - A `hark-NAME` program's `--help` starts with `hark NAME: <summary>`,
     the line `hark --help` lists.
   - `prompt/base.md` holds how to work in hark, never a command list: a
-    top-level session's commands block is generated from the commands marked
-    `inSystemPrompt`, with the same synopses and summaries as their help.
+    top-level session's commands block is `prompt/commands.md`, a copy of some
+    commands' synopses and summaries, which a test compares with their help.
   - By default a child is told it can't create sessions and gets no commands
     or subagents block: its spawner's rules are enough to finish its task.
     A user's `system-prompt.md` can redefine that.

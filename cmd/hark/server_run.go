@@ -209,7 +209,7 @@ func listenToken(listen string) (string, error) {
 }
 
 func basePrompt() events.SystemPrompt {
-	base, _ := events.ParseSystemPrompt(prompt.Base + "\n\n" + systemPromptCommands())
+	base, _ := events.ParseSystemPrompt(prompt.Base + "\n\n" + prompt.Commands)
 	return base
 }
 

@@ -8,7 +8,10 @@ import (
 	"hark/prompt"
 )
 
-func TestServerRunUsesTheBasePromptWithTheCommands(t *testing.T) {
+func TestTheSystemPromptHasTheCommandsAsTheirHelpDoes(t *testing.T) {
+	if prompt.Commands != systemPromptCommands() {
+		t.Errorf("prompt/commands.md isn't the commands' own synopses and summaries:\n%s", systemPromptCommands())
+	}
 	if basePrompt().String() != prompt.Base+"\n\n"+systemPromptCommands() {
 		t.Error("hark server run's base prompt isn't prompt.Base and the commands")
 	}
