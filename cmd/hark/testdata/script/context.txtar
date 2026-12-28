@@ -27,6 +27,8 @@ stderr '^error: invalid model name " "'
 stderr '^error: invalid model name "two words"'
 ! exec hark context --effort turbo
 stderr '^error: invalid effort "turbo": want one of default, low, medium, high, xhigh, max$'
+exec hark session new --help
+stdout 'the thinking effort: default, low, medium, high, xhigh, max \(default: '
 
 # Editing a file changes new sessions only.
 cp edited.md proj/AGENTS.md

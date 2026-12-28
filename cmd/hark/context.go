@@ -12,7 +12,6 @@ import (
 	"unicode/utf8"
 
 	"hark/client"
-	"hark/events"
 )
 
 var contextCommand = command{
@@ -27,7 +26,7 @@ func contextRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	cwd := fs.String("cwd", "", "the directory; locally a relative one is resolved here, over TCP it must be absolute on the server's machine (default: the current directory; over TCP, the server's home)")
 	runtime := fs.String("runtime", "", "the runtime (default: the server's default runtime)")
 	model := fs.String("model", "", "the model (default: the runtime's default model)")
-	effort := fs.String("effort", "", "the thinking effort: "+events.EffortLevels()+" (default: the server's default effort)")
+	effort := fs.String("effort", "", "the thinking effort, a level as in hark session new --help (default: the server's default effort)")
 	noParent := fs.Bool("no-parent", false, "render as a top-level session even when a session runs this")
 	if _, err := parse(fs, args, 0); err != nil {
 		return err

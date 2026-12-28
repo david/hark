@@ -12,7 +12,6 @@ import (
 	"strconv"
 
 	"hark/client"
-	"hark/events"
 )
 
 var eventsAppendCommand = command{
@@ -46,7 +45,7 @@ func eventsAppend(fs *flag.FlagSet, args []string, out io.Writer) error {
 	}
 	value := jsontext.Value(*payload)
 	if !value.IsValid() {
-		return events.ErrPayloadNotJSON
+		return errors.New("a payload must be JSON: UTF-8, with no duplicate names")
 	}
 	path := "/sessions/" + url.PathEscape(*session) + "/events"
 	body := map[string]any{"type": *eventType, "payload": value}

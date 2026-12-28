@@ -5,7 +5,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"hark/events"
 	"io"
 	"net/http"
 	"net/url"
@@ -28,7 +27,7 @@ var sessionNewCommand = command{
 func sessionNew(fs *flag.FlagSet, args []string, out io.Writer) error {
 	runtime := fs.String("runtime", "", "the runtime (default: the server's default runtime)")
 	model := fs.String("model", "", "the model (default: the runtime's default model)")
-	effort := fs.String("effort", "", "the thinking effort: "+events.EffortLevels()+" (default: the server's default effort)")
+	effort := fs.String("effort", "", "the thinking effort: default, low, medium, high, xhigh, max (default: the server's default effort)")
 	cwd := fs.String("cwd", "", "the session's working directory; locally a relative one is resolved here, over TCP it must be absolute on the server's machine (default: the current directory; over TCP, the server's home)")
 	system := fs.String("system", "", "a file whose text is added to hark's base system prompt")
 	script := fs.String("script", "", "the scripted runtime's script file")

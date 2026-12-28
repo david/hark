@@ -56,8 +56,6 @@ func (n ClientEventName) String() string {
 // MaxClientPayload is the most bytes a client event's payload may hold, without its whitespace.
 const MaxClientPayload = 64 << 10
 
-var ErrPayloadNotJSON = errors.New("a payload must be JSON: UTF-8, with no duplicate names")
-
 type ClientPayload struct {
 	value jsontext.Value
 }
@@ -65,7 +63,7 @@ type ClientPayload struct {
 func ParseClientPayload(raw []byte) (ClientPayload, error) {
 	value := jsontext.Value(raw).Clone()
 	if !value.IsValid() || value.Compact() != nil {
-		return ClientPayload{}, ErrPayloadNotJSON
+		return ClientPayload{}, errors.New("a payload must be JSON: UTF-8, with no duplicate names")
 	}
 	if value.Kind() != '{' {
 		return ClientPayload{}, errors.New("a payload must be a JSON object")

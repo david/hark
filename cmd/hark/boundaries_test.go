@@ -292,7 +292,7 @@ func TestTheServerDoesntUseTheClient(t *testing.T) {
 	}
 }
 
-func TestTheCommandsUseOnlyTheClientTheAPIAndEvents(t *testing.T) {
+func TestTheCommandsUseOnlyTheClientAndTheAPI(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestTheCommandsUseOnlyTheClientTheAPIAndEvents(t *testing.T) {
 		}
 		for _, path := range importsOf(t, file) {
 			found = found || path == "hark/client"
-			if isHark(path) && path != "hark/api" && path != "hark/client" && path != "hark/events" {
+			if isHark(path) && path != "hark/api" && path != "hark/client" {
 				t.Errorf("%s imports %s", file, path)
 			}
 		}

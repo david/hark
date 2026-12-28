@@ -124,7 +124,7 @@ client connections are planned.
   `api` and the standard library: no server code and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
   `hark-compactor` only `api` and `client`, and `hark-worktree` nothing at all.
   The server's code is in the `hark` binary, but the commands that call it use only
-  `api`, `client` and `events`, and the server uses `client` only in its tests.
+  `api` and `client`, and the server uses `client` only in its tests.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't
   mention it, and `hark` links none of `claude`. Its name is in
   `cmd/hark/server_run.go` alone. `hark-claude` and `hark-claude-compact` use only
