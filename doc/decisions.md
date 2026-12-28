@@ -31,6 +31,9 @@ by accident.
   they would need every field, and its parsed values a mapping to them; and a client
   would fail on a field that it never uses once that changed its type. Tests hold the
   two together: each field of `api` is in a recorded answer with the same value.
+- The server doesn't use `client`: it is to be a program of its own, which would
+  then need its own client. So where the socket is and where the token comes from is
+  written twice, in `config` and in `client`, and a test compares them.
 - An event is described twice, on purpose: in `events`, as the server stores it, and in
   `api`, as far as clients rely on it. The stream sends the stored bytes, so if the
   server took its types or their names from `api`, an edit there would make the events

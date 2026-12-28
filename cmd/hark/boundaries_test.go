@@ -254,8 +254,44 @@ func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 	}
 }
 
-// The server is in hark's binary, but a command is a thin client of it. The files below are what the server starts, and
-// the server itself.
+// serverFiles are the server itself, and what it starts. All else in hark's binary is a thin client of it.
+var serverFiles = []string{"server_run.go", "runner.go", "mw.go", "exec.go"}
+
+func importsOf(t *testing.T, file string) []string {
+	t.Helper()
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, spec := range parsed.Imports {
+		path, _ := strconv.Unquote(spec.Path.Value)
+		paths = append(paths, path)
+	}
+	return paths
+}
+
+// The server is to become a program of its own, which has no use for its client. Only its tests do.
+func TestTheServerDoesntUseTheClient(t *testing.T) {
+	packages := []string{"-deps"}
+	for _, file := range serverFiles {
+		for _, path := range importsOf(t, file) {
+			if isHark(path) {
+				packages = append(packages, path)
+			}
+		}
+	}
+	deps := goList(t, packages...)
+	for _, dep := range deps {
+		if dep == "hark/client" || strings.HasPrefix(dep, "hark/client/") {
+			t.Errorf("the server depends on %s", dep)
+		}
+	}
+	if !slices.Contains(deps, "hark/server") || !slices.Contains(deps, "hark/api") {
+		t.Errorf("go list didn't list the server's packages: %v", deps)
+	}
+}
+
 func TestTheCommandsUseOnlyTheClientTheAPIAndEvents(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -263,15 +299,10 @@ func TestTheCommandsUseOnlyTheClientTheAPIAndEvents(t *testing.T) {
 	}
 	found := false
 	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") || slices.Contains([]string{"server_run.go", "runner.go", "mw.go", "exec.go"}, file) {
+		if strings.HasSuffix(file, "_test.go") || slices.Contains(serverFiles, file) {
 			continue
 		}
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, spec := range parsed.Imports {
-			path, _ := strconv.Unquote(spec.Path.Value)
+		for _, path := range importsOf(t, file) {
 			found = found || path == "hark/client"
 			if isHark(path) && path != "hark/api" && path != "hark/client" && path != "hark/events" {
 				t.Errorf("%s imports %s", file, path)

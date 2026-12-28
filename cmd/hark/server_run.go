@@ -14,7 +14,6 @@ import (
 	"time"
 	"uuid"
 
-	"hark/client"
 	"hark/config"
 	"hark/events"
 	"hark/processes"
@@ -94,7 +93,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		}
 	}
 	// Claude and the sessions' bash inherit this environment, and the credentials path must not reach them.
-	if err := os.Unsetenv(client.CredentialsDirectory); err != nil {
+	if err := os.Unsetenv(config.CredentialsDirectory); err != nil {
 		return err
 	}
 	// With it, a server that an agent starts could take this one's service for its own.
@@ -106,11 +105,8 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		return err
 	}
 	if *socket == "" {
-		if *socket, err = client.ServerAddress(os.Getenv); err != nil {
+		if *socket, err = config.Socket(os.Getenv); err != nil {
 			return err
-		}
-		if client.IsURL(*socket) {
-			return errors.New("hark server run needs a socket; pass --socket")
 		}
 	}
 	if *db == "" {
@@ -201,7 +197,7 @@ func applyServerSettings(fs *flag.FlagSet, s config.Server) error {
 }
 
 func listenToken(listen string) (string, error) {
-	token, err := client.Token(os.Getenv)
+	token, err := config.Token(os.Getenv)
 	if err != nil || token != "" {
 		return token, err
 	}
@@ -209,7 +205,7 @@ func listenToken(listen string) (string, error) {
 - for the systemd service, with systemd 258 or later, encrypt a token of yours, then restart the service:
     YOUR-COMMAND-THAT-PRINTS-THE-TOKEN | systemd-creds encrypt --user --name=%s - ~/.config/hark/server-token.cred
 - by hand, set HARK_SERVER_TOKEN
-- to serve on the socket only, remove listen from hark.toml's [server] table, or --listen`, listen, client.TokenCredential)
+- to serve on the socket only, remove listen from hark.toml's [server] table, or --listen`, listen, config.TokenCredential)
 }
 
 func basePrompt() events.SystemPrompt {

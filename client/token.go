@@ -11,7 +11,7 @@ import (
 // The systemd credential that has the server's token, and the variable that names its directory.
 const (
 	CredentialsDirectory = "CREDENTIALS_DIRECTORY"
-	TokenCredential      = "hark-server-token"
+	tokenCredential      = "hark-server-token"
 )
 
 // ClientEnv is getenv for a client of the server: HARK_SERVER falls back to server, and HARK_SERVER_TOKEN
@@ -42,7 +42,7 @@ func Token(getenv func(string) string) (string, error) {
 	if dir == "" {
 		return "", nil
 	}
-	data, err := os.ReadFile(filepath.Join(dir, TokenCredential))
+	data, err := os.ReadFile(filepath.Join(dir, tokenCredential))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return "", err
 	}
