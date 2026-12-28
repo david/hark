@@ -49,4 +49,4 @@ project() {
   return $status
 }
 export -f project
-printf '%s\n' */go.mod | xargs -P 0 -I{} bash -c 'project "$(dirname "$1")"' _ {}
+printf '%s\n' */go.mod | xargs -n 1 dirname | xargs -P 0 -I{} bash -c 'project {}'
