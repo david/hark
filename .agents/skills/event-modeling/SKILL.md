@@ -38,6 +38,11 @@ The user's database is never deleted. Events on `main` change in place, always
   delete `<db>-wal` and `<db>-shm`, then copy the backup over the database.
 - Stored type names are hand-written and kebab-case, ending in `.v1`, independent of
   the Go name. JSON members are camelCase.
+- An event's data goes to clients as it is stored, so changing an event changes the
+  API. A new type gets its name in `api/events.go`, its fields there only once a
+  client reads them, and an event in `writeLog` of `server/recorded_test.go`. The same
+  commit writes the recordings anew:
+  `./check ./server ./client ./cmd/hark -run AsRecorded -update`.
 - Name events for what happened, in the past tense, never a generic "updated".
 - An event of which only the latest matters may be transient: published to
   followers, never stored (`doc/overview.md`, Event sourcing). It needs no

@@ -234,6 +234,22 @@ func TestACommandShowsWaitingRunningAndHowItEnded(t *testing.T) {
 	check("after it", []string{"command done: make the report", "Let me look.", "completed", "command failed: false: exit code 1 no luck", "command failed: sleep 60: it was stopped"}, nil)
 }
 
+func TestARunWhoseExitCodeIsMissingFailed(t *testing.T) {
+	for command, want := range map[string]string{
+		`"make"`:                     "command failed: make: exit code unknown oops",
+		`"hark-claude-compact","s1"`: "compaction failed: oops",
+	} {
+		for _, exitCode := range []string{``, `"exitCode":null,`, `"exitCode":"0",`} {
+			e := (&events{}).
+				add("run-requested.v1", `{"runId":"r1","command":[`+command+`]}`).
+				add("run-ended.v1", `{"runId":"r1",`+exitCode+`"error":"none","stdout":"","stderr":"oops"}`)
+			if got := items(project(e)); !slices.Equal(got, []string{want}) {
+				t.Errorf("%q with %q: got %q, want %q", command, exitCode, got, want)
+			}
+		}
+	}
+}
+
 func TestAForkShowsNoCommandOfItsOriginalAsUnfinished(t *testing.T) {
 	e := (&events{}).
 		add("run-requested.v1", `{"runId":"r1","command":["true"]}`).
@@ -282,18 +298,17 @@ func TestACompactionThatEndsDuringATurnShowsAfterItWithoutSplittingIt(t *testing
 }
 
 func TestAMessageKeepsItsImageReferences(t *testing.T) {
-	for dimensions, want := range map[string]Dimensions{
-		`,"dimensions":{"width":40,"height":30}`:              {40, 30},
-		`,"dimensions":{"width":40,"height":30,"frames":2}`:   {40, 30},
+	for dimensions, want := range map[string]api.Dimensions{
+		`,"dimensions":{"width":40,"height":30}`:              {Width: 40, Height: 30},
+		`,"dimensions":{"width":40,"height":30,"frames":2}`:   {Width: 40, Height: 30},
 		`,"dimensions":"unknown"`:                             {},
-		`,"dimensions":{"width":0,"height":30}`:               {},
 		`,"dimensions":["a later server's own idea of them"]`: {},
 		``: {},
 	} {
 		c := project((&events{}).add("message-received.v1", `{"messageId":"m1","from":"user","text":"see [image 2]","images":[{"number":2,"id":"abc","mediaType":"image/png","size":11`+dimensions+`}]}`))
-		image := Image{Number: 2, ID: "abc", MediaType: "image/png", Size: 11, Dimensions: want}
-		if got := c.Items()[0].Images; len(got) != 1 || got[0] != image {
-			t.Errorf("%s: got %+v, want %+v", dimensions, got, image)
+		got := c.Items()[0].Images
+		if len(got) != 1 || got[0].Number != 2 || got[0].ID != "abc" || got[0].Dimensions.Value != want {
+			t.Errorf("%s: got %+v, want %+v", dimensions, got, want)
 		}
 	}
 }

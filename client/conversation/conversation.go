@@ -5,9 +5,11 @@ import (
 	"encoding/json/v2"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -31,7 +33,7 @@ type Item struct {
 	MessageID string
 	From      string
 	Text      string
-	Images    []Image
+	Images    []api.ReceivedImage
 	// Client is the label a message's sender gave the server, "none" when it gave none.
 	Client string
 	// At is when the server received a message, or when a turn ended; zero when it isn't known.
@@ -55,34 +57,6 @@ type Item struct {
 type ContextChange struct {
 	Skills, Files, NotText  []string
 	Added, Changed, Removed []string
-}
-
-// Image is a reference to an image a message carries; client.Image fetches its bytes by ID.
-type Image struct {
-	Number     int        `json:"number"`
-	ID         string     `json:"id"`
-	MediaType  string     `json:"mediaType"`
-	Size       int64      `json:"size"`
-	Dimensions Dimensions `json:"dimensions"`
-}
-
-// Dimensions are an image's width and height in pixels, both zero when they aren't known.
-type Dimensions struct{ Width, Height int }
-
-func (d *Dimensions) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	*d = Dimensions{}
-	value, err := dec.ReadValue()
-	if err != nil || value.Kind() != '{' {
-		return err
-	}
-	var known struct {
-		Width  int `json:"width"`
-		Height int `json:"height"`
-	}
-	if json.Unmarshal(value, &known) == nil && known.Width > 0 && known.Height > 0 {
-		*d = Dimensions{known.Width, known.Height}
-	}
-	return nil
 }
 
 // Metrics are a turn's: its time from when it began, the part of it its commands ran, counted once where they ran
@@ -158,25 +132,27 @@ func (c *Conversation) notice(text string) {
 	c.add(&Item{Kind: Notice, Text: text})
 }
 
-// compactionEvent words the start and the end of a command that compacts the session as what it is. That it worked is
-// told by the replaced context.
-func (c *Conversation) compactionEvent(line *runLine, ended bool, exit, reason, stderr string) {
+// A command that compacts the session is worded as what it is, also as it ends. That it worked is told by the replaced
+// context.
+func (c *Conversation) compactionStarted(line *runLine) {
+	if !c.compactionRuns() {
+		line.item = &Item{Kind: Notice, Text: "compacting context"}
+		c.add(line.item)
+	}
+	line.started = true
+}
+
+func (c *Conversation) compactionEnded(run api.RunEnded) {
 	switch {
-	case !ended:
-		if !c.compactionRuns() {
-			line.item = &Item{Kind: Notice, Text: "compacting context"}
-			c.add(line.item)
-		}
-		line.started = true
-	case exit == "0":
-	case exit == `"none"`:
-		c.notice("compaction failed: " + short(oneLine(reason)))
-	case exit == "127":
+	case succeeded(run):
+	case hasError(run):
+		c.notice("compaction failed: " + short(oneLine(run.Error)))
+	case run.ExitCode.Value == 127:
 		c.notice("compaction failed: " + client.CompactProgram + " isn't installed next to hark on the server's machine")
-	case oneLine(stderr) == "":
-		c.notice("compaction failed: exit code " + exit)
+	case oneLine(run.Stderr) == "":
+		c.notice("compaction failed: " + exitCode(run))
 	default:
-		c.notice("compaction failed: " + short(strings.TrimPrefix(oneLine(stderr), "error: ")))
+		c.notice("compaction failed: " + short(strings.TrimPrefix(oneLine(run.Stderr), "error: ")))
 	}
 }
 
@@ -223,17 +199,10 @@ func (c *Conversation) Apply(e client.Event) {
 	}
 	c.last = e.Position
 	switch e.Name() {
-	case "message-received":
-		var d struct {
-			MessageID string  `json:"messageId"`
-			From      string  `json:"from"`
-			Text      string  `json:"text"`
-			Images    []Image `json:"images"`
-		}
+	case api.EventMessageReceived:
+		var d api.MessageReceived
 		if decode(e.Data, &d) {
-			var m struct {
-				Client string `json:"client"`
-			}
+			var m api.Metadata
 			decode(e.Metadata, &m)
 			it := &Item{Kind: UserMessage, MessageID: d.MessageID, From: d.From, Text: d.Text, Images: d.Images, Client: m.Client, At: at(e), Queued: c.status == Running}
 			c.received[d.MessageID] = receipt{it.At, it.Queued}
@@ -245,10 +214,8 @@ func (c *Conversation) Apply(e client.Event) {
 				c.add(it)
 			}
 		}
-	case "turn-started":
-		var d struct {
-			MessageIDs []string `json:"messageIds"`
-		}
+	case api.EventTurnStarted:
+		var d api.TurnStarted
 		decode(e.Data, &d)
 		c.began, c.ran = turnBegan(e, d.MessageIDs, c.received), nil
 		for _, id := range d.MessageIDs {
@@ -264,11 +231,8 @@ func (c *Conversation) Apply(e client.Event) {
 		if c.status != Killed {
 			c.status = Running
 		}
-	case "assistant-text-appended":
-		var d struct {
-			MessageID string `json:"messageId"`
-			Text      string `json:"text"`
-		}
+	case api.EventAssistantTextAppended:
+		var d api.AssistantTextAppended
 		if !decode(e.Data, &d) {
 			return
 		}
@@ -280,22 +244,16 @@ func (c *Conversation) Apply(e client.Event) {
 		}
 		it.Text += d.Text
 		it.Version++
-	case "tool-call-requested":
-		var d struct {
-			ToolCallID  string `json:"toolCallId"`
-			Description string `json:"description"`
-		}
+	case api.EventToolCallRequested:
+		var d api.ToolCallRequested
 		if decode(e.Data, &d) {
 			it := &Item{Kind: BashCall, Description: d.Description}
 			c.tools[d.ToolCallID] = it
 			c.requested[d.ToolCallID] = at(e)
 			c.items = append(c.items, it)
 		}
-	case "tool-call-completed":
-		var d struct {
-			ToolCallID string `json:"toolCallId"`
-			ExitCode   int    `json:"exitCode"`
-		}
+	case api.EventToolCallCompleted:
+		var d api.ToolCallCompleted
 		if decode(e.Data, &d) {
 			if it, ok := c.tools[d.ToolCallID]; ok {
 				c.ran = append(c.ran, span{c.requested[d.ToolCallID], at(e)})
@@ -305,17 +263,8 @@ func (c *Conversation) Apply(e client.Event) {
 				it.Version++
 			}
 		}
-	case "turn-ended":
-		var d struct {
-			Reason string   `json:"reason"`
-			Errors []string `json:"errors"`
-			Usage  struct {
-				Input         int64 `json:"inputTokens"`
-				Output        int64 `json:"outputTokens"`
-				CacheCreation int64 `json:"cacheCreationTokens"`
-			} `json:"usage"`
-			ContextTokens int64 `json:"contextTokens"`
-		}
+	case api.EventTurnEnded:
+		var d api.TurnEnded
 		decode(e.Data, &d)
 		ended := at(e)
 		for id := range c.tools {
@@ -323,8 +272,8 @@ func (c *Conversation) Apply(e client.Event) {
 		}
 		c.abandon()
 		end := &Item{Kind: TurnEnd, At: ended, Reason: d.Reason, Errors: d.Errors, By: actor(e.Metadata), Metrics: Metrics{
-			In:  d.Usage.Input + d.Usage.CacheCreation,
-			Out: d.Usage.Output,
+			In:  d.Usage.InputTokens + d.Usage.CacheCreationTokens,
+			Out: d.Usage.OutputTokens,
 		}}
 		if !c.began.IsZero() && ended.After(c.began) {
 			end.Metrics.Elapsed = ended.Sub(c.began)
@@ -352,38 +301,31 @@ func (c *Conversation) Apply(e client.Event) {
 		if c.status == Running {
 			c.status = Idle
 		}
-	case "session-killed":
+	case api.EventSessionKilled:
 		c.abandon()
 		c.items = append(c.items, &Item{Kind: Notice, Text: "session killed by " + actor(e.Metadata)})
 		c.status = Killed
 		c.waiting = false
-	case "session-archived":
+	case api.EventSessionArchived:
 		c.items = append(c.items, &Item{Kind: Notice, Text: "session archived by " + actor(e.Metadata)})
 		if c.status != Killed {
 			c.status = Archived
 		}
 		c.waiting = false
-	case "session-unarchived":
+	case api.EventSessionUnarchived:
 		c.items = append(c.items, &Item{Kind: Notice, Text: "session unarchived by " + actor(e.Metadata)})
 		if c.status == Archived {
 			c.status = Idle
 		}
-	case "context-replaced":
-		var d struct {
-			Content struct {
-				RuntimeSessionID string `json:"runtimeSessionId"`
-			} `json:"content"`
-		}
+	case api.EventContextReplaced:
+		var d api.ContextReplaced
 		if decode(e.Data, &d) && d.Content.RuntimeSessionID != "" && c.compactionRuns() {
 			c.notice("context compacted")
 		} else {
 			c.notice("context replaced")
 		}
-	case "run-requested":
-		var d struct {
-			RunID   string   `json:"runId"`
-			Command []string `json:"command"`
-		}
+	case api.EventRunRequested:
+		var d api.RunRequested
 		if !decode(e.Data, &d) {
 			return
 		}
@@ -400,38 +342,37 @@ func (c *Conversation) Apply(e client.Event) {
 		} else {
 			c.add(line.item)
 		}
-	case "run-started", "run-ended":
-		var d struct {
-			RunID    string         `json:"runId"`
-			ExitCode jsontext.Value `json:"exitCode"`
-			Error    string         `json:"error"`
-			Stderr   string         `json:"stderr"`
+	case api.EventRunStarted:
+		var d api.RunStarted
+		if !decode(e.Data, &d) || c.runs[d.RunID] == nil {
+			return
 		}
+		if line := c.runs[d.RunID]; line.compaction {
+			c.compactionStarted(line)
+		} else {
+			line.show("running")
+		}
+	case api.EventRunEnded:
+		var d api.RunEnded
 		if !decode(e.Data, &d) || c.runs[d.RunID] == nil {
 			return
 		}
 		line := c.runs[d.RunID]
-		switch exit := string(d.ExitCode); {
+		switch {
 		case line.compaction:
-			c.compactionEvent(line, e.Name() == "run-ended", exit, d.Error, d.Stderr)
-		case e.Name() == "run-started":
-			line.show("running")
-		case exit == "0":
+			c.compactionEnded(d)
+		case succeeded(d):
 			line.show("done")
-		case exit == `"none"`:
+		case hasError(d):
 			line.show("failed")
 			line.item.Text += ": " + short(oneLine(d.Error))
 		default:
 			line.show("failed")
-			line.item.Text += ": " + short(oneLine("exit code "+exit+" "+d.Stderr))
+			line.item.Text += ": " + short(oneLine(exitCode(d)+" "+d.Stderr))
 		}
-		if e.Name() == "run-ended" {
-			delete(c.runs, d.RunID)
-		}
-	case "session-created":
-		var d struct {
-			Cwd string `json:"cwd"`
-		}
+		delete(c.runs, d.RunID)
+	case api.EventSessionCreated:
+		var d api.SessionCreated
 		if decode(e.Data, &d) {
 			c.cwd = d.Cwd
 		}
@@ -440,21 +381,14 @@ func (c *Conversation) Apply(e client.Event) {
 			return
 		}
 		c.fork(original)
-	case "skill-added":
-		var d struct {
-			Skill string `json:"skill"`
-			Path  string `json:"path"`
-		}
+	case api.EventSkillAdded:
+		var d api.SkillAdded
 		if decode(e.Data, &d) {
 			c.skills[d.Path] = d.Skill
 		}
 		return
-	case "file-change-sent":
-		var d struct {
-			MessageID string `json:"messageId"`
-			Path      string `json:"path"`
-			Content   string `json:"content"`
-		}
+	case api.EventFileChangeSent:
+		var d api.FileChangeSent
 		if !decode(e.Data, &d) || !c.told(d.MessageID, func(cc *ContextChange) {
 			skill, isSkill := c.skills[d.Path]
 			switch {
@@ -470,13 +404,8 @@ func (c *Conversation) Apply(e client.Event) {
 		}) {
 			return
 		}
-	case "catalog-change-sent":
-		var d struct {
-			MessageID string   `json:"messageId"`
-			Added     []string `json:"added"`
-			Changed   []string `json:"changed"`
-			Removed   []string `json:"removed"`
-		}
+	case api.EventCatalogChangeSent:
+		var d api.CatalogChangeSent
 		if !decode(e.Data, &d) || !c.told(d.MessageID, func(cc *ContextChange) {
 			cc.Added = append(cc.Added, d.Added...)
 			cc.Changed = append(cc.Changed, d.Changed...)
@@ -484,10 +413,8 @@ func (c *Conversation) Apply(e client.Event) {
 		}) {
 			return
 		}
-	case "context-window-reported":
-		var d struct {
-			ContextWindow int64 `json:"contextWindow"`
-		}
+	case api.EventContextWindowReported:
+		var d api.ContextWindowReported
 		if decode(e.Data, &d) && d.ContextWindow > 0 {
 			c.contextWindow = d.ContextWindow
 		}
@@ -510,17 +437,25 @@ func (c *Conversation) fork(original string) {
 	c.add(&Item{Kind: Forked, From: "session:" + original, Text: "forked here from session " + original})
 }
 
+func succeeded(run api.RunEnded) bool { return run.ExitCode.Known && run.ExitCode.Value == 0 }
+
+func hasError(run api.RunEnded) bool { return run.Error != "" && run.Error != "none" }
+
+func exitCode(run api.RunEnded) string {
+	if !run.ExitCode.Known {
+		return "exit code unknown"
+	}
+	return "exit code " + strconv.Itoa(run.ExitCode.Value)
+}
+
 // ForkedFrom is the session that a session-created event's session was forked from, when it is a fork.
 func ForkedFrom(e client.Event) (string, bool) {
-	var d struct {
-		ForkedFrom struct {
-			SessionID string `json:"sessionId"`
-		} `json:"forkedFrom"`
-	}
-	if e.Name() != "session-created" || !decode(e.Data, &d) {
+	var d api.SessionCreated
+	if e.Name() != api.EventSessionCreated || !decode(e.Data, &d) {
 		return "", false
 	}
-	return d.ForkedFrom.SessionID, d.ForkedFrom.SessionID != ""
+	original := d.ForkedFrom.Value.SessionID
+	return original, original != ""
 }
 
 // A crash's error holds its stderr, which can be very long.
@@ -741,15 +676,9 @@ func (c *Conversation) Received(messageID string) bool {
 }
 
 func SentByUser(e client.Event) (text, label string, ok bool) {
-	var d struct {
-		From string `json:"from"`
-		Text string `json:"text"`
-	}
-	var m struct {
-		Actor  string `json:"actor"`
-		Client string `json:"client"`
-	}
-	if e.Name() != "message-received" || !decode(e.Data, &d) || !decode(e.Metadata, &m) || d.From != "user" || m.Actor != "user" {
+	var d api.MessageReceived
+	var m api.Metadata
+	if e.Name() != api.EventMessageReceived || !decode(e.Data, &d) || !decode(e.Metadata, &m) || d.From != "user" || m.Actor != "user" {
 		return "", "", false
 	}
 	return d.Text, m.Client, true
@@ -760,10 +689,7 @@ func decode(data jsontext.Value, v any) bool {
 }
 
 func actor(metadata jsontext.Value) string {
-	var m struct {
-		Actor  string `json:"actor"`
-		Client string `json:"client"`
-	}
+	var m api.Metadata
 	if !decode(metadata, &m) || m.Actor == "" {
 		return "unknown"
 	}

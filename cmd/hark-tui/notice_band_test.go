@@ -207,7 +207,7 @@ func TestATitleArrivingLateRedrawsTheBlock(t *testing.T) {
 }
 
 func TestAWrittenMessageFromAnotherSessionKeepsItsThumbnailsAboveTheFooter(t *testing.T) {
-	it := &conversation.Item{Kind: conversation.UserMessage, From: "session:abc", Text: "look", Images: []conversation.Image{{Number: 1}}}
+	it := &conversation.Item{Kind: conversation.UserMessage, From: "session:abc", Text: "look", Images: []api.ReceivedImage{{Number: 1}}}
 	text := colored.render(it, 40)
 	rows := strings.Split(ansi.Strip(text), "\n")
 	row, boxes, ok := colored.thumbsAt(it, text, 40)

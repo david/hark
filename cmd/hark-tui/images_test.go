@@ -21,7 +21,6 @@ import (
 
 	"hark/api"
 	"hark/client"
-	"hark/client/conversation"
 )
 
 func picture(t *testing.T, w, h int, c color.Color) []byte {
@@ -617,7 +616,7 @@ func TestAPictureTakesOnlyTheCellsItNeeds(t *testing.T) {
 		{"absurdly tall", cellSize{}, 1, 1 << 62, 78, 1, 4},
 		{"absurdly wide", cellSize{}, 1 << 62, 1, 78, 30, 1},
 	} {
-		if cols, rows := c.cell.box(conversation.Dimensions{Width: c.width, Height: c.height}, c.room); cols != c.cols || rows != c.rows {
+		if cols, rows := c.cell.box(api.Dimensions{Width: c.width, Height: c.height}, c.room); cols != c.cols || rows != c.rows {
 			t.Errorf("%s: got %dx%d, want %dx%d", c.name, cols, rows, c.cols, c.rows)
 		}
 	}

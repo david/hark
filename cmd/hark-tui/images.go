@@ -25,7 +25,6 @@ import (
 
 	"hark/api"
 	"hark/client"
-	"hark/client/conversation"
 )
 
 const (
@@ -48,7 +47,7 @@ type cellSize struct{ width, height int }
 // box is how many columns and rows a picture takes, at most room columns. It comes from the dimensions its message
 // holds, never from the loaded picture, so loading one can't move the text. A small picture is enlarged only as far as
 // thumbSmallCols by thumbRows allows, so an icon doesn't become a banner.
-func (c cellSize) box(d conversation.Dimensions, room int) (cols, rows int) {
+func (c cellSize) box(d api.Dimensions, room int) (cols, rows int) {
 	room = max(room, 1)
 	if d.Width <= 0 || d.Height <= 0 {
 		return min(thumbSmallCols, room), thumbRows
@@ -70,7 +69,7 @@ func (c cellSize) box(d conversation.Dimensions, room int) (cols, rows int) {
 // an empty one, then the pictures' own. Without pictures that is 0. They fill a row from the left, an empty column
 // apart, and one that doesn't fit beside the others starts the next row, an empty one below the tallest of the row before.
 // Rows are counted from the first picture's top.
-func (c cellSize) boxes(pictures []conversation.Dimensions, width int) (boxes []image.Rectangle, band int) {
+func (c cellSize) boxes(pictures []api.Dimensions, width int) (boxes []image.Rectangle, band int) {
 	inner := bandInner(width)
 	x, y, bottom := bandEdge, 0, 0
 	for _, d := range pictures {
@@ -88,20 +87,20 @@ func (c cellSize) boxes(pictures []conversation.Dimensions, width int) (boxes []
 	return boxes, thumbGap + bottom
 }
 
-func shapes(images []conversation.Image) []conversation.Dimensions {
-	var all []conversation.Dimensions
+func shapes(images []api.ReceivedImage) []api.Dimensions {
+	var all []api.Dimensions
 	for _, image := range images {
-		all = append(all, image.Dimensions)
+		all = append(all, image.Dimensions.Value)
 	}
 	return all
 }
 
-func dimensions(data []byte) conversation.Dimensions {
+func dimensions(data []byte) api.Dimensions {
 	config, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
-		return conversation.Dimensions{}
+		return api.Dimensions{}
 	}
-	return conversation.Dimensions{Width: config.Width, Height: config.Height}
+	return api.Dimensions{Width: config.Width, Height: config.Height}
 }
 
 var imageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
@@ -167,7 +166,7 @@ type draftImage struct {
 	number     int
 	id         string
 	data       []byte
-	dimensions conversation.Dimensions
+	dimensions api.Dimensions
 }
 
 type clipboardMsg struct {
@@ -388,7 +387,7 @@ func (m *model) draftBoxes() ([]image.Rectangle, int) {
 	if m.height < 16 {
 		return nil, 0
 	}
-	var pictures []conversation.Dimensions
+	var pictures []api.Dimensions
 	for _, d := range m.draft {
 		pictures = append(pictures, d.dimensions)
 	}

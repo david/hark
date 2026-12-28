@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -670,9 +670,7 @@ func (m *model) received(msg streamMsg) []tea.Cmd {
 
 // inherited says whether the event is of a session that the one shown was forked from.
 func (m *model) inherited(e client.Event) bool {
-	var data struct {
-		SessionID string `json:"sessionId"`
-	}
+	var data api.OfSession
 	return json.Unmarshal(e.Data, &data) == nil && data.SessionID != "" && data.SessionID != m.session.SessionID
 }
 
@@ -681,13 +679,8 @@ func otherSession(e client.Event) (string, bool) {
 	if id, ok := conversation.ForkedFrom(e); ok {
 		return id, true
 	}
-	if e.Type != "message-received.v1" {
-		return "", false
-	}
-	var data struct {
-		From string `json:"from"`
-	}
-	if json.Unmarshal(e.Data, &data) != nil {
+	var data api.MessageReceived
+	if e.Name() != api.EventMessageReceived || json.Unmarshal(e.Data, &data) != nil {
 		return "", false
 	}
 	return strings.CutPrefix(data.From, "session:")

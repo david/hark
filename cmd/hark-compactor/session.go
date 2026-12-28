@@ -4,10 +4,12 @@ import (
 	"encoding/json/v2"
 	"time"
 
+	"hark/api"
 	"hark/client"
 )
 
-const eventTypes = "turn-started,turn-ended,context-window-reported,run-requested,run-ended,context-replaced"
+const eventTypes = api.EventTurnStarted + "," + api.EventTurnEnded + "," + api.EventContextWindowReported + "," +
+	api.EventRunRequested + "," + api.EventRunEnded + "," + api.EventContextReplaced
 
 // session is what the log says of one session.
 type session struct {
@@ -31,21 +33,17 @@ type session struct {
 
 func (s *session) apply(e client.Event) error {
 	switch e.Name() {
-	case "turn-started":
+	case api.EventTurnStarted:
 		s.running, s.outdated, s.turnStarted = true, false, e.Position
-	case "context-window-reported":
-		var data struct {
-			ContextWindow int64 `json:"contextWindow"`
-		}
+	case api.EventContextWindowReported:
+		var data api.ContextWindowReported
 		if err := json.Unmarshal(e.Data, &data); err != nil {
 			return err
 		}
 		s.window = data.ContextWindow
-	case "turn-ended":
+	case api.EventTurnEnded:
 		s.running = false
-		var data struct {
-			ContextTokens int64 `json:"contextTokens"`
-		}
+		var data api.TurnEnded
 		if err := json.Unmarshal(e.Data, &data); err != nil {
 			return err
 		}
@@ -57,11 +55,8 @@ func (s *session) apply(e client.Event) error {
 		if data.ContextTokens > 0 && !s.outdated {
 			s.context, s.answered, s.ended, s.lastUse = data.ContextTokens, s.turnStarted, ended, time.Time{}
 		}
-	case "run-requested":
-		var data struct {
-			RunID   string   `json:"runId"`
-			Command []string `json:"command"`
-		}
+	case api.EventRunRequested:
+		var data api.RunRequested
 		if err := json.Unmarshal(e.Data, &data); err != nil {
 			return err
 		}
@@ -72,10 +67,8 @@ func (s *session) apply(e client.Event) error {
 			s.compacting = map[string]bool{}
 		}
 		s.compacting[data.RunID] = true
-	case "run-ended":
-		var data struct {
-			RunID string `json:"runId"`
-		}
+	case api.EventRunEnded:
+		var data api.RunEnded
 		if err := json.Unmarshal(e.Data, &data); err != nil {
 			return err
 		}
@@ -83,7 +76,7 @@ func (s *session) apply(e client.Event) error {
 			delete(s.compacting, data.RunID)
 			s.context = 0
 		}
-	case "context-replaced":
+	case api.EventContextReplaced:
 		s.context, s.outdated = 0, s.running
 	}
 	return nil

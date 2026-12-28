@@ -47,12 +47,44 @@ func TestTheAnswersHaveWhatTheAPIPromises(t *testing.T) {
 	}
 }
 
-func TestEveryEventHasTheEnvelopeThatTheAPIPromises(t *testing.T) {
+func TestTheEventsHaveWhatTheAPIPromises(t *testing.T) {
 	events, err := recorded.Events()
 	if err != nil {
 		t.Fatal(err)
 	}
+	var metadata, data []jsontext.Value
+	of := map[string][]jsontext.Value{}
+	for _, line := range events {
+		var e api.Event
+		if err := json.Unmarshal(line, &e); err != nil {
+			t.Fatal(err)
+		}
+		metadata, data = append(metadata, e.Metadata), append(data, e.Data)
+		of[e.Type] = append(of[e.Type], e.Data)
+	}
 	checkPromise(t, "the envelope", events, api.Event{})
+	checkPromise(t, "the metadata", metadata, api.Metadata{})
+	checkPromise(t, "every event", data, api.OfSession{})
+	for name, promise := range map[string]any{
+		api.EventSessionCreated:        api.SessionCreated{},
+		api.EventSessionTitled:         api.SessionTitled{},
+		api.EventMessageReceived:       api.MessageReceived{},
+		api.EventTurnStarted:           api.TurnStarted{},
+		api.EventTurnEnded:             api.TurnEnded{},
+		api.EventAssistantTextAppended: api.AssistantTextAppended{},
+		api.EventToolCallRequested:     api.ToolCallRequested{},
+		api.EventToolCallCompleted:     api.ToolCallCompleted{},
+		api.EventRunRequested:          api.RunRequested{},
+		api.EventRunStarted:            api.RunStarted{},
+		api.EventRunEnded:              api.RunEnded{},
+		api.EventContextReplaced:       api.ContextReplaced{},
+		api.EventContextWindowReported: api.ContextWindowReported{},
+		api.EventSkillAdded:            api.SkillAdded{},
+		api.EventFileChangeSent:        api.FileChangeSent{},
+		api.EventCatalogChangeSent:     api.CatalogChangeSent{},
+	} {
+		checkPromise(t, name, of[name+".v1"], promise)
+	}
 }
 
 var index = regexp.MustCompile(`/[0-9]+`)

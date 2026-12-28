@@ -31,6 +31,12 @@ by accident.
   they would need every field, and its parsed values a mapping to them; and a client
   would fail on a field that it never uses once that changed its type. Tests hold the
   two together: each field of `api` is in a recorded answer with the same value.
+- An event is described twice, on purpose: in `events`, as the server stores it, and in
+  `api`, as far as clients rely on it. The stream sends the stored bytes, so if the
+  server took its types or their names from `api`, an edit there would make the events
+  that are stored already unreadable, with no migration. Tests hold the two
+  together: `api` names every type of the registry, and each of its fields is in a
+  recorded event with the same value.
 - The API may still change in any way until hark 1.0, as what uses it is updated with
   it; from then on it only grows. It has no version number: a client ignores
   what it doesn't know, and the server refuses it. The rules are the documentation

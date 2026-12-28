@@ -20,6 +20,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -28,8 +29,8 @@ const (
 	maxMessage     = 500
 	maxMessages    = 16
 	llmTimeout     = 2 * time.Minute
-	historyTypes   = "turn-ended,message-received,session-titled"
-	turnEndedQuery = "/events?type=turn-ended"
+	historyTypes   = api.EventTurnEnded + "," + api.EventMessageReceived + "," + api.EventSessionTitled
+	turnEndedQuery = "/events?type=" + api.EventTurnEnded
 )
 
 type titler struct {
@@ -119,34 +120,25 @@ func (t *titler) history(ctx context.Context, id string, upTo int64) (history, e
 			return err
 		}
 		switch e.Name() {
-		case "turn-ended":
-			var data struct {
-				Reason string `json:"reason"`
-			}
+		case api.EventTurnEnded:
+			var data api.TurnEnded
 			if err := json.Unmarshal(e.Data, &data); err != nil {
 				return err
 			}
 			if data.Reason == "completed" && e.Position <= upTo {
 				h.turns++
 			}
-		case "message-received":
-			var data struct {
-				From string `json:"from"`
-				Text string `json:"text"`
-			}
+		case api.EventMessageReceived:
+			var data api.MessageReceived
 			if err := json.Unmarshal(e.Data, &data); err != nil {
 				return err
 			}
 			if data.From == "user" && e.Position <= upTo {
 				h.messages = append(h.messages, data.Text)
 			}
-		case "session-titled":
-			var data struct {
-				Title string `json:"title"`
-			}
-			var meta struct {
-				Client string `json:"client"`
-			}
+		case api.EventSessionTitled:
+			var data api.SessionTitled
+			var meta api.Metadata
 			if err := json.Unmarshal(e.Data, &data); err != nil {
 				return err
 			}
@@ -167,10 +159,7 @@ func (h history) ours() bool {
 // A failure of the model or of one session is logged and skipped; a failed request to the server is returned, so
 // the titler exits and resumes from the saved position.
 func (t *titler) handle(ctx context.Context, e client.Event) error {
-	var ended struct {
-		SessionID string `json:"sessionId"`
-		Reason    string `json:"reason"`
-	}
+	var ended api.TurnEnded
 	if err := json.Unmarshal(e.Data, &ended); err != nil {
 		t.logf("event %d: %v", e.Position, err)
 		return nil

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"slices"
 	"strings"
 	"unicode"
@@ -43,13 +43,10 @@ func projectOf(cwd string) string {
 }
 
 func (m *model) retitle(e client.Event) {
-	if e.Name() != "session-titled" {
+	if e.Name() != api.EventSessionTitled {
 		return
 	}
-	var data struct {
-		SessionID string `json:"sessionId"`
-		Title     string `json:"title"`
-	}
+	var data api.SessionTitled
 	// A fork's history has its original's titles too.
 	if json.Unmarshal(e.Data, &data) == nil && data.SessionID == m.session.SessionID && data.Title != "" {
 		m.session.Title = data.Title

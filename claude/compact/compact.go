@@ -112,7 +112,7 @@ func compact(ctx context.Context, id string) (compacted, error) {
 	}
 	// Someone chose the replacement after this began, and it would take the replacement's place.
 	replaced := false
-	err = stream(ctx, c, "/sessions/"+url.PathEscape(id)+"/events?type=context-replaced&since="+strconv.FormatInt(started, 10), func(client.Event) error {
+	err = stream(ctx, c, "/sessions/"+url.PathEscape(id)+"/events?type="+api.EventContextReplaced+"&since="+strconv.FormatInt(started, 10), func(client.Event) error {
 		replaced = true
 		return nil
 	})
@@ -146,22 +146,31 @@ func ownStart(ctx context.Context, c *client.Client, id, runID string) (int64, e
 		started int64
 	}
 	var open []run
-	err := stream(ctx, c, "/sessions/"+url.PathEscape(id)+"/events?type=run-requested,run-started,run-ended", func(e client.Event) error {
-		var data struct {
-			RunID   string   `json:"runId"`
-			Command []string `json:"command"`
-		}
-		if err := json.Unmarshal(e.Data, &data); err != nil {
-			return err
-		}
-		i := slices.IndexFunc(open, func(r run) bool { return r.id == data.RunID })
-		switch {
-		case e.Name() == "run-requested" && slices.Equal(data.Command, client.CompactCommand(id)):
-			open = append(open, run{id: data.RunID})
-		case e.Name() == "run-started" && i >= 0:
-			open[i].started = e.Position
-		case e.Name() == "run-ended" && i >= 0:
-			open = slices.Delete(open, i, i+1)
+	err := stream(ctx, c, "/sessions/"+url.PathEscape(id)+"/events?type="+api.EventRunRequested+","+api.EventRunStarted+","+api.EventRunEnded, func(e client.Event) error {
+		is := func(runID string) func(run) bool { return func(r run) bool { return r.id == runID } }
+		switch e.Name() {
+		case api.EventRunRequested:
+			var data api.RunRequested
+			if err := json.Unmarshal(e.Data, &data); err != nil {
+				return err
+			}
+			if slices.Equal(data.Command, client.CompactCommand(id)) {
+				open = append(open, run{id: data.RunID})
+			}
+		case api.EventRunStarted:
+			var data api.RunStarted
+			if err := json.Unmarshal(e.Data, &data); err != nil {
+				return err
+			}
+			if i := slices.IndexFunc(open, is(data.RunID)); i >= 0 {
+				open[i].started = e.Position
+			}
+		case api.EventRunEnded:
+			var data api.RunEnded
+			if err := json.Unmarshal(e.Data, &data); err != nil {
+				return err
+			}
+			open = slices.DeleteFunc(open, is(data.RunID))
 		}
 		return nil
 	})

@@ -1,7 +1,7 @@
 package main
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -12,7 +12,8 @@ import (
 
 // lifecyclePath is every event that changes which sessions exist, are archived, or are running a turn or have messages
 // queued for one.
-const lifecyclePath = "/events?type=session-created,message-received,turn-started,turn-ended,session-killed,session-archived,session-unarchived"
+const lifecyclePath = "/events?type=" + api.EventSessionCreated + "," + api.EventMessageReceived + "," + api.EventTurnStarted + "," +
+	api.EventTurnEnded + "," + api.EventSessionKilled + "," + api.EventSessionArchived + "," + api.EventSessionUnarchived
 
 // A change is one lifecycle event, without the rest of its data: a session-created event holds a whole system prompt,
 // a message its text. The first change is the session list, which replaces the whole tally.
@@ -38,22 +39,30 @@ type count struct {
 }
 
 func lifecycle(e client.Event) (change, bool) {
-	var data struct {
-		SessionID  string   `json:"sessionId"`
-		SpawnedBy  string   `json:"spawnedBy"`
-		MessageID  string   `json:"messageId"`
-		MessageIDs []string `json:"messageIds"`
+	c := change{kind: e.Name()}
+	var err error
+	switch e.Name() {
+	case api.EventSessionCreated:
+		var data api.SessionCreated
+		err = json.Unmarshal(e.Data, &data)
+		c.id = data.SessionID
+		if data.SpawnedBy != "none" {
+			c.parent = data.SpawnedBy
+		}
+	case api.EventMessageReceived:
+		var data api.MessageReceived
+		err = json.Unmarshal(e.Data, &data)
+		c.id, c.messages = data.SessionID, []string{data.MessageID}
+	case api.EventTurnStarted:
+		var data api.TurnStarted
+		err = json.Unmarshal(e.Data, &data)
+		c.id, c.messages = data.SessionID, data.MessageIDs
+	default:
+		var data api.OfSession
+		err = json.Unmarshal(e.Data, &data)
+		c.id = data.SessionID
 	}
-	if json.Unmarshal(e.Data, &data) != nil || data.SessionID == "" {
-		return change{}, false
-	}
-	if data.SpawnedBy == "none" {
-		data.SpawnedBy = ""
-	}
-	if data.MessageID != "" {
-		data.MessageIDs = append(data.MessageIDs, data.MessageID)
-	}
-	return change{kind: e.Name(), id: data.SessionID, parent: data.SpawnedBy, messages: data.MessageIDs}, true
+	return c, err == nil && c.id != ""
 }
 
 func (t tally) apply(c change) {
@@ -63,20 +72,20 @@ func (t tally) apply(c change) {
 		t[c.id] = s
 	}
 	switch c.kind {
-	case "session-created":
+	case api.EventSessionCreated:
 		s.parent = c.parent
-	case "message-received":
+	case api.EventMessageReceived:
 		s.queued += len(c.messages)
-	case "turn-started":
+	case api.EventTurnStarted:
 		s.running = true
 		s.queued -= len(c.messages)
-	case "turn-ended":
+	case api.EventTurnEnded:
 		s.running = false
-	case "session-killed":
+	case api.EventSessionKilled:
 		s.running, s.killed = false, true
-	case "session-archived":
+	case api.EventSessionArchived:
 		s.archived = true
-	case "session-unarchived":
+	case api.EventSessionUnarchived:
 		s.archived = false
 	}
 }

@@ -77,7 +77,7 @@ func TestAShortQueuedMessageSaysSoBeforeItsTime(t *testing.T) {
 
 func TestAMessageThatDoesntFitOneRowKeepsItsFooter(t *testing.T) {
 	image := atTwoOhFive(mine("see [image 1]"))
-	image.Images = []conversation.Image{{Number: 1, ID: "a"}}
+	image.Images = []api.ReceivedImage{{Number: 1, ID: "a"}}
 	other := atTwoOhFive(mine("long enough to need two"))
 	other.From = "session:abc"
 	for name, c := range map[string]struct {

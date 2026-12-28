@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"hark/api"
 	"hark/client"
 )
 
@@ -75,9 +76,7 @@ func (c *compactor) run(ctx context.Context) error {
 
 func (c *compactor) catchUp(ctx context.Context) error {
 	return c.stream(ctx, "/events?type="+eventTypes+"&since="+strconv.FormatInt(c.position, 10), func(e client.Event) error {
-		var data struct {
-			SessionID string `json:"sessionId"`
-		}
+		var data api.OfSession
 		err := json.Unmarshal(e.Data, &data)
 		if err == nil {
 			if c.sessions[data.SessionID] == nil {
@@ -203,7 +202,7 @@ func (c *compactor) check(ctx context.Context, id string, s *session, now time.T
 // would be wrong: a command may have run for an hour before the turn was interrupted.
 func (c *compactor) cacheUse(ctx context.Context, id string, position int64) (time.Time, error) {
 	var last time.Time
-	err := c.stream(ctx, "/sessions/"+url.PathEscape(id)+"/events?type=assistant-message-completed&since="+strconv.FormatInt(position, 10), func(e client.Event) error {
+	err := c.stream(ctx, "/sessions/"+url.PathEscape(id)+"/events?type="+api.EventAssistantMessageCompleted+"&since="+strconv.FormatInt(position, 10), func(e client.Event) error {
 		at, err := time.Parse(time.RFC3339, e.RecordedAt)
 		last = at
 		return err
