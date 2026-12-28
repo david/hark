@@ -97,9 +97,8 @@ field() { sed -n "s/^$1=//p" "$src/RELEASE"; }
 programs=(hark hark-tui)
 needed=(RELEASE bin/hark bin/hark-tui)
 if [ "$mode" = server ]; then
-  # First, as the new hark hands the commands of older turns over to it.
-  programs=(hark-server)
-  for path in "$src"/bin/*; do [ "${path##*/}" = hark-server ] || programs+=("${path##*/}"); done
+  programs=()
+  for path in "$src"/bin/*; do programs+=("${path##*/}"); done
   needed+=(bin/hark-server bin/hark-claude bin/hark-compactor bin/hark-claude-compact doc/examples/hark.service doc/examples/hark-compactor.service doc/examples/hark.toml doc/examples/claude.toml doc/examples/compactor.toml doc/examples/titler.toml)
 fi
 for path in "${needed[@]}"; do
