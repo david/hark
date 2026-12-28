@@ -50,6 +50,9 @@ Skills (load one with `hark skill add NAME`):
   notice? Leave it out if it's covered elsewhere, cheap to fix when it bites,
   or would change no decision. Don't list what you left out. When unsure
   about one, give it one line and say why.
+- Until 1.0, hark supports updating from the version now installed, also while turns
+  are running, and nothing older. Prefer simple code over compatibility with older
+  versions or protection against rare cases.
 - No comments. The rare exception is a short *why* when it isn't obvious.
 - Before building something the user asked for, write Given / When / Then
   checks in plain words and show them with the plan.
