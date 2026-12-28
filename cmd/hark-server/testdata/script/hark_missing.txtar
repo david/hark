@@ -1,0 +1,31 @@
+# The server needs no hark. Without one next to it or on its PATH it says so in
+# its log, since its agents' hark commands will fail, and their others work.
+mkdir alone
+exec cp $HARK_BIN/hark-server alone/hark-server
+env FULL_PATH=$PATH
+env PATH=/usr/bin:/bin
+env HOME=$WORK/home
+exec sh -c 'exec alone/hark-server run --config /dev/null --db $WORK/hark.db 2> log' &serve&
+ready $WORK/hark.sock
+grep 'level=WARN msg="the sessions won''t find the program hark, .* dir=.*/alone$' log
+env PATH=$FULL_PATH
+exec sh -c 'hark session new --runtime scripted --script turns.txt | jq -r .sessionId > id; hark message send --session $(cat id) go'
+exec sh -c 'until hark events $(cat id) --type turn-ended | grep -q .; do sleep 0.01; done; hark events $(cat id) --type tool-call-completed | jq -c "[.data.exitCode, .data.stdout, .data.stderr]"'
+cmp stdout want.txt
+kill -INT serve
+wait serve
+
+# On the PATH is enough.
+exec sh -c 'exec alone/hark-server run --config /dev/null --db $WORK/hark.db 2> log' &again&
+ready $WORK/hark.sock
+! grep 'find the program hark' log
+kill -INT again
+wait again
+
+-- turns.txt --
+bash {"command":"echo ok","description":"Print ok"}
+bash {"command":"hark session list","description":"List the sessions"}
+reply done
+-- want.txt --
+[0,"ok\n",""]
+[127,"","bash: line 1: hark: command not found\n"]

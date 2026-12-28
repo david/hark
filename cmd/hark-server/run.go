@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
@@ -132,6 +133,7 @@ func runServer(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	if err != nil {
 		return err
 	}
+	warnWithoutHark(log, filepath.Dir(hark))
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -176,6 +178,16 @@ func runServer(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		processes.EndCgroup(service)
 	}
 	return err
+}
+
+// warnWithoutHark looks where the sessions' commands do: next to the server first, then on its PATH.
+func warnWithoutHark(log *slog.Logger, dir string) {
+	if _, err := exec.LookPath(filepath.Join(dir, "hark")); err == nil {
+		return
+	}
+	if _, err := exec.LookPath("hark"); err != nil {
+		log.Warn("the sessions won't find the program hark, so their hark commands will fail: install it next to hark-server", "dir", dir)
+	}
 }
 
 func applyServerSettings(fs *flag.FlagSet, s config.Server) error {
