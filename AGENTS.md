@@ -59,15 +59,22 @@ Skills (load one with `hark skill add NAME`):
 
 ## Commands
 
-    ./check              # vet, gofmt, build, and every test with -race
-    ./check ./cmd/hark-tui -run Resume    # go test -race with these arguments alone
-    go generate ./...    # sqlc; commit the output, then git status is clean
-    ./check ./cmd/hark-server -run 'TestScript/<name>' [-update]
+    ./check              # in every project: vet, gofmt, build, go.mod, and every test with -race
+    ./check hark-tui ./... -run QuotingTwice    # go test -race with these arguments alone, in that project
+    ./build DIR          # every program, into DIR
+    go generate -C hark-server ./...      # sqlc; commit the output, then git status is clean
+    ./check hark-server ./cmd/hark-server -run 'TestScript/<name>' [-update]
 
+- Each project has a `go.mod` of its own, so run Go in its directory, or with `go -C PROJECT`.
+- `go test` gives an earlier result again when only a file of another project changed. A test that
+  reads one has to look at `HARK_TEST_FILES`, and `./check` has to include that file in it.
+- The `go.mod` files name the same version of what several of them need, or `./check` fails. To update:
+  `go get X@V && go mod tidy` in each project that `grep -l X */go.mod` lists. A project that
+  needs another one of hark requires it as `v0.0.0`, with a `replace` for it and for each that it needs.
 - Tests of the programs around the server start programs, which `./check` builds
   first. A plain `go test` doesn't, so those tests fail and say so.
 - Worktrees and branch ownership: `hark worktree --help` (`hark worktree new`,
-  `hark worktree check`). It is built from `./cmd/hark-worktree`.
+  `hark worktree check`). It is built from `hark-worktree`.
 - sqlc runs only through `go generate` (`go run …/sqlc@v1.31.1`). Don't install it
   or add it as a `tool`.
 - Never delete the user's database. Test and private worktree databases are
@@ -98,7 +105,7 @@ Skills (load one with `hark skill add NAME`):
 Only the maintainer decides when to release, and pushes the tag. Never create or
 push one unasked.
 
-1. `go run ./release` builds the archives and `SHA256SUMS` in `dist/`, as the
+1. `go run -C release .` builds the archives and `SHA256SUMS` in `dist/`, as the
    workflow does: it fails if a module that is compiled in has no licence. To try
    the workflow itself, run it by hand on `main`
    (`gh workflow run release.yml --ref main`): it only keeps the archives as an

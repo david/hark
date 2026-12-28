@@ -1,5 +1,6 @@
-/hark
-*.test
-*.out
 .hark/
 /dist/
+*.test
+*.out
+/hark-*/hark*
+/release/release

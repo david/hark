@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ./check runs every check but the generated code's: vet, gofmt, build, and all tests with -race.
-# ./check ARGS runs go test -race ARGS alone, such as ./check ./cmd/hark-tui -run Resume.
+# ./check runs every check but the generated code's, in every project: vet, gofmt, build, go.mod, and all tests with -race.
+# ./check PROJECT ARGS runs go test -race ARGS alone, in that project: ./check hark-tui ./... -run QuotingTwice.
 # Both first build the programs that tests start, so what is tested is what the code says now.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -9,24 +9,44 @@ bin=$PWD/.hark/test-bin
 mkdir -p "$bin"
 new=$(mktemp -d "$bin/new.XXXXXX")
 trap 'rm -rf "$new"' EXIT
-go build -race -buildvcs=false -o "$new/" ./cmd/hark ./cmd/hark-server ./cmd/hark-claude-compact \
-  ./harktest/testserver ./claude/claudetest/claude ./claude/claudetest/hark-claude
+programs() { go build -C "$1" -race -buildvcs=false -o "$new/" "${@:2}"; }
+programs hark-cli ./cmd/hark
+programs hark-server ./cmd/hark-server ./internal/harktest/testserver
+programs hark-claude ./cmd/hark-claude-compact ./internal/claude/claudetest/claude ./internal/claude/claudetest/hark-claude
 # The directory's name is a sum of the programs. So when one changes, HARK_TEST_BIN does, and go test, which can't see
 # what a test starts, doesn't give the result of an earlier run.
 sum=$(cd "$new" && sha256sum -- * | sha256sum | cut -c 1-16)
 mv -T "$new" "$bin/$sum" 2>/dev/null || { rm -rf "$new"; touch "$bin/$sum"; }
 find "$bin" -mindepth 1 -maxdepth 1 -mmin +120 -exec rm -rf {} +
 export HARK_TEST_BIN=$bin/$sum
+# Nor does it see a change to a file of another project. The tests that read these look at this sum too.
+HARK_TEST_FILES=$({ ls -d ./*/cmd/*; cat ./*/go.mod ./*/examples/* skills/*/SKILL.md .agents/skills/*/SKILL.md .github/workflows/* build INSTALL.md LICENSE; } | sha256sum)
+export HARK_TEST_FILES
 
 if [ $# -gt 0 ]; then
-  exec go test -race "$@"
+  cd "$1"
+  exec go test -race "${@:2}"
 fi
-go vet ./...
 files=$(gofmt -l .)
 if [ -n "$files" ]; then
   echo "not formatted by gofmt:"
   echo "$files"
   exit 1
 fi
-go build ./...
-go test -race ./...
+several=$(awk '{ sub(/^require /, "") } !/\/\/ indirect/ && $2 ~ /^(v|go)?[0-9]/ { print $1, $2 }' ./*/go.mod | sort -u | cut -d' ' -f1 | uniq -d)
+if [ -n "$several" ]; then
+  echo "the go.mod files have several versions of:"
+  echo "$several"
+  exit 1
+fi
+
+# All at once, as the slowest takes most of the time. Without -o /dev/null, go build would leave the program of a project
+# that has only one package in its directory.
+project() {
+  local out status=0
+  out=$(cd "$1" && { go mod tidy -diff && go vet ./... && go build -o /dev/null ./... && go test -race ./...; } 2>&1) || status=1
+  printf '== %s\n%s\n' "$1" "$out"
+  return $status
+}
+export -f project
+printf '%s\n' */go.mod | xargs -P 0 -I{} bash -c 'project "$(dirname "$1")"' _ {}

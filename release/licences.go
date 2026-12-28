@@ -34,11 +34,19 @@ type goPackage struct {
 // licences collects the legal files of every module compiled into the binaries, and Go's own for its standard
 // library: those at the module's root and beside or above each package that is compiled in.
 func licences(root, arch string) ([]file, error) {
-	list, err := goOutput(root, target(arch), "list", "-deps", "-json=Dir,Standard,Module", "./cmd/...")
+	projects, err := programs(root)
 	if err != nil {
 		return nil, err
 	}
-	env, err := goOutput(root, target(arch), "env", "GOROOT", "GOVERSION")
+	var list strings.Builder
+	for _, project := range projects {
+		packages, err := goOutput(project, target(arch), "list", "-deps", "-json=Dir,Standard,Module", "./cmd/...")
+		if err != nil {
+			return nil, err
+		}
+		list.WriteString(packages)
+	}
+	env, err := goOutput(".", target(arch), "env", "GOROOT", "GOVERSION")
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +55,7 @@ func licences(root, arch string) ([]file, error) {
 	var files []file
 	licensed := map[string]bool{}
 	seen := map[string]bool{}
-	packages := jsontext.NewDecoder(strings.NewReader(list))
+	packages := jsontext.NewDecoder(strings.NewReader(list.String()))
 	for {
 		var p goPackage
 		if err := json.UnmarshalDecode(packages, &p, json.RejectUnknownMembers(false)); errors.Is(err, io.EOF) {
@@ -61,7 +69,7 @@ func licences(root, arch string) ([]file, error) {
 			module, dir = "go@"+strings.TrimPrefix(goversion, "go"), goroot
 		case p.Module == nil:
 			return nil, fmt.Errorf("package in %s has no module", p.Dir)
-		case p.Module.Main:
+		case p.Module.Main || strings.HasPrefix(p.Module.Path, "github.com/david/hark/"):
 			continue
 		default:
 			module, dir = p.Module.Path+"@"+p.Module.Version, p.Module.Dir

@@ -32,10 +32,10 @@ jobs:
           fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: hark-server/go.mod
           # Other runs can write to the cache, and what is built here is published.
           cache: false
-      - run: go run ./release --version "$VERSION"
+      - run: go run -C release . --version "$VERSION"
         env:
           VERSION: ${{ github.event_name == 'push' && github.ref_name || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

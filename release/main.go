@@ -1,4 +1,4 @@
-// Command release builds hark's release archives: go run ./release, from anywhere in the repository.
+// Command release builds hark's release archives: go run -C release . at the top of the repository.
 package main
 
 import (
@@ -15,10 +15,10 @@ import (
 	"time"
 )
 
-const usage = `Usage: go run ./release [--version vX.Y.Z] [--out DIR]
+const usage = `Usage: go run -C release . [--version vX.Y.Z] [--out DIR]
 
 Build the release archives, hark-linux-amd64.tar.gz and hark-linux-arm64.tar.gz,
-and their SHA256SUMS in DIR (default dist). --version is the release's tag; it
+and their SHA256SUMS in DIR (default ../dist). --version is the release's tag; it
 needs a checkout with no uncommitted changes. Without it the archives are a
 trial, with the version that git describe gives the checkout.
 `
@@ -31,7 +31,7 @@ func main() {
 	fs := flag.NewFlagSet("release", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	version := fs.String("version", "", "")
-	out := fs.String("out", "dist", "")
+	out := fs.String("out", "../dist", "")
 	if err := fs.Parse(os.Args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return
@@ -53,7 +53,7 @@ func run(version, out string) error {
 	if err != nil {
 		return err
 	}
-	root = strings.TrimSpace(root)
+	root = filepath.Dir(strings.TrimSpace(root))
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
@@ -122,8 +122,14 @@ func build(root, version, arch string) (release, []file, error) {
 		return release{}, nil, err
 	}
 	defer os.RemoveAll(dir)
-	if _, err := goOutput(root, target(arch), "build", "-trimpath", "-buildvcs=true", "-ldflags", "-s -w -X main.version="+version, "-o", dir+"/", "./cmd/..."); err != nil {
+	projects, err := programs(root)
+	if err != nil {
 		return release{}, nil, err
+	}
+	for _, project := range projects {
+		if _, err := goOutput(project, target(arch), "build", "-trimpath", "-buildvcs=true", "-ldflags", "-s -w -X main.version="+version, "-o", dir+"/", "./cmd/..."); err != nil {
+			return release{}, nil, err
+		}
 	}
 	r, err := describe(filepath.Join(dir, "hark"), version, arch)
 	if err != nil {
@@ -157,6 +163,15 @@ func describe(hark, version, arch string) (release, error) {
 	r := release{version: version, commit: settings["vcs.revision"], arch: arch}
 	r.time, err = time.Parse(time.RFC3339, settings["vcs.time"])
 	return r, err
+}
+
+// programs are the directories of the projects that have programs to release.
+func programs(root string) ([]string, error) {
+	found, err := filepath.Glob(filepath.Join(root, "*", "cmd"))
+	for i := range found {
+		found[i] = filepath.Dir(found[i])
+	}
+	return found, err
 }
 
 // target fixes everything in the environment that would change what is built.
@@ -198,13 +213,16 @@ func contents(root string, r release, binaries, licences []file) ([]file, error)
 	if err := add("INSTALL.md", "INSTALL.md", 0o644); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	examples, err := os.ReadDir(filepath.Join(root, "doc/examples"))
+	examples, err := filepath.Glob(filepath.Join(root, "*", "examples", "*"))
 	if err != nil {
 		return nil, err
 	}
 	for _, example := range examples {
-		name := "doc/examples/" + example.Name()
-		if err := add(name, name, 0o644); err != nil {
+		source, err := filepath.Rel(root, example)
+		if err != nil {
+			return nil, err
+		}
+		if err := add("doc/examples/"+filepath.Base(example), source, 0o644); err != nil {
 			return nil, err
 		}
 	}

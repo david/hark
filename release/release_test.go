@@ -28,7 +28,12 @@ func TestMain(m *testing.M) {
 // tools are the only real programs the installer finds in a test: never the machine's own systemctl or hark.
 var tools = strings.Fields("bash cat chmod cp cut dirname env find flock grep gzip id ln mkdir mktemp mv readlink rm sed sleep sh sha256sum stat tar timeout uname")
 
+// readsOtherProjects is for a test that does: go test doesn't see that their files have changed, but it does see this,
+// their sum.
+func readsOtherProjects() { os.Getenv("HARK_TEST_FILES") }
+
 func TestInstall(t *testing.T) {
+	readsOtherProjects()
 	testscript.Run(t, testscript.Params{
 		Condition: func(cond string) (bool, error) {
 			if cond == "root" {
@@ -94,11 +99,11 @@ func releaseCmd(ts *testscript.TestScript, neg bool, args []string) {
 	if len(args) == 2 {
 		r.arch = args[1]
 	}
-	commands, err := os.ReadDir("../cmd")
+	commands, err := filepath.Glob("../*/cmd/*")
 	ts.Check(err)
 	var binaries []file
 	for _, c := range commands {
-		binaries = append(binaries, file{c.Name(), 0o755, fmt.Appendf(nil, stub, r.version)})
+		binaries = append(binaries, file{filepath.Base(c), 0o755, fmt.Appendf(nil, stub, r.version)})
 	}
 	files, err := contents("..", r, binaries, nil)
 	ts.Check(err)
@@ -129,6 +134,7 @@ func snapshotCmd(ts *testscript.TestScript, neg bool, args []string) {
 }
 
 func TestLicencesOfWhatIsCompiledIn(t *testing.T) {
+	readsOtherProjects()
 	for _, arch := range architectures {
 		files, err := licences("..", arch)
 		if err != nil {
@@ -161,6 +167,7 @@ func TestLicencesOfWhatIsCompiledIn(t *testing.T) {
 
 // The maintainer's tag may be on any commit, but only main is reviewed.
 func TestTheWorkflowRefusesATagThatIsNotOnMain(t *testing.T) {
+	readsOtherProjects()
 	data, err := os.ReadFile("../.github/workflows/release.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -208,6 +215,7 @@ func TestTheWorkflowRefusesATagThatIsNotOnMain(t *testing.T) {
 }
 
 func TestAnyUncommittedChangeShowsInTheVersion(t *testing.T) {
+	readsOtherProjects()
 	// As in the test above, for the git that ./build, go build and versionOf run.
 	for _, entry := range os.Environ() {
 		if name, value, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "GIT_") {
@@ -251,28 +259,28 @@ func TestAnyUncommittedChangeShowsInTheVersion(t *testing.T) {
 		}
 	}
 	write("build", string(script))
-	write("go.mod", "module example.com/x\n\ngo 1.27\n")
-	write("cmd/x/main.go", "package main\n\nvar version string\n\nfunc main() { print(version) }\n")
+	write("x/go.mod", "module example.com/x\n\ngo 1.27\n")
+	write("x/cmd/x/main.go", "package main\n\nvar version string\n\nfunc main() { print(version) }\n")
 	run("git", "init", "-q")
 	run("git", "add", "-A")
 	run("git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one")
 	run("git", "-c", "tag.gpgsign=false", "tag", "v1.0.0")
 	check("v1.0.0")
-	write("cmd/x/new.go", "package main\n")
+	write("x/cmd/x/new.go", "package main\n")
 	check("v1.0.0-dirty")
-	run("git", "clean", "-qf", "cmd")
-	write("cmd/x/main.go", "package main\n\nvar version string\n\nfunc main() { print(version + \"\") }\n")
+	run("git", "clean", "-qf", "x")
+	write("x/cmd/x/main.go", "package main\n\nvar version string\n\nfunc main() { print(version + \"\") }\n")
 	check("v1.0.0-dirty")
 }
 
 func TestAModuleWithoutALicenceStopsTheBuild(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{
-		"go.mod":        "module hark\n\ngo 1.27\n\nrequire example.com/bare v1.0.0\n\nreplace example.com/bare => ./bare\n",
-		"cmd/x/main.go": "package main\n\nimport _ \"example.com/bare\"\n\nfunc main() {}\n",
-		"bare/go.mod":   "module example.com/bare\n",
-		"bare/bare.go":  "package bare\n",
-		"bare/NOTICE":   "not a licence\n",
+		"x/go.mod":        "module example.com/x\n\ngo 1.27\n\nrequire example.com/bare v1.0.0\n\nreplace example.com/bare => ../bare\n",
+		"x/cmd/x/main.go": "package main\n\nimport _ \"example.com/bare\"\n\nfunc main() {}\n",
+		"bare/go.mod":     "module example.com/bare\n",
+		"bare/bare.go":    "package bare\n",
+		"bare/NOTICE":     "not a licence\n",
 	} {
 		path := filepath.Join(dir, name)
 		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o644)); err != nil {
@@ -287,8 +295,9 @@ func TestAModuleWithoutALicenceStopsTheBuild(t *testing.T) {
 
 // An update replaces the units, so a setting in one would be lost: settings go in hark.toml.
 func TestTheExampleUnitsHoldNoSettings(t *testing.T) {
+	readsOtherProjects()
 	for name, command := range map[string]string{"hark": "hark-server run", "hark-compactor": "hark-compactor", "hark-titler": "hark-titler"} {
-		data, err := os.ReadFile("../doc/examples/" + name + ".service")
+		data, err := os.ReadFile("../" + strings.Fields(command)[0] + "/examples/" + name + ".service")
 		if err != nil {
 			t.Fatal(err)
 		}

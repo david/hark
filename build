@@ -6,4 +6,6 @@ cd "$(dirname "$0")"
 version=$(git describe --tags --match 'v*' --always)
 # Not git describe's own --dirty, which leaves out new files.
 if [ -n "$(git status --porcelain)" ]; then version+=-dirty; fi
-go build -ldflags "-X main.version=$version" -o "$out/" ./cmd/...
+for cmd in */cmd; do
+  go build -C "${cmd%/cmd}" -ldflags "-X main.version=$version" -o "$out/" ./cmd/...
+done
