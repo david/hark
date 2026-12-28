@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# ./build DIR builds every program into DIR, each with the version that git describe gives the checkout.
+set -euo pipefail
+out=$(realpath -m -- "${1:?usage: ./build DIR}")
+cd "$(dirname "$0")"
+version=$(git describe --tags --match 'v*' --always)
+# Not git describe's own --dirty, which leaves out new files.
+if [ -n "$(git status --porcelain)" ]; then version+=-dirty; fi
+go build -ldflags "-X main.version=$version" -o "$out/" ./cmd/...

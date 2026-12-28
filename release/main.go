@@ -20,7 +20,7 @@ const usage = `Usage: go run ./release [--version vX.Y.Z] [--out DIR]
 Build the release archives, hark-linux-amd64.tar.gz and hark-linux-arm64.tar.gz,
 and their SHA256SUMS in DIR (default dist). --version is the release's tag; it
 needs a checkout with no uncommitted changes. Without it the archives are a
-trial, with the version Go derives from the commit.
+trial, with the version that git describe gives the checkout.
 `
 
 var architectures = []string{"amd64", "arm64"}
@@ -57,6 +57,10 @@ func run(version, out string) error {
 	if err := os.MkdirAll(out, 0o755); err != nil {
 		return err
 	}
+	version, err = versionOf(root, version)
+	if err != nil {
+		return err
+	}
 	var sums strings.Builder
 	for _, arch := range architectures {
 		name := "hark-linux-" + arch
@@ -81,6 +85,30 @@ func run(version, out string) error {
 		fmt.Printf("%s: hark %s, commit %s, %d files, %.1f MB\n", archive, r.version, r.commit, len(files), float64(size)/1e6)
 	}
 	return os.WriteFile(filepath.Join(out, "SHA256SUMS"), []byte(sums.String()), 0o644)
+}
+
+// versionOf is the tag, if there is one, and otherwise what ./build gives the checkout.
+func versionOf(root, tag string) (string, error) {
+	status, err := exec.Command("git", "-C", root, "status", "--porcelain").Output()
+	if err != nil {
+		return "", fmt.Errorf("git status: %w", err)
+	}
+	dirty := len(status) > 0
+	if tag != "" {
+		if dirty {
+			return "", errors.New("the checkout has uncommitted changes, so this can't be release " + tag)
+		}
+		return tag, nil
+	}
+	described, err := exec.Command("git", "-C", root, "describe", "--tags", "--match", "v*", "--always").Output()
+	if err != nil {
+		return "", fmt.Errorf("git describe: %w", err)
+	}
+	version := strings.TrimSpace(string(described))
+	if dirty {
+		version += "-dirty"
+	}
+	return version, nil
 }
 
 type release struct {
@@ -126,13 +154,7 @@ func describe(hark, version, arch string) (release, error) {
 	for _, s := range info.Settings {
 		settings[s.Key] = s.Value
 	}
-	if version != "" && settings["vcs.modified"] != "false" {
-		return release{}, errors.New("the checkout has uncommitted changes, so this can't be release " + version)
-	}
 	r := release{version: version, commit: settings["vcs.revision"], arch: arch}
-	if version == "" {
-		r.version = info.Main.Version
-	}
 	r.time, err = time.Parse(time.RFC3339, settings["vcs.time"])
 	return r, err
 }

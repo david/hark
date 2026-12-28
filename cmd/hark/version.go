@@ -12,8 +12,7 @@ import (
 	"hark/client"
 )
 
-// version is set by a release build. Go records a tag as the version itself, but not one from v2.0.0 on, as the
-// module's path has no /v2.
+// version is set by ./build and by a release build.
 var version string
 
 // build is a program's version, as hark --version prints it.
@@ -24,11 +23,7 @@ type build struct {
 
 func buildVersion() build {
 	v := build{Version: "devel", Commit: "unknown"}
-	info, ok := debug.ReadBuildInfo()
-	if ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		v.Version = info.Main.Version
-	}
-	if ok {
+	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
 			if setting.Key == "vcs.revision" {
 				v.Commit = setting.Value
@@ -52,7 +47,7 @@ func printVersion(out io.Writer) error {
 var serverVersionCommand = command{
 	name:    "server version",
 	summary: `→ {"version","commit"}. The running server's version; hark --version is this program's.`,
-	about:   `Print the version of the server that is running, {"version","commit"}, over HARK_SERVER like every command, so also from another machine. hark --version prints the same of this program, without a server. When the two differ on the server's machine, hark was updated there and the server still runs the old one until it is restarted: systemctl --user restart hark. Running turns go on meanwhile, unless the running server is from before that was possible: release/install.sh then says to stop it first, which cuts them off. A build from a checkout has Go's version for its commit, with +dirty when it had uncommitted changes, or "devel" and "unknown" without one.`,
+	about:   `Print the version of the server that is running, {"version","commit"}, over HARK_SERVER like every command, so also from another machine. hark --version prints the same of this program, without a server. When the two differ on the server's machine, hark was updated there and the server still runs the old one until it is restarted: systemctl --user restart hark. Running turns go on meanwhile, unless the running server is from before that was possible: release/install.sh then says to stop it first, which cuts them off. The version of a build from a checkout, made with ./build, is what git describe gives its commit: the last release, the commits since and the commit, with -dirty when it had uncommitted changes. One made with go build alone says "devel".`,
 	run:     serverVersion,
 }
 

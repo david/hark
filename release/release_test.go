@@ -207,6 +207,64 @@ func TestTheWorkflowRefusesATagThatIsNotOnMain(t *testing.T) {
 	}
 }
 
+func TestAnyUncommittedChangeShowsInTheVersion(t *testing.T) {
+	// As in the test above, for the git that ./build, go build and versionOf run.
+	for _, entry := range os.Environ() {
+		if name, value, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "GIT_") {
+			t.Setenv(name, value)
+			os.Unsetenv(name)
+		}
+	}
+	script, err := os.ReadFile("../build")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, out := t.TempDir(), t.TempDir()
+	run := func(name string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(name, args...)
+		cmd.Dir = dir
+		output, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s %q: %v\n%s", name, args, err, output)
+		}
+		return string(output)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(text), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		run("./build", out)
+		if got := run(filepath.Join(out, "x")); got != want {
+			t.Errorf("./build gives version %q, want %q", got, want)
+		}
+		if got, err := versionOf(dir, ""); got != want || err != nil {
+			t.Errorf("a trial release has version %q, %v; want %q", got, err, want)
+		}
+		if _, err := versionOf(dir, "v1.0.1"); (err != nil) != strings.HasSuffix(want, "-dirty") {
+			t.Errorf("a release of %s gives error %v", want, err)
+		}
+	}
+	write("build", string(script))
+	write("go.mod", "module example.com/x\n\ngo 1.27\n")
+	write("cmd/x/main.go", "package main\n\nvar version string\n\nfunc main() { print(version) }\n")
+	run("git", "init", "-q")
+	run("git", "add", "-A")
+	run("git", "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "one")
+	run("git", "-c", "tag.gpgsign=false", "tag", "v1.0.0")
+	check("v1.0.0")
+	write("cmd/x/new.go", "package main\n")
+	check("v1.0.0-dirty")
+	run("git", "clean", "-qf", "cmd")
+	write("cmd/x/main.go", "package main\n\nvar version string\n\nfunc main() { print(version + \"\") }\n")
+	check("v1.0.0-dirty")
+}
+
 func TestAModuleWithoutALicenceStopsTheBuild(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{

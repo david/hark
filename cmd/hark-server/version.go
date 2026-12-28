@@ -9,17 +9,12 @@ import (
 	"hark/server"
 )
 
-// version is set by a release build. Go records a tag as the version itself, but not one from v2.0.0 on, as the
-// module's path has no /v2.
+// version is set by ./build and by a release build.
 var version string
 
 func buildVersion() server.Version {
 	v := server.Version{Version: "devel", Commit: "unknown"}
-	info, ok := debug.ReadBuildInfo()
-	if ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		v.Version = info.Main.Version
-	}
-	if ok {
+	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
 			if setting.Key == "vcs.revision" {
 				v.Commit = setting.Value
