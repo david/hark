@@ -19,7 +19,7 @@ Usage: hark-claude runner
 The server starts it for a session on the claude-code runtime and gives it all
 it needs on stdin. It runs the session's claude and commands, tells the server
 of all they do, and ends once the session has been idle for a while. It has to
-be next to hark, in the same version.
+be next to hark-server, in the same version.
 
 It takes its settings from claude.toml, in the directory of the server's
 hark.toml, also when there is no hark.toml. All are optional, and it reads them

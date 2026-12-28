@@ -9,7 +9,7 @@ respect: the principles, the map, the invariants, the decisions whose reasons
 must not be lost, and the terms.
 
 What hark does is stated by the end-to-end tests
-(`cmd/hark/testdata/script`, `claude/claudetest/testdata/script`,
+(`cmd/hark-server/testdata/script`, `cmd/hark/testdata/script`, `claude/claudetest/testdata/script`,
 `cmd/hark-worktree/testdata/script`, `cmd/hark-schedule/testdata/script`,
 `cmd/hark-titler/e2e_test.go`, `cmd/hark-compactor/e2e_test.go`, `release/testdata/script`) and by
 each command's `--help`, which is complete. Planned work is in GitHub issues
@@ -46,7 +46,7 @@ each command's `--help`, which is complete. Planned work is in GitHub issues
  human / script / UI / other agent
           │  hark CLI  or  curl
           ▼
- ┌───────────────── hark server run ──────────────────┐
+ ┌───────────────── hark-server run ──────────────────┐
  │ HTTP API (Unix socket, TCP)     SSE streams        │
  │ command handlers (Parse → Decide → Append)         │
  │ event store (SQLite) → in-process broadcast        │
@@ -59,7 +59,7 @@ each command's `--help`, which is complete. Planned work is in GitHub issues
  ┌──────────── hark-claude (one per session) ─────────┐
  │ Runtime: Claude Code (one `claude`),               │
  │   bash served to it over its control channel (MCP) │
- │ bash: middleware chain → hark mw exec              │
+ │ bash: middleware chain → hark-server mw exec       │
  └────────────────────────────────────────────────────┘
 ```
 
@@ -72,13 +72,14 @@ manager has a session's turns run by its runner, a process of its own. Which
 program that is follows from the session's runtime: for Claude Code it is
 `hark-claude`, about which the server knows only its name. That starts
 `claude`, which runs the agent loop and calls hark's one tool, `bash`. The
-runner runs each call through the middleware chain, with `hark mw exec`
-innermost, and sends the server a record of everything that happens. The MCP
-client connections are planned.
+runner runs each call through the middleware chain, with
+`hark-server mw exec` innermost, and sends the server a record of everything that
+happens. The MCP client connections are planned.
 
 | Area | Where |
 |---|---|
 | The CLI and its help | `cmd/hark` |
+| The program that is the server, and runs its commands | `cmd/hark-server` |
 | HTTP API, SSE, socket and TCP, auth, the token credential | `server`, `config`, `client` |
 | The requests and headers that the server and its clients share, the fields that clients read of its answers and events, and what of all that may change | `api` |
 | What the server answers on every route, each type of event as it sends it, and what the clients request, as recordings that tests hold both to | `api/recorded` |
@@ -90,8 +91,8 @@ client connections are planned.
 | What a server and a runner send each other, its rules and its version; what past versions said | `runner/protocol`, `runner/protocol/conversations` |
 | What a runner is made of, for any program that is one: a turn as it runs it, and what a runtime is | `runner`; the server's side is in `loop`, and it starts one in `server` |
 | `hark-claude`, the runner of sessions on Claude Code: its settings (`claude.toml`, next to `hark.toml`), how it launches `claude` | `claude`, `cmd/hark-claude` |
-| The scripted runtime, for tests, which is in `hark` itself (`hark runner`) | `runtimes/scripted` |
-| The bash tool, middleware, `hark mw exec`, `hark mw run`, the environment of commands | `runner/bash` |
+| The scripted runtime, for tests, which is in the server's own program (`hark-server runner`) | `runtimes/scripted` |
+| The bash tool, middleware, `hark-server mw exec`, `hark-server mw run`, the environment of commands | `runner/bash` |
 | The processes, process groups and cgroup that the server ends | `processes` |
 | The base prompt, instruction files, skills, the system prompt and its template (`system-prompt.md` next to `hark.toml`) | `prompt` |
 | `hark.toml`, the server's settings; the other programs each read a file of their own next to it | `config` |
@@ -108,13 +109,13 @@ client connections are planned.
 | Test helpers of all others: a server in a program of its own, and how to start it | `client/clienttest`, `harktest/testserver` |
 | The fake `claude`, a `hark-claude` that finds no other, and the end-to-end tests with them | `claude/claudetest` |
 
-### Language and binary
+### Language and binaries
 
-- Go. One binary is both client and server.
+- Go. The CLI and the server are two programs, `hark` and `hark-server`. The CLI talks to the
+  server only through the API, so it also works alone, for a server on another machine.
 - Fast CLI startup matters, because agents call `hark` constantly.
-- `hark` never links a TUI or markdown library, so it stays fast to start.
-  The TUI is a separate binary, `hark-tui`, run as `hark tui`. A test
-  checks that `hark`'s dependencies include neither. `hark-worktree`, run as
+- `hark` links nothing but `client`, `api` and the standard library, so it stays fast to start.
+  The TUI is a separate binary, `hark-tui`, run as `hark tui`. `hark-worktree`, run as
   `hark worktree`, is another separate binary, and so are `hark-schedule`,
   `hark-titler`, `hark-compactor`, `hark-claude` and `hark-claude-compact`.
 - `api` is what the server and every client share, and uses only the standard
@@ -123,11 +124,10 @@ client connections are planned.
   `client/conversation`, and their tests on `client/clienttest`, which use only
   `api` and the standard library: no server code and no UI. `hark-tui` uses nothing else from hark, `hark-titler` and
   `hark-compactor` only `api` and `client`, and `hark-worktree` nothing at all.
-  The server's code is in the `hark` binary, but the commands that call it use only
-  `api` and `client`, and the server uses `client` only in its tests.
+  The server uses `client` only in its tests.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't
-  mention it, and `hark` links none of `claude`. Its name is in
-  `cmd/hark/server_run.go` alone. `hark-claude` and `hark-claude-compact` use only
+  mention it, and `hark-server` links none of `claude`. Its name is in
+  `cmd/hark-server/run.go` alone. `hark-claude` and `hark-claude-compact` use only
   `runner`, `client` and `api` of hark, and `runner` uses only the standard
   library, so each can move to a project of its own.
 - `cmd/hark/boundaries_test.go` holds these rules.
@@ -170,8 +170,7 @@ A test holds this (`claude`).
 - The CLI is a thin HTTP client. `curl` and the CLI are interchangeable.
 - CLI output is JSON only. Errors go to stderr as `error: …` with exit 1, or
   exit 2 for usage errors.
-- The exceptions: `--help`, the middleware protocol of `hark mw exec` and
-  `hark mw run`, `hark context add` and `hark skill add`, whose text is read
+- The exceptions: `--help`, `hark context add` and `hark skill add`, whose text is read
   by the agent, and external commands (`hark-<name>` on PATH, run as
   `hark <name>`), whose output is their own.
 - A human-readable view is a program built on top.
@@ -335,7 +334,7 @@ the network. It covers:
 1. sessions on the scripted runtime (`session new --runtime scripted
    --script FILE`);
 2. command logic, as pure unit tests;
-3. end-to-end CLI tests with testscript, in `cmd/hark/testdata/script`,
+3. end-to-end CLI tests with testscript, in `cmd/hark-server/testdata/script`, `cmd/hark/testdata/script`,
    `claude/claudetest/testdata/script` and `cmd/hark-worktree/testdata/script`;
 4. middleware tests;
 5. the Claude Code adapter against a fake `claude` (`claude/claudetest`);
@@ -349,10 +348,10 @@ the network. It covers:
 Opt-in: a local model (`./check -tags local ./claude/claudetest`) and live Claude
 (`-tags live`).
 
-The server's own tests start no other project's program. The tests of the
+The server's own tests start `hark`, and no other project's program. The tests of the
 others start the server, as they would be tested only against an imitation
 otherwise, but never link it: they start `testserver` with `client/clienttest`.
-A test may start only programs that are nearer to the server than its own.
+But for `hark`, a test may start only programs that are nearer to the server than its own.
 
 ## Terms
 
@@ -371,7 +370,7 @@ A test may start only programs that are nearer to the server than its own.
   `hark session fork`; the other one is its **original**, and the **fork point**
   the last position of the log that they share.
 - A **runner** is the process that holds one session's runtime and runs its
-  commands: `hark-claude`, or `hark runner` for the scripted runtime. The
+  commands: `hark-claude`, or `hark-server runner` for the scripted runtime. The
   server starts it for a turn and stops it once the session has been idle for
   a while. Its **start** is what it is given on its stdin, an **order** what
   the server sends it from then on, a **record** what it sends back. The next

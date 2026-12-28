@@ -90,7 +90,7 @@ func TestOnlyOutsideASessionIsStartingAServerSuggested(t *testing.T) {
 	socket := filepath.Join(t.TempDir(), "s.sock")
 	for token, want := range map[string]string{
 		"token": "no hark server at " + socket + ": none came back within 60 seconds, and starting one is up to the user",
-		"":      "no hark server at " + socket + " (start one with: hark server run)",
+		"":      "no hark server at " + socket + " (start one with: hark-server run)",
 	} {
 		synctest.Test(t, func(t *testing.T) {
 			c, err := New(socket, "", token, "")

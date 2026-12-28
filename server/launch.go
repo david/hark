@@ -36,7 +36,7 @@ func (cfg Config) launch(start protocol.Start, started func(processes.ProcessID)
 // itself is the program that this process runs, even if its file has been replaced since.
 const itself = "/proc/self/exe"
 
-// runnerProgram looks for the runtime's program next to hark alone. On PATH, a server that is only tried out could find
+// runnerProgram looks for the runtime's program next to hark-server alone. On PATH, a server that is only tried out could find
 // the installed one, and run the user's sessions and accounts with it. It looks anew each time, so a program that was
 // missing, or replaced by an update, needs no restart.
 func (cfg Config) runnerProgram(runtime string) (string, error) {
@@ -50,7 +50,7 @@ func (cfg Config) runnerProgram(runtime string) (string, error) {
 	}
 	dir := filepath.Dir(cfg.HarkPath)
 	if _, err := os.Stat(filepath.Join(dir, program)); err != nil {
-		return "", fmt.Errorf("%s, which runs sessions on the %s runtime, isn't next to hark in %s: install it there", program, name, dir)
+		return "", fmt.Errorf("%s, which runs sessions on the %s runtime, isn't next to hark-server in %s: install it there", program, name, dir)
 	}
 	return filepath.Join(dir, program), nil
 }
@@ -69,7 +69,7 @@ func launchRunner(program string, start protocol.Start, env []string, log *os.Fi
 	}
 	cmd := exec.Command(program, protocol.Command)
 	if program == itself {
-		cmd.Args[0] = "hark"
+		cmd.Args[0] = "hark-server"
 	}
 	for _, entry := range env {
 		if !strings.HasPrefix(entry, "HARK_SERVER_TOKEN=") {

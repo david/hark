@@ -1,18 +1,18 @@
-# hark mw exec runs a request with its env and stdin, and prints the response; a
+# hark-server mw exec runs a request with its env and stdin, and prints the response; a
 # failing command still exits 0.
 stdin env-stdin.json
-exec hark mw exec
+exec hark-server mw exec
 cmp stdout env-stdin.want
 
 # Without --max-output nothing is cut.
 stdin two-mib.json
-exec hark mw exec
+exec hark-server mw exec
 stdout '^\{"exitCode":0,"stdout":"BEGINa+END","stderr":""\}$'
 ! stdout truncated
 
 # Up to the limit a stream comes back unchanged.
 stdin one-mib.json
-exec hark mw exec --max-output 1MiB --spill-dir $WORK/spill
+exec hark-server mw exec --max-output 1MiB --spill-dir $WORK/spill
 stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
 ! stdout truncated
 ! exists $WORK/spill
@@ -20,39 +20,39 @@ stdout '^\{"exitCode":0,"stdout":"a+","stderr":""\}$'
 # Past it, a stream keeps its start and its end, with a pointer to the whole
 # stream between them.
 stdin two-mib.json
-exec hark mw exec --max-output 1MiB --spill-dir $WORK/spill
+exec hark-server mw exec --max-output 1MiB --spill-dir $WORK/spill
 stdout '^\{"exitCode":0,"stdout":"BEGINa+\\n\[truncated: 1 MiB cut of 2 MiB total, full output at '$WORK'/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\na+END","stderr":""\}$'
 exec sh -c 'cat spill/stdout-*.txt | wc -c; stat -c %a spill/stdout-*.txt'
 stdout '^2097160\n600\n$'
 
 # The cut never splits a character; without --spill-dir the marker has no path.
 stdin utf8.json
-exec hark mw exec --max-output 4
+exec hark-server mw exec --max-output 4
 cmp stdout utf8.want
 
 # Invalid UTF-8 becomes U+FFFD; a signal death is 128+signal.
 stdin bad-utf8.json
-exec hark mw exec
+exec hark-server mw exec
 cmp stdout bad-utf8.want
 stdin signal.json
-exec hark mw exec
+exec hark-server mw exec
 stdout '^\{"exitCode":143,'
 
 # A malformed request or size is an error.
 stdin unknown-member.json
-! exec hark mw exec
+! exec hark-server mw exec
 stderr '^error: invalid request: .*unknown object member name "cmd"'
 stdin blank.json
-! exec hark mw exec
+! exec hark-server mw exec
 stderr '^error: invalid request: the command is blank$'
 stdin not-json.txt
-! exec hark mw exec
+! exec hark-server mw exec
 stderr '^error: invalid request: '
 stdin env-stdin.json
-! exec hark mw exec --max-output 1MB
+! exec hark-server mw exec --max-output 1MB
 stderr '^error: invalid size "1MB": want a number of bytes, optionally followed by B, KiB, MiB or GiB$'
 stdin env-stdin.json
-! exec hark mw exec --max-output 0
+! exec hark-server mw exec --max-output 0
 stderr '^error: size "0" is not positive$'
 
 -- env-stdin.json --

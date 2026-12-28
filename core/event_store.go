@@ -91,7 +91,7 @@ func (s *EventStore) Do(ctx context.Context, write func(context.Context, *Querie
 // Queries reads what isn't an event.
 func (s *EventStore) Queries() *Queries { return New(s.db) }
 
-// Changed is correct only while this process is the database's only writer; hark server run refuses a live socket for that.
+// Changed is correct only while this process is the database's only writer; the server refuses a live socket for that.
 func (s *EventStore) Changed() <-chan struct{} {
 	return s.notify.Wait()
 }

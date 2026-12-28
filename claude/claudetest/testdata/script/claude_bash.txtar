@@ -1,4 +1,4 @@
-# Claude's bash goes through hark: it's recorded, runs through hark mw exec, and
+# Claude's bash goes through hark: it's recorded, runs through hark-server mw exec, and
 # Claude gets the result as JSON.
 claude-script echo bash_env bash_invalid echo
 server start

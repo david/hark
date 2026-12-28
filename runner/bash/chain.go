@@ -1,4 +1,4 @@
-// Package bash is how hark runs a command: through the middleware, with hark mw exec innermost.
+// Package bash is how hark runs a command: through the middleware, with hark-server mw exec innermost.
 package bash
 
 import (

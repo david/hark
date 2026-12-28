@@ -1,24 +1,24 @@
 # Sessions on Claude Code run in a program of its own, hark-claude. Without it
 # their turns fail and say so; once it is there, the next message works without a
-# restart. The server looks for it next to hark alone, not on PATH, where a
+# restart. The server looks for it next to hark-server alone, not on PATH, where a
 # server that is tried out could find the installed one. It finds it also after
-# an update has replaced hark, whose file is then not the one that runs.
+# an update has replaced hark-server, whose file is then not the one that runs.
 env CLAUDE_CONFIG_DIR=$WORK/claude-config
 claude-script reply reply_resumed
 exec mkdir bin elsewhere
-exec cp -L $HARK_BIN/hark $HARK_BIN/claude bin/
+exec cp -L $HARK_BIN/hark-server $HARK_BIN/claude bin/
 exec cp -L $HARK_BIN/hark-claude elsewhere/
 env PATH=$WORK/elsewhere:$PATH
-exec sh -c 'echo $$ > server.pid; exec $WORK/bin/hark server run --config hark.toml --db $WORK/hark.db 2> log' &serve&
+exec sh -c 'echo $$ > server.pid; exec $WORK/bin/hark-server run --config hark.toml --db $WORK/hark.db 2> log' &serve&
 ready $WORK/hark.sock
 grep 'level=WARN msg="sessions on this runtime will fail until its program is installed" runtime=claude-code error="hark-claude, ' log
 exec sh -c 'hark session new | jq -r .sessionId > id'
 exec sh say.sh hello
-stdout '^\["starting the session''s process failed: hark-claude, which runs sessions on the claude-code runtime, isn''t next to hark in .*/bin: install it there"\]$'
+stdout '^\["starting the session''s process failed: hark-claude, which runs sessions on the claude-code runtime, isn''t next to hark-server in .*/bin: install it there"\]$'
 
-exec sh -c 'rm bin/hark && cp -L $HARK_BIN/hark $HARK_BIN/hark-claude bin/'
+exec sh -c 'rm bin/hark-server && cp -L $HARK_BIN/hark-server $HARK_BIN/hark-claude bin/'
 exec sh -c 'readlink /proc/$(cat server.pid)/exe'
-stdout '/bin/hark \(deleted\)$'
+stdout '/bin/hark-server \(deleted\)$'
 exec sh say.sh again
 stdout '^\[\]$'
 exec sh -c 'hark message read --session $(cat id) --last'

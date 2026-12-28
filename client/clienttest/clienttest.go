@@ -24,7 +24,7 @@ const BinVariable = "HARK_TEST_BIN"
 
 // programs are all wanted, also by a test that starts only some: what is missing here would be looked for on PATH, which
 // may have the real one.
-var programs = []string{"testserver", "hark", "hark-claude", "hark-claude-compact", "claude"}
+var programs = []string{"testserver", "hark", "hark-server", "hark-claude", "hark-claude-compact", "claude"}
 
 // Bin returns the directory of the programs that tests start. Without them the test fails.
 func Bin(t testing.TB) string {
@@ -124,7 +124,7 @@ type Reply struct {
 	Error string
 	// URL is where the server listens on TCP.
 	URL string
-	// Hark is the hark that the server's sessions run.
+	// Hark is the hark-server that runs the sessions' commands.
 	Hark string
 	Rows [][]string
 	Text string

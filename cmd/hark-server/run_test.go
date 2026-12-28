@@ -16,7 +16,7 @@ var promptCommand = regexp.MustCompile("(?m)^- `hark ([a-z]+)( .*)`\n  (.*)$")
 // The server has its own copy of these commands, which are another program's.
 func TestTheSystemPromptHasTheCommandsAsTheirHelpDoes(t *testing.T) {
 	if !strings.HasSuffix(basePrompt().String(), "\n\n"+prompt.Commands) {
-		t.Error("hark server run's base prompt doesn't end with the commands")
+		t.Error("hark-server run's base prompt doesn't end with the commands")
 	}
 	listed := promptCommand.FindAllStringSubmatch(prompt.Commands, -1)
 	if len(listed) != strings.Count(prompt.Commands, "\n- ") || len(listed) == 0 {

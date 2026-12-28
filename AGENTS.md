@@ -62,7 +62,7 @@ Skills (load one with `hark skill add NAME`):
     ./check              # vet, gofmt, build, and every test with -race
     ./check ./cmd/hark-tui -run Resume    # go test -race with these arguments alone
     go generate ./...    # sqlc; commit the output, then git status is clean
-    ./check ./cmd/hark -run 'TestScript/<name>' [-update]
+    ./check ./cmd/hark-server -run 'TestScript/<name>' [-update]
 
 - Tests of the programs around the server start programs, which `./check` builds
   first. A plain `go test` doesn't, so those tests fail and say so.
@@ -76,7 +76,7 @@ Skills (load one with `hark skill add NAME`):
   place, never with a new version, and the same change adds a migration that
   rewrites the stored events.
 - To try hark by hand, run a server private to your worktree:
-  `hark server run --config /dev/null --socket .hark/s.sock --db .hark/hark.db`,
+  `hark-server run --config /dev/null --socket .hark/s.sock --db .hark/hark.db`,
   with `HARK_SERVER=$PWD/.hark/s.sock`. `--config /dev/null` keeps it off the
   user's `hark.toml`, whose `listen` address their own server uses, and off their `claude.toml`. Keep its socket in the worktree's
   `.hark/`, never in a scratchpad, whose paths are too long for a socket.
@@ -90,7 +90,7 @@ Skills (load one with `hark skill add NAME`):
   database, or with `CLAUDE_CONFIG_DIR` set to an empty directory.
 - Build all the programs with `go build -o .hark/ ./cmd/...`, never into the
   worktree's root: a server runs its sessions with the `hark-claude` next to its
-  `hark`, not with the installed one.
+  `hark-server`, not with the installed one.
 - Run `git status` before each commit: `git commit -a` skips new files.
 
 ## Releases
@@ -127,7 +127,8 @@ Other workers run tests at the same time:
 - Never put a proxy in front of Anthropic's API or rewrite Claude Code's
   requests. Never run live tests, or anything else that uses the user's Claude
   subscription, unless the user asks.
-- End-to-end tests are testscripts in `cmd/hark/testdata/script`, and those that
+- End-to-end tests are testscripts in `cmd/hark-server/testdata/script`, those of the CLI alone in
+  `cmd/hark/testdata/script`, and those that
   need Claude Code, or the fake one, in `claude/claudetest/testdata/script`.
 - Stop a hung test by its PID, never with `pkill -f`: the pattern can match
   your own shell.

@@ -27,7 +27,7 @@ func (c command) synopsis() string {
 	return strings.TrimSpace("hark " + c.name + " " + c.args)
 }
 
-var commands = []command{serverRunCommand, serverVersionCommand, sessionNewCommand, sessionForkCommand, sessionListCommand, sessionShowCommand, sessionTitleCommand, sessionCompactCommand, sessionHistoryCommand, sessionInterruptCommand, sessionKillCommand, sessionArchiveCommand, sessionUnarchiveCommand, sessionSubscribeCommand, sessionUnsubscribeCommand, messageSendCommand, messageReadCommand, contextAddCommand, contextReplaceCommand, contextCommand, skillAddCommand, skillReadCommand, eventsAppendCommand, eventsCommand, runCommand, mwRunCommand, execCommand, runnerCommand}
+var commands = []command{serverVersionCommand, sessionNewCommand, sessionForkCommand, sessionListCommand, sessionShowCommand, sessionTitleCommand, sessionCompactCommand, sessionHistoryCommand, sessionInterruptCommand, sessionKillCommand, sessionArchiveCommand, sessionUnarchiveCommand, sessionSubscribeCommand, sessionUnsubscribeCommand, messageSendCommand, messageReadCommand, contextAddCommand, contextReplaceCommand, contextCommand, skillAddCommand, skillReadCommand, eventsAppendCommand, eventsCommand, runCommand}
 
 type usageError struct{ err error }
 

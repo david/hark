@@ -21,7 +21,7 @@ import (
 
 func main() {
 	// A server starts itself to run a session on the scripted runtime.
-	if os.Args[0] == "hark" {
+	if os.Args[0] == "hark-server" {
 		servertest.HarkExec()
 		return
 	}

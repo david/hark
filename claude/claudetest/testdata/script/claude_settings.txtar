@@ -6,7 +6,7 @@ env CLAUDE_CONFIG_DIR=$WORK/claude-config
 env HOME=$WORK
 claude-script reply crash reply_resumed
 cp env.toml claude.toml
-exec sh -c 'exec hark server run --config hark.toml --db $WORK/hark.db 2> log' &serve&
+exec sh -c 'exec hark-server run --config hark.toml --db $WORK/hark.db 2> log' &serve&
 ready $WORK/hark.sock
 exec sh -c 'hark session new | jq -r .sessionId > id'
 exec sh -c 'hark session new --runtime scripted --script script.txt | jq -r .sessionId > scripted'

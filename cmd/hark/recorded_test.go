@@ -108,9 +108,6 @@ func TestTheCommandsRequestsAreAsRecorded(t *testing.T) {
 
 	recorded.Check(t, recordings, recorded.CLIRequestsFile, *update, got)
 	for _, cmd := range commands {
-		if slices.Contains([]string{"server run", "mw run", "mw exec", "runner"}, cmd.name) {
-			continue
-		}
 		if !slices.ContainsFunc(got, func(s recorded.Sent) bool {
 			return strings.HasPrefix(strings.TrimPrefix(s.By, inSession)+" ", "hark "+cmd.name+" ")
 		}) {

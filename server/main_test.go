@@ -11,5 +11,5 @@ import (
 
 func TestMain(m *testing.M) {
 	clienttest.NoRaceExitSleep()
-	testscript.Main(m, map[string]func(){"hark": servertest.HarkExec})
+	testscript.Main(m, map[string]func(){"hark-server": servertest.HarkExec})
 }

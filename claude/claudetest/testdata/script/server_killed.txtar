@@ -24,7 +24,7 @@ wait again
 
 -- server.sh --
 echo $$ > server.pid
-exec hark server run --config hark.toml --db $WORK/hark.db 2>> server.log
+exec hark-server run --config hark.toml --db $WORK/hark.db 2>> server.log
 -- hark.toml --
 -- script.txt --
 bash {"command":"echo $$ > command.pid; while true; do sleep 0.1; done","description":"Run until it is killed"}

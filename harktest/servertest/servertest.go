@@ -15,15 +15,15 @@ import (
 )
 
 func Config(dir string, newID func() uuid.UUID, now func() time.Time) server.Config {
-	if os.Args[0] == "hark" {
-		panic("this test's server started the tests themselves to run a session; its TestMain must have HarkExec as hark")
+	if os.Args[0] == "hark-server" {
+		panic("this test's server started the tests themselves to run a session; its TestMain must have HarkExec as hark-server")
 	}
 	claudeCode, _ := events.ParseRuntimeName("claude-code")
 	scriptedName, _ := events.ParseRuntimeName("scripted")
 	opus, _ := events.ParseModelName("opus")
 	scriptedModel, _ := events.ParseModelName("scripted")
 	base, _ := events.ParseSystemPrompt("test base prompt")
-	hark, _ := exec.LookPath("hark")
+	hark, _ := exec.LookPath("hark-server")
 	return server.Config{
 		Version:        server.Version{Version: "v0.1.0-test", Commit: "0123abc"},
 		Home:           filepath.Join(dir, "home"),

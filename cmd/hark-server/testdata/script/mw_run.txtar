@@ -1,30 +1,30 @@
-# hark mw run runs the configured chain here, around hark mw exec.
+# hark-server mw run runs the configured chain here, around hark-server mw exec.
 env XDG_CONFIG_HOME=$WORK/config
 mkdir config/hark
 cp upper.toml config/hark/hark.toml
 chmod 755 shout.sh
 stdin request.json
-exec hark mw run
+exec hark-server mw run
 cmp stdout upper.want
 
 # Programs given as arguments replace the configured chain.
 stdin request.json
-exec hark mw run ./shout.sh
+exec hark-server mw run ./shout.sh
 cmp stdout shout.want
 
 # --max-output and --config apply as they would on the server.
 stdin request.json
-exec hark mw run --max-output 3 ./shout.sh
+exec hark-server mw run --max-output 3 ./shout.sh
 cmp stdout cut.want
 stdin request.json
-exec hark mw run --config cut.toml
+exec hark-server mw run --config cut.toml
 cmp stdout cut-upper.want
 
 # A broken chain prints the failed call the agent would get.
 stdin request.json
-exec hark mw run ./missing.sh
+exec hark-server mw run ./missing.sh
 stdout '^\{"exitCode":126,"stdout":"","stderr":"hark: middleware chain failed: '
-! exec hark mw run --config nope.toml
+! exec hark-server mw run --config nope.toml
 stderr '^error: nope.toml: open nope.toml: no such file or directory$'
 
 -- request.json --

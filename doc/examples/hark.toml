@@ -14,7 +14,7 @@
 # A flag given to the server wins over this file, and so does HARK_SERVER in its
 # environment over socket. Paths are absolute; ~ is not expanded.
 
-# hark server run --help has the details of [server].
+# hark-server run --help has the details of [server].
 [server]
 # Also serve other machines on this address (example; by default only the
 # socket). It needs the server token as a systemd credential, which takes
@@ -35,7 +35,7 @@
 
 [bash]
 # Programs wrapped around each bash call, outermost first (example; none by
-# default). hark mw run --help has the details.
+# default). hark-server mw run --help has the details.
 #middleware = [{ sh = 'tee -a /tmp/hark-audit.jsonl | "$@"' }, "my-guard"]
 # A longer output stream is cut to this size, keeping its start and end.
 #max-output = "30KiB"

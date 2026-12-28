@@ -174,7 +174,7 @@ func (c *Client) send(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("no hark server at %s: none came back within %d seconds, and starting one is up to the user", c.server, int(sessionPatience.Seconds()))
 	}
 	if unreached(err) {
-		return nil, fmt.Errorf("no hark server at %s (start one with: hark server run)", c.server)
+		return nil, fmt.Errorf("no hark server at %s (start one with: hark-server run)", c.server)
 	}
 	if err != nil && req.Method != http.MethodGet && req.Context().Err() == nil {
 		return nil, fmt.Errorf("the connection to the hark server broke, so this may have been done or not; look before you try again: %w", err)

@@ -20,7 +20,7 @@ var runnerCommand = command{
 		}
 		// The server starts it as /proc/self/exe, and it would be listed as "exe".
 		os.WriteFile("/proc/self/comm", []byte("hark-runner"), 0)
-		return runner.Main("hark", scripted.Open, os.Stdin, os.Stderr)
+		return runner.Main("hark-server", scripted.Open, os.Stdin, os.Stderr)
 	},
 	hidden: true,
 }

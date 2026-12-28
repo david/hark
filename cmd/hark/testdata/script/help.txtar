@@ -16,10 +16,6 @@ cmp stderr help.txt
 stderr '^error: unknown command "nope"$'
 stderr '^Next: hark GROUP --help'
 
-# hark serve was renamed hark server run, with no alias.
-! exec hark serve
-stderr '^error: unknown command "serve"$'
-
 # A group lists its commands, each with its synopsis and a line for its output
 # and when to use it.
 exec hark session --help
@@ -33,8 +29,12 @@ stderr '^error: unknown command "session nope"$'
 stderr '^hark session: '
 stderr '^hark session new '
 
-exec hark mw --help
-cmp stdout mw.txt
+# The server is a program of its own, and so is what runs its commands.
+! exec hark server run
+stderr '^error: unknown command "server run"$'
+stderr '^hark server: .* as hark-server'
+! exec hark mw run
+stderr '^error: unknown command "mw run"$'
 
 # A command's own help has the whole contract.
 exec hark session new --help
@@ -93,8 +93,7 @@ events    a session's raw event log, or every session's; --follow for live; even
 run       run a command once a session's turn has ended, such as one that forks yourself
 context   what a new session in DIR would load; context add FILE: load a file, get its changes; context replace: give a session a summary in place of its history
 skill     skill add NAME: load a skill's instructions
-mw        try bash middleware; mw exec is the innermost step the server runs
-server    server run: the user starts it (systemd), agents don't; server version: the running one's (hark --version: this program's)
+server    server version: the running server's (hark --version: this program's); the user starts it, as hark-server, agents don't
 
 External (hark NAME runs hark-NAME from PATH; hark NAME --help):
   claude    run sessions on Claude Code. Only the hark server starts it, one for each session
@@ -147,12 +146,3 @@ hark session subscribe ID [EVENTS]
 
 hark session unsubscribe ID
     → {"unsubscribed"}. From a session: stop getting ID's events, a child's turn ends included.
--- mw.txt --
-hark mw: try bash middleware; mw exec is the innermost step the server runs
-Next: hark mw CMD --help has a command's flags, output and edge cases.
-
-hark mw run [--config FILE] [--max-output SIZE] [--spill-dir DIR] [MW...] < request.json
-    → {"exitCode","stdout","stderr"}. Try a bash request through a middleware chain, as the server would run it.
-
-hark mw exec [--max-output SIZE] [--spill-dir DIR] < request.json
-    → {"exitCode","stdout","stderr"}. Run a bash request: the innermost step of every chain. The server runs it; agents rarely do.

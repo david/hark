@@ -1,7 +1,7 @@
 # Relative --socket and --db are made absolute, so an agent's bash in another
 # directory still reaches the server and spills next to the database.
 mkdir sub
-exec hark server run --socket rel.sock --db state/hark.db &rel&
+exec hark-server run --socket rel.sock --db state/hark.db &rel&
 ready $WORK/rel.sock
 env HARK_SERVER=$WORK/rel.sock
 exec sh run-turn.sh

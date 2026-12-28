@@ -22,7 +22,7 @@ wait one
 
 -- server.sh --
 echo $$ > $2.pid
-HARK_SERVER=$1 exec hark server run --config hark.toml --db $2 2>> $2.log
+HARK_SERVER=$1 exec hark-server run --config hark.toml --db $2 2>> $2.log
 -- hark.toml --
 -- turns.txt --
 bash {"command":"echo $$ > pid; until test -e go; do sleep 0.01; done","description":"Wait"}

@@ -1,5 +1,5 @@
 # A database that a newer hark has used is refused at once and left as it was.
-exec hark server run --db $WORK/state/hark.db &serve&
+exec hark-server run --db $WORK/state/hark.db &serve&
 ready $WORK/hark.sock
 exec hark session new
 kill -INT serve
@@ -8,7 +8,7 @@ sql state/hark.db 'INSERT INTO goose_db_version (version_id, is_applied) VALUES 
 sqlq state/hark.db 'SELECT count(*), max(position) FROM events'
 cp stdout events-before
 
-! exec hark server run --db $WORK/state/hark.db
+! exec hark-server run --db $WORK/state/hark.db
 stderr '^error: the database .*/state/hark\.db is at version 999, but this hark only knows versions up to [0-9]+: a newer hark has used it\. Install that hark or a newer one$'
 ! exists $WORK/hark.sock
 sqlq state/hark.db 'SELECT count(*), max(position) FROM events'

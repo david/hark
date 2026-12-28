@@ -72,7 +72,7 @@ echo $HARK_BIN/claude > fake/program
 exec env -i HOME=$WORK/home PATH=$WORK/bin:$HARK_BIN:/usr/bin:/bin FAKE_CLAUDE_DIR=$WORK/fake GORACE=atexit_sleep_ms=0 \
   FROM_THE_SERVER=1 LANG=C.UTF-8 PWD=/x OLDPWD=/y SHLVL=3 _=/z HARK_CLIENT=c HARK_SESSION_ID=s HARK_SESSION_TOKEN=t \
   CLAUDE_CODE_SIMPLE=1 CLAUDE_CODE_EFFORT_LEVEL=max MCP_TOOL_TIMEOUT=5 CLAUDE_CODE_ENTRYPOINT=cli \
-  $HARK_BIN/hark server run --config $WORK/settings/hark.toml --socket $HARK_SERVER --db $WORK/hark.db
+  $HARK_BIN/hark-server run --config $WORK/settings/hark.toml --socket $HARK_SERVER --db $WORK/hark.db
 -- say.sh --
 # say.sh SESSION TEXT sends a message, and waits until its turn has ended.
 id=$(cat $1)

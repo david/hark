@@ -74,7 +74,7 @@ func (replier) Interrupt(context.Context) error { return nil }
 
 func (replier) Close() error { return nil }
 
-// runTurn runs a turn with the command, which the shell snippet runs in place of hark mw exec.
+// runTurn runs a turn with the command, which the shell snippet runs in place of hark-server mw exec.
 func runTurn(t *testing.T, command, snippet string, answer func(protocol.Record) error) (protocol.Outcome, error) {
 	t.Helper()
 	server := &fakeServer{turn: protocol.Turn{Input: protocol.TurnInput{TurnID: "t", TurnNumber: 1}}, answer: answer, ended: make(chan protocol.Outcome, 1)}

@@ -14,7 +14,7 @@ import (
 
 // An update replaces the units, so a setting in one would be lost: settings go in hark.toml.
 func TestTheExampleUnitsHoldNoSettings(t *testing.T) {
-	for name, command := range map[string]string{"hark": "hark server run", "hark-compactor": "hark-compactor", "hark-titler": "hark-titler"} {
+	for name, command := range map[string]string{"hark": "hark-server run", "hark-compactor": "hark-compactor", "hark-titler": "hark-titler"} {
 		data, err := os.ReadFile("../../doc/examples/" + name + ".service")
 		if err != nil {
 			t.Fatal(err)
@@ -32,7 +32,7 @@ func TestTheExampleFileHasTheServersDefaultModelAndEffort(t *testing.T) {
 	}
 	fs := flag.NewFlagSet("", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	if err := serverRun(fs, []string{"--help"}, io.Discard); err != errHelp {
+	if err := runServer(fs, []string{"--help"}, io.Discard); err != errHelp {
 		t.Fatal(err)
 	}
 	if got.Server.Model != fs.Lookup("model").DefValue || got.Server.Effort != fs.Lookup("effort").DefValue {

@@ -10,7 +10,7 @@ is. It may change in any way at any time, and there is no promise of support.
 
 ## Example
 
-With the server running (`hark server run`):
+With the server running (`hark-server run`):
 
 ```sh
 id=$(hark session new --title "Explain the tests" --cwd ~/code/app | jq -r .sessionId)

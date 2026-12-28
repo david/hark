@@ -225,7 +225,7 @@ func given() (at claude.Place, maxOutput int64, err error) {
 }
 
 func holdsHark(dir string) bool {
-	info, err := os.Stat(filepath.Join(dir, "hark"))
+	info, err := os.Stat(filepath.Join(dir, "hark-server"))
 	return err == nil && info.Mode().IsRegular() && info.Mode()&0o111 != 0
 }
 

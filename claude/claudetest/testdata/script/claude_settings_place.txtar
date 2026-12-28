@@ -32,7 +32,7 @@ path = " "
 -- empty/hark.toml --
 [server]
 -- serve.sh --
-exec hark server run ${1:+--config "$1"} --db $WORK/hark.db
+exec hark-server run ${1:+--config "$1"} --db $WORK/hark.db
 -- new.sh --
 hark session new | jq -r .sessionId > id
 -- say.sh --

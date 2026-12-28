@@ -16,7 +16,7 @@ import (
 // module's path has no /v2.
 var version string
 
-// build is a program's version, as hark --version and the server print it.
+// build is a program's version, as hark --version prints it.
 type build struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`

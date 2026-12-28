@@ -263,7 +263,7 @@ func (r *round) startServer() *exec.Cmd {
 		r.t.Fatal(err)
 	}
 	defer log.Close()
-	cmd := exec.Command(filepath.Join(clienttest.Bin(r.t), "hark"), "server", "run", "--config", filepath.Join(r.dir, "hark.toml"), "--db", filepath.Join(r.dir, "hark.db"))
+	cmd := exec.Command(filepath.Join(clienttest.Bin(r.t), "hark-server"), "run", "--config", filepath.Join(r.dir, "hark.toml"), "--db", filepath.Join(r.dir, "hark.db"))
 	cmd.Env, cmd.Dir, cmd.Stderr = r.env, r.dir, log
 	if err := cmd.Start(); err != nil {
 		r.t.Fatal(err)

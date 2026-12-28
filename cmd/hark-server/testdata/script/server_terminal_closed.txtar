@@ -22,7 +22,7 @@ wait nohup
 
 -- server.sh --
 echo $$ > server.pid
-exec env $1 hark server run --config hark.toml --db $WORK/hark.db 2>> server.log
+exec env $1 hark-server run --config hark.toml --db $WORK/hark.db 2>> server.log
 -- hark.toml --
 -- turn.sh --
 sed "s/NAME/$1/" script.txt > $1.txt

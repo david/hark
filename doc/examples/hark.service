@@ -38,7 +38,7 @@ Type=exec
 Environment=PATH=%h/.local/bin:/usr/bin:/usr/local/bin
 LoadCredentialEncrypted=hark-server-token:%h/.config/hark/server-token.cred
 SetCredential=hark-server-token:\n
-ExecStart=%h/.local/bin/hark server run
+ExecStart=%h/.local/bin/hark-server run
 KillMode=process
 RestartKillSignal=SIGUSR1
 OOMPolicy=continue

@@ -2,13 +2,13 @@
 # it, named after the database file. No backup, no migration.
 
 # A fresh database and a database with nothing pending need no backup.
-exec hark server run --db $WORK/state/events.sqlite &serve&
+exec hark-server run --db $WORK/state/events.sqlite &serve&
 ready $WORK/hark.sock
 kill -INT serve
 wait serve
 exec sh -c 'ls state | grep -c bak || true'
 stdout '^0$'
-exec hark server run --db $WORK/state/events.sqlite &again&
+exec hark-server run --db $WORK/state/events.sqlite &again&
 ready $WORK/hark.sock
 kill -INT again
 wait again
@@ -21,7 +21,7 @@ sql state/events.sqlite 'CREATE TABLE marker (v TEXT)'
 sql state/events.sqlite 'INSERT INTO marker VALUES (''old'')'
 
 # A pending migration is applied after the backup.
-exec hark server run --db $WORK/state/events.sqlite &migrate&
+exec hark-server run --db $WORK/state/events.sqlite &migrate&
 ready $WORK/hark.sock
 kill -INT migrate
 wait migrate

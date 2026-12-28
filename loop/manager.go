@@ -44,6 +44,7 @@ type Config struct {
 	Now         func() time.Time
 	Log         *slog.Logger
 
+	// HarkPath is the program hark-server.
 	HarkPath string
 	Socket   string
 	DataDir  string

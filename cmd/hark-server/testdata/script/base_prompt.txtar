@@ -1,7 +1,7 @@
-# hark server run's built-in prompt: a top-level session gets the commands
+# hark-server run's built-in prompt: a top-level session gets the commands
 # marked for it, generated from the help, and the subagents guidance; a child
 # gets its spawner's rules instead.
-exec hark server run --db $WORK/state/hark.db &serve&
+exec hark-server run --db $WORK/state/hark.db &serve&
 ready $WORK/hark.sock
 
 exec hark context

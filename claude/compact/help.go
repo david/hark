@@ -34,6 +34,7 @@ run's run-ended event. When it fails it exits 1, with the reason on stderr:
 
 It takes its settings from claude.toml, as hark-claude --help describes it, and
 reads them when it runs. Every command that hark run starts is told where the
-server's settings are and its max-output: hark run --help has the variables. It has to be installed next to hark, or on the server's PATH,
-in the same version.
+server's settings are and its max-output: hark run --help has the variables. It
+has to be installed next to hark-server, or on the server's PATH, in the same
+version.
 `

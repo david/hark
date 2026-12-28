@@ -1,4 +1,4 @@
-# hark server run --listen serves the API over TCP to callers with
+# hark-server run --listen serves the API over TCP to callers with
 # HARK_SERVER_TOKEN, as the user. The socket stays, without the token, and
 # sessions use it. A is 01.
 env HARK_SERVER_TOKEN=server-secret

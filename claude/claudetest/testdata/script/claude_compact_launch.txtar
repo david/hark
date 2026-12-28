@@ -14,7 +14,7 @@ exec touch w/compact-go
 cp wrong-claude other-claude/claude
 exec chmod +x other-claude/claude
 env PATH=$PATH:$WORK/other-claude
-exec sh -c 'cd / && exec hark server run --config $WORK/settings/hark.toml --db $WORK/hark.db 2> $WORK/log' &serve&
+exec sh -c 'cd / && exec hark-server run --config $WORK/settings/hark.toml --db $WORK/hark.db 2> $WORK/log' &serve&
 ready $WORK/hark.sock
 exec sh -c 'hark session new --cwd w --model sonnet --effort high --system system | jq -r .sessionId > id'
 exec sh say.sh one

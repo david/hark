@@ -4,15 +4,15 @@ exec hark session new --runtime scripted --script plain.txt
 exec hark session new --runtime scripted --script wrapped.txt
 exec hark session new --runtime scripted --script refused.txt
 
-# Without hark.toml the agent's bash runs straight through hark mw exec, with
+# Without hark.toml the agent's bash runs straight through hark-server mw exec, with
 # the default 30 KiB limit.
 exec hark message send --session 00000000-0000-7000-8000-000000000001 go
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
-stdout '"text":"/[^ "]*/hark mw exec --max-output 30720 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill "'
+stdout '"text":"/[^ "]*/hark-server mw exec --max-output 30720 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill "'
 
 # Middleware wraps it: a side effect, a response transform, and an executable
-# that gets the rest of the chain, ending in hark mw exec with the configured
+# that gets the rest of the chain, ending in hark-server mw exec with the configured
 # limit.
 cp wrapped.toml hark.toml
 chmod 755 args.sh
@@ -26,7 +26,7 @@ stdout '"type":"tool-call-completed.v1".*"stdout":"HELLO\\n"'
 stdout '"type":"assistant-text-appended.v1".*"text":"HELLO\\n"'
 stdout '"stdout":"a+\\n\[truncated: 904 B cut of 4.9 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\na+"'
 exec cat args.txt
-stdout '^/[^ ]*/hark mw exec --max-output 4096 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill$'
+stdout '^/[^ ]*/hark-server mw exec --max-output 4096 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill$'
 
 # A middleware can refuse a command; a chain that crashes or prints something
 # that isn't a response gives the agent a failed call, and the turn goes on.

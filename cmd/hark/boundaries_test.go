@@ -1,13 +1,10 @@
 package main
 
 import (
-	"go/parser"
-	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -30,16 +27,13 @@ func isHark(path string) bool {
 	return path == "hark" || strings.HasPrefix(path, "hark/")
 }
 
-// hark starts on every agent command, so it must not link the TUI and markdown libraries hark tui uses.
-func TestHarkDoesNotLinkTheTUILibraries(t *testing.T) {
-	deps := goList(t, "-deps", ".")
-	for _, dep := range deps {
-		if strings.HasPrefix(dep, "charm.land/") || strings.HasPrefix(dep, "github.com/charmbracelet/") || strings.HasPrefix(dep, "github.com/yuin/goldmark") {
-			t.Errorf("hark depends on %s", dep)
-		}
-	}
-	if !slices.Contains(deps, "hark/client") {
-		t.Errorf("go list -deps didn't list hark/client: %v", deps)
+// hark starts on every agent command, so it links neither the server and its SQLite nor any library for a UI. It is a client
+// like any other, and may be installed without a server.
+func TestTheCLIUsesOnlyTheClientAndTheAPI(t *testing.T) {
+	deps := goList(t, "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "hark/cmd/hark")
+	slices.Sort(deps)
+	if want := []string{"hark/api", "hark/client", "hark/cmd/hark"}; !slices.Equal(deps, want) {
+		t.Errorf("hark depends on %q, want %q", deps, want)
 	}
 }
 
@@ -149,10 +143,10 @@ func TestThePoliciesUseOnlyTheClientPackageAndTheAPI(t *testing.T) {
 
 // Claude Code is one runtime of several, in programs of its own, which are to be able to leave this repository.
 func TestTheServerKnowsNothingOfClaude(t *testing.T) {
-	deps := goList(t, "-deps", ".")
+	deps := goList(t, "-deps", "hark/cmd/hark-server")
 	for _, dep := range deps {
 		if dep == "hark/claude" || strings.HasPrefix(dep, "hark/claude/") {
-			t.Errorf("hark depends on %s", dep)
+			t.Errorf("hark-server depends on %s", dep)
 		}
 	}
 	if !slices.Contains(deps, "hark/server") {
@@ -201,14 +195,15 @@ func TestTheClaudeProgramsUseOnlyTheRunnerKitTheClientAndTheAPI(t *testing.T) {
 }
 
 // The programs around the server are to be able to become projects of their own, with their tests. So a test that needs a
-// server starts one, with clienttest, rather than linking it, and hark's own tests do without the others' programs.
+// server starts one, with clienttest, rather than linking it.
 func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
-	const own = "hark itself"
+	const own = "the server"
 	uses := map[string][]string{
 		"hark/api":                nil,
 		"hark/client":             {"hark/api"},
 		"hark/runner":             nil,
 		"hark/claude":             {"hark/api", "hark/client", "hark/runner"},
+		"hark/cmd/hark":           {"hark/api", "hark/client"},
 		"hark/cmd/hark-tui":       {"hark/api", "hark/client"},
 		"hark/cmd/hark-titler":    {"hark/api", "hark/client"},
 		"hark/cmd/hark-compactor": {"hark/api", "hark/client"},
@@ -254,62 +249,15 @@ func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 	}
 }
 
-// serverFiles are the server itself, and what it starts. All else in hark's binary is a thin client of it.
-var serverFiles = []string{"server_run.go", "runner.go", "mw.go", "exec.go"}
-
-func importsOf(t *testing.T, file string) []string {
-	t.Helper()
-	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var paths []string
-	for _, spec := range parsed.Imports {
-		path, _ := strconv.Unquote(spec.Path.Value)
-		paths = append(paths, path)
-	}
-	return paths
-}
-
-// The server is to become a program of its own, which has no use for its client. Only its tests do.
+// The server is a program of its own, which has no use for its client. Only its tests do.
 func TestTheServerDoesntUseTheClient(t *testing.T) {
-	packages := []string{"-deps"}
-	for _, file := range serverFiles {
-		for _, path := range importsOf(t, file) {
-			if isHark(path) {
-				packages = append(packages, path)
-			}
-		}
-	}
-	deps := goList(t, packages...)
+	deps := goList(t, "-deps", "hark/cmd/hark-server")
 	for _, dep := range deps {
 		if dep == "hark/client" || strings.HasPrefix(dep, "hark/client/") {
-			t.Errorf("the server depends on %s", dep)
+			t.Errorf("hark-server depends on %s", dep)
 		}
 	}
 	if !slices.Contains(deps, "hark/server") || !slices.Contains(deps, "hark/api") {
 		t.Errorf("go list didn't list the server's packages: %v", deps)
-	}
-}
-
-func TestTheCommandsUseOnlyTheClientAndTheAPI(t *testing.T) {
-	files, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") || slices.Contains(serverFiles, file) {
-			continue
-		}
-		for _, path := range importsOf(t, file) {
-			found = found || path == "hark/client"
-			if isHark(path) && path != "hark/api" && path != "hark/client" {
-				t.Errorf("%s imports %s", file, path)
-			}
-		}
-	}
-	if !found {
-		t.Error("no command imports hark/client")
 	}
 }

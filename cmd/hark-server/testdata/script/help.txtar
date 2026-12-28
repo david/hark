@@ -1,0 +1,33 @@
+# hark-server --help has each of its commands, and hark-server CMD --help the
+# whole contract.
+exec hark-server --help
+cmp stdout help.txt
+! exec hark-server
+cmp stderr help.txt
+exec hark-server run --help
+stdout '^Usage: hark-server run '
+stdout '^Flags:$'
+
+# hark's commands are none of its own.
+! exec hark-server session list
+stderr '^error: unknown command "session list"$'
+stderr '^hark-server run '
+! exec hark-server server run
+stderr '^error: unknown command "server run"$'
+
+exec hark-server --version
+stdout '^{"version":"devel","commit":"unknown"}$'
+
+-- help.txt --
+hark-server: run hark's server, which runs the agent sessions. The user starts it, agents don't: they use hark.
+Errors: stderr "error: ...", exit 1; bad usage: exit 2 and that command's usage.
+Next: hark-server CMD --help has a command's flags, output and edge cases; hark-server --version prints this program's version.
+
+hark-server run [--socket PATH] [--listen ADDR] [--db PATH] [--model M] [--effort LEVEL] [--config FILE]
+    Run the server until SIGINT, SIGTERM, SIGHUP or SIGUSR1; the last leaves the running turns to the next server. The user starts it, usually as a systemd service; agents don't.
+
+hark-server mw run [--config FILE] [--max-output SIZE] [--spill-dir DIR] [MW...] < request.json
+    → {"exitCode","stdout","stderr"}. Try a bash request through a middleware chain, as the server would run it.
+
+hark-server mw exec [--max-output SIZE] [--spill-dir DIR] < request.json
+    → {"exitCode","stdout","stderr"}. Run a bash request: the innermost step of every chain. The server runs it; agents rarely do.

@@ -298,7 +298,7 @@ func (s *recordedServer) check(r *recordedRuntime) {
 		}
 		asked, _ := protocol.Encode(record.Call)
 		if missing, err := conversations.Missing(asked, []byte(r.read(record.ToolCallID+".request"))); err != nil || missing != "" {
-			t.Errorf("hark mw exec got a request where %s %v", missing, err)
+			t.Errorf("hark-server mw exec got a request where %s %v", missing, err)
 		}
 		args := fmt.Sprintf("mw exec --max-output %d", s.start.MaxOutput)
 		if s.start.SpillDir != "" {

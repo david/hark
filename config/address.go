@@ -18,7 +18,7 @@ const (
 func Socket(getenv func(string) string) (string, error) {
 	if socket := getenv("HARK_SERVER"); socket != "" {
 		if strings.HasPrefix(socket, "http://") || strings.HasPrefix(socket, "https://") {
-			return "", errors.New("hark server run needs a socket; pass --socket")
+			return "", errors.New("hark-server run needs a socket; pass --socket")
 		}
 		return socket, nil
 	}

@@ -14,9 +14,9 @@
 // # What may change
 //
 // After an update, a server talks to runners of the version before, and a running turn's next command already gets the
-// new hark mw exec. The program that a server starts may be of another version than itself, too. So what a server and a
-// runner say may only grow: fields and types are added, and what is there keeps its name and its meaning. These never
-// change:
+// new hark-server mw exec. The program that a server starts may be of another version than itself, too. So what a server
+// and a runner say may only grow: fields and types are added, and what is there keeps its name and its meaning. These
+// never change:
 //
 //   - OrdersPath with its TurnParameter, RecordsPath, and the secret as a Bearer token;
 //   - the status 401 for a runner that the server doesn't know, which then ends;
@@ -25,10 +25,10 @@
 //   - RecordTurnEnded and RecordClosed, and how each names its turn;
 //   - what an order or a record type, or one of their fields, means;
 //   - the Contact in a Start;
-//   - the arguments of hark mw exec.
+//   - the arguments of hark-server mw exec.
 //
-// The JSON of hark mw exec can't even grow. It and the runner, which may be of different versions, both refuse a field
-// that they don't know, so a new one would fail every later command of a running turn.
+// The JSON of hark-server mw exec can't even grow. It and the runner, which may be of different versions, both refuse a
+// field that they don't know, so a new one would fail every later command of a running turn.
 //
 // A runner ignores an order that it doesn't know. In a start, an order, a record and an answer, a field that isn't known is
 // ignored. A server answers a record that it doesn't know

@@ -31,9 +31,16 @@ by accident.
   they would need every field, and its parsed values a mapping to them; and a client
   would fail on a field that it never uses once that changed its type. Tests hold the
   two together: each field of `api` is in a recorded answer with the same value.
-- The server doesn't use `client`: it is to be a program of its own, which would
-  then need its own client. So where the socket is and where the token comes from is
-  written twice, in `config` and in `client`, and a test compares them.
+- The CLI, `hark`, and the server, `hark-server`, are two programs that share only the
+  API. In one program, a command could use the server's code unnoticed, and then do what
+  no other client can. So the CLI also works alone, on a machine that only uses a server
+  elsewhere, and links no database, which agents' many short commands would pay for.
+  `hark` has no `server run` that starts the other one: the service would then need both.
+  A `hark` that is broken or missing doesn't stop the server.
+- The server doesn't use `client`, or it would need its own client. So where the socket is
+  and where the token comes from is written twice, in `config` and in `client`, and a test
+  compares them. The commands in a top-level session's system prompt are a copy too,
+  `prompt/commands.md`, which a test compares with `hark`'s help.
 - An event is described twice, on purpose: in `events`, as the server stores it, and in
   `api`, as far as clients rely on it. The stream sends the stored bytes, so if the
   server took its types or their names from `api`, an edit there would make the events
@@ -153,12 +160,12 @@ by accident.
   So a runtime can come from another project, and what is particular to Claude Code
   can't get into the server unnoticed. The price: the two may be of different
   versions, which only the rules of `runner/protocol` and its recorded
-  conversations guard. The scripted runtime stays in `hark`, which the server
+  conversations guard. The scripted runtime stays in `hark-server`, which the server
   starts from `/proc/self/exe`, so most tests need no other program.
-- That program is looked for in the directory of `hark` alone, never on `PATH`. A
+- That program is looked for in the directory of `hark-server` alone, never on `PATH`. A
   server that is only tried out, in a test or from a worktree, would otherwise find
   the installed one, and run on the account it is signed in to. It is looked for
-  at each start of a runner, in the directory that `hark` was started from: an
+  at each start of a runner, in the directory that `hark-server` was started from: an
   update may have replaced or deleted the running server's own file.
 - `hark-claude` reads `claude.toml` itself, each time it starts `claude`. The
   server neither knows these settings nor passes them on, so what is secret in them
@@ -208,7 +215,7 @@ by accident.
   within 30 seconds, the turn fails: it is never given again, as its commands
   may have run.
 - **What a server and its runners say may only grow**, as after an update a server
-  talks to runners of the version before, and `hark mw exec` is already the new
+  talks to runners of the version before, and `hark-server mw exec` is already the new
   one for the commands of a running turn. The rules, with what may never change,
   are the documentation of the package `runner/protocol` (`go doc
   ./runner/protocol`): a runner written elsewhere has to keep them too.

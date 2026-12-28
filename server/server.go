@@ -29,7 +29,7 @@ import (
 
 // Runtime is one that sessions can run on.
 type Runtime struct {
-	// Program has the runtime, and is in the directory of HarkPath. It is hark itself when it is empty.
+	// Program has the runtime, and is in the directory of HarkPath. It is hark-server itself when it is empty.
 	Program       string
 	DefaultModel  events.ModelName
 	DefaultEffort events.Effort

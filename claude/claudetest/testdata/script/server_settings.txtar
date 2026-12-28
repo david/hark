@@ -1,4 +1,4 @@
-# hark server run takes its settings from hark.toml's [server] table: the
+# hark-server run takes its settings from hark.toml's [server] table: the
 # socket, the database, the listen address, the default model and effort, and
 # directories added at the end of PATH. The token comes from the systemd
 # credential. HARK_SERVER would override the socket, so it is unset at first.
@@ -8,7 +8,7 @@ env HARK_SERVER=
 env FULL_PATH=$PATH
 env PATH=/usr/bin:/bin
 exec sh make-config.sh sonnet 127.0.0.1:0
-exec sh -c 'exec "$HARK_BIN/hark" server run 2> log' &serve&
+exec sh -c 'exec "$HARK_BIN/hark-server" run 2> log' &serve&
 ready $WORK/file.sock
 exists $WORK/file.db
 exec sh tcp-url.sh log
@@ -48,7 +48,7 @@ wait serve
 # A changed file applies after a restart.
 env HARK_SERVER=
 exec sh make-config.sh haiku ''
-exec hark server run &again&
+exec hark-server run &again&
 ready $WORK/file.sock
 env HARK_SERVER=$WORK/file.sock
 exec hark session new
@@ -62,7 +62,7 @@ wait again
 # HARK_SERVER for the socket.
 exec sh make-config.sh sonnet 127.0.0.1:0
 env HARK_SERVER=$WORK/env.sock
-exec hark server run --db $WORK/flag.db --model opus --effort low --listen= &flags&
+exec hark-server run --db $WORK/flag.db --model opus --effort low --listen= &flags&
 ready $WORK/env.sock
 exists $WORK/flag.db
 ! exists $WORK/file.sock
@@ -72,7 +72,7 @@ stdout '"model":"opus","effort":"low"'
 kill -INT flags
 wait flags
 ! stderr 'listen='
-exec hark server run --socket $WORK/flag.sock --db $WORK/flag.db --listen= &socket&
+exec hark-server run --socket $WORK/flag.sock --db $WORK/flag.db --listen= &socket&
 ready $WORK/flag.sock
 ! exists $WORK/env.sock
 kill -INT socket
@@ -82,7 +82,7 @@ wait socket
 # listen, the server starts on its socket only.
 cp blank creds/hark-server-token
 exec sh make-config.sh sonnet ''
-exec hark server run &quiet&
+exec hark-server run &quiet&
 ready $WORK/env.sock
 kill -INT quiet
 wait quiet
@@ -91,7 +91,7 @@ wait quiet
 # With listen, it refuses to start, says what to do, and leaves no socket. An
 # absent credential is the same.
 exec sh make-config.sh sonnet 127.0.0.1:0
-! exec hark server run
+! exec hark-server run
 stderr '^error: listening on 127.0.0.1:0 needs a server token, and there is none'
 stderr 'with systemd 258 or later'
 stderr 'systemd-creds encrypt --user --name=hark-server-token - ~/.config/hark/server-token.cred$'
@@ -99,16 +99,16 @@ stderr 'set HARK_SERVER_TOKEN$'
 stderr 'remove listen from hark.toml'
 ! exists $WORK/env.sock
 rm creds/hark-server-token
-! exec hark server run
+! exec hark-server run
 stderr '^error: listening on 127.0.0.1:0 needs a server token'
 env CREDENTIALS_DIRECTORY=
-! exec hark server run
+! exec hark-server run
 stderr '^error: listening on 127.0.0.1:0 needs a server token'
 
 # HARK_SERVER_TOKEN and --listen, as an older unit has them, still work.
 env HARK_SERVER_TOKEN=old-secret
 rm .config/hark/hark.toml
-exec hark server run --listen 127.0.0.1:0 --db $WORK/flag.db &old&
+exec hark-server run --listen 127.0.0.1:0 --db $WORK/flag.db &old&
 ready $WORK/env.sock
 kill -INT old
 wait old
@@ -118,10 +118,10 @@ stderr 'listen=127\.0\.0\.1:[0-9]+ '
 # doesn't show what it sets.
 mkdir bad
 cp unknown.toml bad/hark.toml
-! exec hark server run --config bad/hark.toml
+! exec hark-server run --config bad/hark.toml
 stderr '^error: bad/hark.toml: unknown keys server.modle$'
 cp table.toml bad/hark.toml
-! exec hark server run --config bad/hark.toml
+! exec hark-server run --config bad/hark.toml
 stderr '^error: bad/hark.toml: unknown tables titler, claude: want server, bash, context, stream$'
 ! stderr hunter2
 

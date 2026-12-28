@@ -75,7 +75,7 @@ echo "    Next elapse: Thu 2099-01-01 09:00:00 UTC"
 #!/bin/sh
 echo "hark $*" >> "$WORK/calls.log"
 [ -n "$HARK_SERVER$HARK_SESSION_TOKEN" ] && echo leaked >> "$WORK/leaked"
-[ -e "$WORK/down" ] && { echo "error: no hark server at /x/hark.sock (start one with: hark server run)" >&2; exit 1; }
+[ -e "$WORK/down" ] && { echo "error: no hark server at /x/hark.sock (start one with: hark-server run)" >&2; exit 1; }
 case "$1 $2" in
   "session show")
     [ "$3" = S0 ] && { echo "error: session S0 not found" >&2; exit 1; }

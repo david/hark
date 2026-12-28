@@ -69,7 +69,7 @@ bash {"command":"sh runner.sh b.runner2; true","description":"Write down the run
 reply done
 -- runner.sh --
 # runner.sh FILE writes the ID of the process that runs the session: the parent
-# of hark mw exec, which is the parent of the command's bash. Something has to
+# of hark-server mw exec, which is the parent of the command's bash. Something has to
 # follow it in the command, or bash becomes it.
 parent() { sed -n 's/^PPid:\t//p' /proc/$1/status; }
 parent $(parent $PPID) > $1.new

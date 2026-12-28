@@ -77,7 +77,7 @@ stdout '^0$'
 
 -- server.sh --
 echo $$ > server.pid
-exec hark server run --config hark.toml --db $WORK/hark.db 2>> server.log
+exec hark-server run --config hark.toml --db $WORK/hark.db 2>> server.log
 -- hark.toml --
 [stream]
 text-flush = "1m"

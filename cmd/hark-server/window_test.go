@@ -33,6 +33,7 @@ func serve(t *testing.T, cfg server.Config) {
 }
 
 func TestAnAgentSendsAnEventToTheWindowItsUserTypedIn(t *testing.T) {
+	linkHark(t)
 	dir, err := os.MkdirTemp("", "hark")
 	if err != nil {
 		t.Fatal(err)

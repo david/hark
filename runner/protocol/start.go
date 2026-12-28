@@ -21,8 +21,9 @@ type Start struct {
 
 	// Token and Parent are what the session's commands get as HARK_SESSION_TOKEN and HARK_PARENT_ID, the last empty
 	// when no session spawned it.
-	Token      string       `json:"token"`
-	Parent     string       `json:"parent"`
+	Token  string `json:"token"`
+	Parent string `json:"parent"`
+	// HarkPath is the program that runs each command. It is first on the PATH of the commands, for hark next to it.
 	HarkPath   string       `json:"harkPath"`
 	Middleware []Middleware `json:"middleware"`
 	MaxOutput  int64        `json:"maxOutput"`

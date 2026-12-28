@@ -21,15 +21,15 @@ import (
 	"hark/server"
 )
 
-var serverRunCommand = command{
-	name:    "server run",
+var runCommand = command{
+	name:    "run",
 	args:    "[--socket PATH] [--listen ADDR] [--db PATH] [--model M] [--effort LEVEL] [--config FILE]",
 	summary: `Run the server until SIGINT, SIGTERM, SIGHUP or SIGUSR1; the last leaves the running turns to the next server. The user starts it, usually as a systemd service; agents don't.`,
 	about: `Run the hark server on a Unix socket until SIGINT, SIGTERM, SIGHUP or SIGUSR1. Logs go to stderr.
 
 SIGINT, SIGTERM and SIGHUP, which closing its terminal sends, end every running turn, and all that the sessions' commands left running; as a systemd service, also what detached itself from them, with setsid. Under nohup, SIGHUP does nothing. SIGUSR1 is for a restart: the turns go on, each in a process of its own, hark-claude, and the next server on the same socket and database carries on with them. So they do when the server is killed or crashes. A runner that finds no server for an hour ends its turn and leaves. Compactions and other commands started by hark run end with a server that stops or restarts, but when it is killed or crashes, a program that such a command started may go on, as a service until the next stop. systemctl --user restart sends SIGUSR1, with doc/examples/hark.service in hark's repository.
 
-Sessions run on the claude-code runtime, which is in the program hark-claude: the server looks for it next to hark, never on PATH. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
+Sessions run on the claude-code runtime, which is in the program hark-claude: the server looks for it next to hark-server, never on PATH. --model and --effort are the defaults a new session gets when it names none; the session records them and keeps them if the server restarts with others.
 
 Settings live in hark.toml, read at start: restart the server to apply a change. How Claude Code runs is in claude.toml, in the same directory, which hark-claude --help describes. The [server] table of hark.toml takes these keys, all optional. A flag overrides its key, even with an empty value (--listen= serves on the socket only).
   [server]
@@ -42,8 +42,8 @@ Settings live in hark.toml, read at start: restart the server to apply a change.
   idle-timeout = "5m"         # how long an idle session's claude keeps running
 An unknown key or table stops the server. doc/examples/hark.toml in hark's repository has every setting, with the defaults.
 
-With --listen or listen it also serves plain HTTP on TCP, for clients on other machines: every request there must carry the server token, and its caller is the user. hark has no TLS, so listen on a private network's address, such as Tailscale's. The socket stays, without the token, and sessions use it. The token is never in hark.toml. It comes from HARK_SERVER_TOKEN, else from the systemd credential hark-server-token (the file of that name in $CREDENTIALS_DIRECTORY). Without one, the server refuses to start. Neither variable reaches claude or the sessions' bash. By hand: HARK_SERVER_TOKEN="$(secret-tool lookup service hark)" hark server run --listen 100.x.y.z:7070. As a service: doc/examples/hark.service in hark's repository, which needs no edits.`,
-	run: serverRun,
+With --listen or listen it also serves plain HTTP on TCP, for clients on other machines: every request there must carry the server token, and its caller is the user. hark has no TLS, so listen on a private network's address, such as Tailscale's. The socket stays, without the token, and sessions use it. The token is never in hark.toml. It comes from HARK_SERVER_TOKEN, else from the systemd credential hark-server-token (the file of that name in $CREDENTIALS_DIRECTORY). Without one, the server refuses to start. Neither variable reaches claude or the sessions' bash. By hand: HARK_SERVER_TOKEN="$(secret-tool lookup service hark)" hark-server run --listen 100.x.y.z:7070. As a service: doc/examples/hark.service in hark's repository, which needs no edits.`,
+	run: runServer,
 }
 
 const systemdExecPID = "SYSTEMD_EXEC_PID"
@@ -54,7 +54,7 @@ var (
 	scriptedModel, _ = events.ParseModelName("scripted")
 )
 
-func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
+func runServer(fs *flag.FlagSet, args []string, _ io.Writer) error {
 	// Before anything else, as a signal that comes earlier is lost, or ends the server and leaves its runners.
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGUSR1)
@@ -145,7 +145,7 @@ func serverRun(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		stop(nil)
 	}()
 	err = server.Run(ctx, server.Config{
-		Version:        server.Version(buildVersion()),
+		Version:        buildVersion(),
 		Socket:         *socket,
 		Listen:         *listen,
 		ServerToken:    serverToken,

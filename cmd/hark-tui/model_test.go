@@ -454,7 +454,7 @@ func TestEndAndTheWheelMoveTheView(t *testing.T) {
 func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "00000000-0000-7000-8000-000000000001", Model: "opus"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 20})
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
+	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark-server run)")})
 	for _, test := range []struct {
 		width int
 		want  []string
@@ -480,7 +480,7 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 		t.Errorf("keys in the plain view's status: %q", status)
 	}
 	m.Update(streamMsg{state: client.Live})
-	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark server run)")})
+	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("no hark server at /a/rather/long/path/to/the/hark.sock (start one with: hark-server run)")})
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "reconnecting: no hark server at /a/rather/long/path") {
 		t.Errorf("the reason isn't on its own line:\n%s", view)
 	}

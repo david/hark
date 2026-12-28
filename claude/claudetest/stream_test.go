@@ -118,7 +118,7 @@ func TestTheDefaultSuiteRunsOnlyTheFakeClaude(t *testing.T) {
 	if err := s.Start(clienttest.Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if want := filepath.Join(bin, "hark"); s.Hark != want {
-		t.Errorf("the test server's hark is %s, want %s", s.Hark, want)
+	if want := filepath.Join(bin, "hark-server"); s.Hark != want {
+		t.Errorf("the test server's hark-server is %s, want %s", s.Hark, want)
 	}
 }
