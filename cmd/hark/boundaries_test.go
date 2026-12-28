@@ -215,7 +215,8 @@ func TestEachProjectAndItsTestsUseOnlyTheProjectsTheyMay(t *testing.T) {
 		return own
 	}
 	// So that go test doesn't give an earlier result when any of the files has changed: it doesn't see what go list reads.
-	for _, dir := range goList(t, "-f", "{{.Dir}}", "hark/...") {
+	// cmd has no package of its own, so go list doesn't name it.
+	for _, dir := range append(goList(t, "-f", "{{.Dir}}", "hark/..."), "../../cmd") {
 		if _, err := os.ReadDir(dir); err != nil {
 			t.Fatal(err)
 		}
