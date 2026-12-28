@@ -284,3 +284,16 @@ func TestAModuleWithoutALicenceStopsTheBuild(t *testing.T) {
 		t.Errorf("got error %v", err)
 	}
 }
+
+// An update replaces the units, so a setting in one would be lost: settings go in hark.toml.
+func TestTheExampleUnitsHoldNoSettings(t *testing.T) {
+	for name, command := range map[string]string{"hark": "hark-server run", "hark-compactor": "hark-compactor", "hark-titler": "hark-titler"} {
+		data, err := os.ReadFile("../doc/examples/" + name + ".service")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lines := strings.Split(string(data), "\n"); !slices.Contains(lines, "ExecStart=%h/.local/bin/"+command) {
+			t.Errorf("%s.service doesn't run just %q", name, command)
+		}
+	}
+}

@@ -3,8 +3,12 @@ package api_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -202,5 +206,39 @@ func TestOnlyAValueThatCanBeReadIsKnown(t *testing.T) {
 		if err := json.Unmarshal([]byte(data), &got); err != nil || got.N != want {
 			t.Errorf("%s was read as %+v, %v", data, got.N, err)
 		}
+	}
+}
+
+// The server's test holds that the recorded events have every type.
+func TestTheAPINamesEveryTypeOfEvent(t *testing.T) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), "events.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want []string
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		if spec, ok := n.(*ast.ValueSpec); ok && strings.HasPrefix(spec.Names[0].Name, "Event") {
+			name, _ := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value)
+			got = append(got, name+".v1")
+		}
+		return true
+	})
+	events, err := recorded.Events()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range events {
+		var e api.Event
+		if err := json.Unmarshal(line, &e); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(e.Type, "client:") {
+			want = append(want, e.Type)
+		}
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if want = slices.Compact(want); !slices.Equal(got, want) {
+		t.Errorf("events.go names %q, and the recorded events have %q", got, want)
 	}
 }

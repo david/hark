@@ -504,26 +504,6 @@ func TestTheServerSendsEventsAsRecorded(t *testing.T) {
 	}
 }
 
-func TestTheAPINamesEveryTypeOfEvent(t *testing.T) {
-	parsed, err := parser.ParseFile(token.NewFileSet(), "../api/events.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	ast.Inspect(parsed, func(n ast.Node) bool {
-		if spec, ok := n.(*ast.ValueSpec); ok && strings.HasPrefix(spec.Names[0].Name, "Event") {
-			name, _ := strconv.Unquote(spec.Values[0].(*ast.BasicLit).Value)
-			got = append(got, name+".v1")
-		}
-		return true
-	})
-	want := slices.Clone(events.Registry)
-	slices.Sort(want)
-	if slices.Sort(got); !slices.Equal(got, want) {
-		t.Errorf("api/events.go names %q, and the server has %q", got, want)
-	}
-}
-
 func (s *recordedServer) open(t *testing.T, path string, headers ...string) io.Reader {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://hark"+logIDs.Replace(path), nil)
