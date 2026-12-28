@@ -246,8 +246,8 @@ machine it runs, a client too: `hark tui --help` describes them.
 
 ## 5. Updating
 
-Sections 1 to 3, on the server, then each client. `hark`, `hark-claude`, which
-runs its sessions, `hark-compactor` and `hark-claude-compact`, which compacts
+Sections 1 to 3, on the server, then each client. `hark`, `hark-server`, which is the
+server, `hark-claude`, which runs its sessions, `hark-compactor` and `hark-claude-compact`, which compacts
 sessions, go together: they must be next to each other and of one version, and
 `hark` and `hark-compactor` must both restart. Restarting `hark` restarts `hark-compactor` too. Turns that run meanwhile
 finish on the version they started with. Do the clients
@@ -259,7 +259,9 @@ from `hark.toml` if they are still there, empty ones too: the server refuses to 
 with them, and those programs have files of their own.
 
 When you go back to an older version, restart `hark` right after installing it: until
-then, turns may fail with `update hark-claude`.
+then, turns may fail with `update hark-claude`. To go back to one from before
+`hark-server` was a program of its own, install it, run `systemctl --user daemon-reload`,
+then restart `hark`. Until the `daemon-reload`, the unit starts the newer server.
 
 The first start upgrades the database, and backs it up first: it may take some
 seconds. An update needs only `daemon-reload`, if a unit changed, and
@@ -316,8 +318,10 @@ $hark session archive "$id"
 | `hark` crashed or was killed, and won't start | Its running turns wait for it for an hour, so fix the cause and start it. To end them instead, asking first: `systemctl --user kill hark`. |
 | `Found left-over process` or `remains running after unit stopped` in the journal | Nothing is wrong: they are the running turns, which outlive a restart. |
 | `a newer hark has used it` in the journal | An older `hark` was installed over a newer one. It changed nothing, and turns that were running wait for an hour: install the newest release again. |
+| `the sessions won't find the program hark` in the journal, or an agent's `hark` commands fail as not found | Run the installer again, which puts `hark` next to `hark-server`. No restart. |
+| `error: unknown command "server run"` in the journal | The unit is from before the update: `systemctl --user daemon-reload && systemctl --user reset-failed hark && systemctl --user start hark`. If it stays, run the installer again. |
 | `claude` or another program not found | `extra-path` (Settings), then ask to restart `hark`. |
-| A turn fails with `hark-claude … isn't next to hark` | Run the installer again, which puts it there. Then send the message again. |
+| A turn fails with `hark-claude … isn't next to hark-server` | Run the installer again, which puts it there. Then send the message again. |
 | A turn fails with `speaks runner protocol`, or `the start from the hark server can't be read` | The programs are of different versions: run the installer again, then ask to restart `hark`. |
 | A turn or a compaction fails with an error that names `claude.toml` or `hark.toml` | A mistake in the file, or it is missing. Fix it, or put it back, and send the message again; no restart. Never restart `hark` while `hark.toml` has a mistake: it wouldn't start. If `claude.toml` was deleted on purpose, make an empty one. |
 | `compaction failed: hark-claude-compact isn't installed`, or `the hark server is older than this program` | The first: run the installer again, which puts it next to `hark`. The second: ask to restart `hark`. |
@@ -336,7 +340,7 @@ remove any skills you added, cancel what `~/.local/bin/hark-schedule list` shows
 systemctl --user disable --now hark hark-compactor hark-titler
 rm -f ~/.config/systemd/user/hark{,-compactor,-titler}.service
 systemctl --user daemon-reload
-rm -f ~/.local/bin/hark{,-claude,-claude-compact,-compactor,-schedule,-titler,-tui,-worktree}
+rm -f ~/.local/bin/hark{,-claude,-claude-compact,-compactor,-schedule,-server,-titler,-tui,-worktree}
 rm -f ~/.local/share/hark/{installed,{hark,claude,compactor,titler}.example.toml}
 ```
 

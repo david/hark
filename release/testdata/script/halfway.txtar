@@ -5,6 +5,15 @@ release v2.0.0
 exec v1.0.0/install.sh --server
 exec sh -c 'for s in v2.0.0/doc/examples/*.service; do echo "# new" >>$s; done'
 
+# hark-server goes first: hark hands the commands of older turns over to it.
+cp fail-hark fail-mv
+! exec v2.0.0/install.sh --server
+stdout '^- updated ~/\.local/bin/hark-server$'
+! stdout 'updated ~/\.local/bin/hark$'
+stderr '^error: stopped halfway\.'
+exec home/.local/bin/hark --version
+stdout v1.0.0
+
 cp fail-unit fail-mv
 ! exec v2.0.0/install.sh --server
 stdout '^- updated ~/\.local/bin/hark-worktree$'
@@ -28,5 +37,7 @@ stdout '^- updated ~/\.config/systemd/user/hark-titler\.service$'
 ! stdout '~/\.local/bin/hark$'
 cmp home/.config/systemd/user/hark.service v2.0.0/doc/examples/hark.service
 
+-- fail-hark --
+.local/bin/hark
 -- fail-unit --
 .config/systemd/user/hark-titler.service

@@ -19,6 +19,7 @@ snapshot home/.config/hark settings-before.txt
 exec v1.0.0/install.sh --server
 stdout 'Installed until now: no version found\.$'
 stdout '^- updated ~/\.local/bin/hark$'
+stdout '(?s)- added ~/\.local/bin/hark-server\n.*- updated ~/\.local/bin/hark\n.*- updated ~/\.config/systemd/user/hark\.service '
 stdout '^- updated ~/\.config/systemd/user/hark\.service \(the previous one is kept as ~/\.config/systemd/user/hark\.service\.old\.1\)$'
 stdout '^- updated ~/\.config/systemd/user/hark-titler\.service \(it was a symlink to .*dotfiles/hark-titler\.service, which is left as it is; the previous one is kept as ~/\.config/systemd/user/hark-titler\.service\.old\)$'
 ! stdout 'There is no ~/\.config/hark/hark\.toml'
