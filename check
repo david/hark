@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # ./check runs every check but the generated code's, in every project: vet, gofmt, build, go.mod, and all tests with -race.
+# ./check PROJECT runs them in that project alone.
 # ./check PROJECT ARGS runs go test -race ARGS alone, in that project: ./check hark-tui ./... -run QuotingTwice.
-# Both first build the programs that tests start, so what is tested is what the code says now.
+# All first build the programs that tests start, so what is tested is what the code says now.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -23,11 +24,11 @@ export HARK_TEST_BIN=$bin/$sum
 HARK_TEST_FILES=$({ ls -d ./*/cmd/*; cat ./*/go.mod ./*/examples/* skills/*/SKILL.md .agents/skills/*/SKILL.md .github/workflows/* build INSTALL.md LICENSE; } | sha256sum)
 export HARK_TEST_FILES
 
-if [ $# -gt 0 ]; then
+if [ $# -gt 1 ]; then
   cd "$1"
   exec go test -race "${@:2}"
 fi
-files=$(gofmt -l .)
+files=$(gofmt -l "${1:-.}")
 if [ -n "$files" ]; then
   echo "not formatted by gofmt:"
   echo "$files"
@@ -49,4 +50,6 @@ project() {
   return $status
 }
 export -f project
-printf '%s\n' */go.mod | xargs -n 1 dirname | xargs -P 0 -I{} bash -c 'project {}'
+modules=(*/go.mod)
+[ $# -eq 0 ] || modules=("$1/go.mod")
+printf '%s\n' "${modules[@]}" | xargs -n 1 dirname | xargs -P 0 -I{} bash -c 'project {}'

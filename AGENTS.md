@@ -60,6 +60,7 @@ Skills (load one with `hark skill add NAME`):
 ## Commands
 
     ./check              # in every project: vet, gofmt, build, go.mod, and every test with -race
+    ./check hark-tui     # the same in that project alone
     ./check hark-tui ./... -run QuotingTwice    # go test -race with these arguments alone, in that project
     ./build DIR          # every program, into DIR
     go generate -C hark-server ./...      # sqlc; commit the output, then git status is clean
