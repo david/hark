@@ -78,8 +78,9 @@ happens. The MCP client connections are planned.
 
 The repository is a folder of projects, each with a `go.mod` of its own, which shows what it needs. A project's
 programs are in its `cmd`: what is in a `*/cmd` is what a release has. Its example settings and systemd units are in its
-`examples`, and what no other project may import is in its `internal`. Only `doc`, `skills`, and the scripts `build` and
-`check` belong to no project. A path in the table that starts with none is in `hark-server/internal`.
+`examples`, and what no other project may import is in its `internal`. Only `doc`, `skills`, `hark-android`, which has no
+code yet, and the scripts `build` and `check` belong to no project. A path in the table that starts with none is in
+`hark-server/internal`.
 
 | Area | Where |
 |---|---|

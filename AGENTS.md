@@ -7,10 +7,10 @@ would be cut in the middle. What hark does is stated by the testscripts and
 `--help`.
 
 - This repository is public. Code, commits, issues and test recordings hold no
-  secrets, private host names or addresses, user names, email addresses, real
-  home paths (write `/home/you`), names of private projects, or quotes from
-  conversations. State the reason for a change, not who said it or where. Read a
-  new recording in full before committing it.
+  secrets (signing keys too), private host names or addresses, user names, email
+  addresses, real home paths (write `/home/you`), names of private projects, or
+  quotes from conversations. State the reason for a change, not who said it or
+  where. Read a new recording in full before committing it.
 - Planned work is in the issues of github.com/david/hark (`gh issue`). Whether
   work gets one is the maintainer's call, never a rule.
 - An issue holds the goal, the Given / When / Then checks, what's known and
@@ -35,12 +35,13 @@ Skills (load one with `hark skill add NAME`):
 
 ## Layout
 
-hark is a folder of projects, each with a `go.mod` of its own, and no Go files
-at the top. It is split so that each `go.mod` shows what its project really
-needs: a dependency you didn't expect is a design problem to fix, not a line to
-add. Only `hark-api`, `hark-client` and `hark-runner` hold code for other
-projects to import. Beyond that, projects talk over the HTTP API or the runner
-protocol, and clients such as the CLI never use the server's code.
+hark is a folder of projects, each with a `go.mod` of its own (`hark-android`
+has none yet), and no Go files at the top. It is split so that each `go.mod`
+shows what its project really needs: a dependency you didn't expect is a design
+problem to fix, not a line to add. Only `hark-api`, `hark-client` and
+`hark-runner` hold code for other projects to import. Beyond that, projects talk
+over the HTTP API or the runner protocol, and clients such as the CLI never use
+the server's code.
 
 - `hark-api`: what the server and its clients share
 - `hark-client`: what clients are built on
@@ -50,6 +51,7 @@ protocol, and clients such as the CLI never use the server's code.
 - `hark-claude`: runs sessions on Claude Code
 - `hark-tui`, `hark-titler`, `hark-compactor`, `hark-schedule`,
   `hark-worktree`: the programs around the server
+- `hark-android`: an Android app, not built yet
 - `release`: the release archives and the installer
 - `doc`, `skills`: belong to no project
 - `.agents`, `.github`: skills for work on this repository, and its workflows
