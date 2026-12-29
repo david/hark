@@ -336,6 +336,40 @@ func TestATurnFailsWhenItsRunnerIsGoneOrNeverConnects(t *testing.T) {
 	}
 }
 
+func TestAServerStoppedAsItStartsEndsTheTurnsOfTheLastOne(t *testing.T) {
+	for name, given := range map[string]bool{"a runner has the turn": true, "no runner has it yet": false} {
+		t.Run(name, func(t *testing.T) {
+			s := newServers(t)
+			message(t, s.store, 1)
+			turn := s.order(s.started(), "", protocol.OrderTurn).Turn.Input.TurnID
+			s.Detach()
+			if !given {
+				err := s.store.Do(t.Context(), func(ctx context.Context, q *core.Queries) error {
+					return q.SetOpenTurnRunner(ctx, core.SetOpenTurnRunnerParams{TurnID: turn})
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			s.Manager = nil
+			s.next()
+			s.Stop()
+
+			storetest.AssertSavedTypes(t, s.store, "session-created.v1", "message-received.v1", "turn-started.v1", "turn-ended.v1")
+			if t.Failed() {
+				return
+			}
+			if ended := s.ended(1); !strings.Contains(ended, `"reason":"error","errors":["`+serverStopped+`"]`) {
+				t.Errorf("the turn ended with %s", ended)
+			}
+			open, err := s.store.Queries().ListOpenTurns(t.Context())
+			if err != nil || len(open) > 0 {
+				t.Errorf("the next server would go on with %+v, %v", open, err)
+			}
+		})
+	}
+}
+
 func TestATokenHoldsAfterARestartUntilItsSessionIsKilled(t *testing.T) {
 	s := newServers(t)
 	message(t, s.store, 1)

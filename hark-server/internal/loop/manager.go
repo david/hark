@@ -332,7 +332,8 @@ func (m *Manager) supervise() {
 	}()
 	for {
 		changed := m.cfg.Store.Changed()
-		batch, last, err := m.cfg.Store.Read(m.ctx, watched, position, 0)
+		// A stop has to know what the last server left running, so it doesn't cut the read off.
+		batch, last, err := m.cfg.Store.Read(context.WithoutCancel(m.ctx), watched, position, 0)
 		if err == nil {
 			err = s.apply(batch)
 		}
