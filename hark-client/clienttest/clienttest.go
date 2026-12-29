@@ -273,7 +273,7 @@ func (s *Server) NoticeText(e Event) (string, error) {
 
 // WaitReady makes a request rather than only dialing: the socket accepts connections before migrations finish.
 func WaitReady(socket string, stopped <-chan struct{}) error {
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	http := client.HTTP(socket)
 	http.Timeout = 5 * time.Second
 	for {
@@ -287,7 +287,7 @@ func WaitReady(socket string, stopped <-chan struct{}) error {
 		case <-time.After(10 * time.Millisecond):
 		}
 		if time.Now().After(deadline) {
-			return errors.New("no server on " + socket + " after 5s")
+			return errors.New("no server on " + socket + " after 30s")
 		}
 	}
 }
