@@ -276,10 +276,13 @@ func (r *round) hark(args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// until tries again and again, as the server may be away. It gives up only when the log has not grown for as long as limit,
-// however slow the machine is.
 func (r *round) until(what string, done func() bool) bool {
-	limit := 3 * time.Minute
+	return r.within(3*time.Minute, what, done)
+}
+
+// within tries again and again, as the server may be away. It gives up only when the log has not grown for as long as limit,
+// however slow the machine is.
+func (r *round) within(limit time.Duration, what string, done func() bool) bool {
 	if r.t.Failed() {
 		// What failed is known, and is to be told before go test's own limit.
 		limit = 10 * time.Second
@@ -829,7 +832,7 @@ func (r *round) checkNothingIsLeft() {
 		r.t.Errorf("the stopped server left %d runners and turns", n)
 	}
 	// Nothing ends them now, but one that was killed may still be about to go.
-	if !r.until("the end of every process", func() bool { return len(r.processes()) == 0 }) {
+	if !r.within(10*time.Second, "the end of every process", func() bool { return len(r.processes()) == 0 }) {
 		for pid, process := range r.processes() {
 			r.t.Errorf("the process %s is left: %s", pid, process)
 			if id, _ := strconv.Atoi(pid); id > 1 {
