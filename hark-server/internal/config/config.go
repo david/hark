@@ -28,6 +28,7 @@ type Config struct {
 	Server        Server
 	Middleware    []protocol.Middleware
 	MaxOutput     int64
+	BashTimeout   time.Duration
 	ContextFiles  []string
 	ContextSkills []string
 	TextFlush     time.Duration
@@ -46,7 +47,7 @@ type Server struct {
 }
 
 func Default() Config {
-	return Config{MaxOutput: bash.DefaultMaxOutput, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Server: Server{IdleTimeout: 5 * time.Minute}}
+	return Config{MaxOutput: bash.DefaultMaxOutput, BashTimeout: bash.DefaultTimeout, ContextFiles: prompt.DefaultFiles, ContextSkills: prompt.DefaultSkills, TextFlush: DefaultTextFlush, Server: Server{IdleTimeout: 5 * time.Minute}}
 }
 
 // Load reads the server's settings.
@@ -70,6 +71,11 @@ func Load(path string, explicit bool) (Config, error) {
 	if raw.Bash.MaxOutput != "" {
 		if cfg.MaxOutput, err = bash.ParseSize(raw.Bash.MaxOutput); err != nil {
 			return Config{}, fmt.Errorf("%s: bash.max-output: %w", path, err)
+		}
+	}
+	if set.IsDefined("bash", "timeout") {
+		if cfg.BashTimeout, err = parsePositive(raw.Bash.Timeout, "45m"); err != nil {
+			return Config{}, fmt.Errorf("%s: bash.timeout: %w", path, err)
 		}
 	}
 	if set.IsDefined("context", "files") {
@@ -111,9 +117,9 @@ func loadServer(raw tables, set *toml.MetaData) (Server, error) {
 		return Server{}, fmt.Errorf("server.db: %q is not an absolute path", s.DB)
 	}
 	if set.IsDefined("server", "idle-timeout") {
-		d, err := parseDuration(r.IdleTimeout)
-		if err != nil || d == 0 {
-			return Server{}, fmt.Errorf("server.idle-timeout: %q is not a positive Go duration such as 5m", r.IdleTimeout)
+		d, err := parsePositive(r.IdleTimeout, "5m")
+		if err != nil {
+			return Server{}, fmt.Errorf("server.idle-timeout: %w", err)
 		}
 		s.IdleTimeout = d
 	}
@@ -135,6 +141,14 @@ func parseEntry(value any) (protocol.Middleware, error) {
 		return protocol.Middleware{Sh: sh}, nil
 	}
 	return protocol.Middleware{}, errors.New(`want a program name or { sh = '...' }`)
+}
+
+func parsePositive(raw, example string) (time.Duration, error) {
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 {
+		return 0, fmt.Errorf("%q is not a positive Go duration such as %s", raw, example)
+	}
+	return d, nil
 }
 
 func parseDuration(raw string) (time.Duration, error) {

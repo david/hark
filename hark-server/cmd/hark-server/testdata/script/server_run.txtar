@@ -80,14 +80,14 @@ env HARK_SERVER=$WORK/hark.sock
 
 # A malformed or missing --config is refused before serving.
 ! exec hark-server run --db $WORK/state/hark.db --config bad.toml
-stderr '^error: bad.toml: unknown keys bash.timeout$'
+stderr '^error: bad.toml: bash.timeout: "45min" is not a positive Go duration such as 45m$'
 ! exec hark-server run --db $WORK/state/hark.db --config missing.toml
 stderr '^error: missing.toml: open missing.toml: no such file or directory$'
 ! exists $WORK/hark.sock
 
 -- bad.toml --
 [bash]
-timeout = "5s"
+timeout = "45min"
 -- notes.txt --
 my notes
 -- notes.want --

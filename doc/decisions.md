@@ -516,6 +516,16 @@ by accident.
 - Every middleware is one rack-like "around" wrapper. A config entry is an
   executable or an inline snippet, never a plain tool like `tee`, which would
   take the rest of the chain as arguments.
+- A command has a time limit, on by default, as one that never ends blocks its turn unnoticed, for hours.
+  `hark-server mw exec` keeps the time: it lives exactly as long as the command, so the limit holds also while no
+  server runs, and it alone can still give the agent the output so far. The runner could only end the whole chain,
+  middleware included, which has to deliver that. The price: a middleware that hangs by itself has no limit.
+- At the limit, everything that the command started is stopped, also what it detached with `setsid`: the agent is
+  told so, and may start it again. A process group doesn't have those, so `mw exec` is a subreaper: Linux then gives
+  it every orphan, which it has to reap for as long as the command runs. What a command that ends in time leaves in
+  the background goes on, and has no limit.
+- There is no way to set the limit for one command: that would change the bash tool, which is fixed. Longer work goes in
+  the background, or through `hark run`, which has no limit, as no turn waits for it.
 - The bash call's `description` is required, in the imperative, and
   non-blank is its only limit: each refusal costs the model a round trip.
 - hark loads instruction files and skills itself, the same for every

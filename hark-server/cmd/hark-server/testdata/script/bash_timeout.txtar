@@ -1,0 +1,35 @@
+# A command that reaches [bash] timeout is stopped, with all that it started.
+# The agent gets its output so far and is told why, and its turn goes on.
+server start
+env S=00000000-0000-7000-8000-000000000001
+exec hark session new --runtime scripted --script turns.txt
+exec hark message send --session $S go
+await $S turn-ended
+exec sh -c 'hark events $S --type tool-call-completed | head -n 1 | jq -c "[.data.exitCode, .data.stdout, .data.stderr]"'
+cmp stdout stopped.want
+exec sh -c '! kill -0 $(cat background)'
+exec sh -c '! kill -0 $(cat detached)'
+exec sh -c '! kill -0 $(cat stubborn)'
+exec hark events $S --type assistant-text-appended,turn-ended
+stdout '"text":"carried on"'
+stdout '"reason":"completed"'
+
+# What a command left running that ended in time goes on past the limit.
+exec sleep 2
+exec sh -c 'kill -0 $(cat left)'
+
+# What an agent starts with hark run has no limit.
+await $S run-ended
+exec sh -c 'hark events $S --type run-ended | jq -c "[.data.exitCode, .data.stdout]"'
+stdout '^\[0,"finished\\n"\]$'
+
+-- hark.toml --
+[bash]
+timeout = "2s"
+-- turns.txt --
+bash {"command":"sleep 600 & echo $! > background; setsid sh -c 'echo $$ > detached; exec sleep 600' & setsid bash -c 'trap \"\" TERM; echo $$ > stubborn; while true; do sleep 0.1; done' & echo working; sleep 600","description":"Hang"}
+bash {"command":"sleep 600 & echo $! > left","description":"Leave a sleep in the background"}
+bash {"command":"hark run --session $HARK_SESSION_ID --after turn-ended -- sh -c 'sleep 4; echo finished'","description":"Run for 4 seconds after the turn"}
+reply carried on
+-- stopped.want --
+[124,"working\n","hark: the command reached its time limit of 2s and was stopped, with everything it started. Run longer work in the background with its output in a file (CMD > FILE 2>&1 &), and look at it later."]

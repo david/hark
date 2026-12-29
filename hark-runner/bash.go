@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/david/hark/hark-runner/bash"
 	"github.com/david/hark/hark-runner/protocol"
@@ -79,8 +80,12 @@ func (r *runner) chain(t *turn, call string) bash.Chain {
 	if t.order.Window != "" {
 		env = append(env, "HARK_WINDOW_ID="+t.order.Window)
 	}
+	inner := bash.ExecArgv(r.start.HarkPath, r.start.MaxOutput, r.start.SpillDir)
+	if ms := r.start.TimeoutMs; ms > 0 {
+		inner = append(inner, "--timeout", (time.Duration(ms) * time.Millisecond).String())
+	}
 	return bash.Chain{
-		Argv:      bash.ChainArgv(r.start.Middleware, bash.ExecArgv(r.start.HarkPath, r.start.MaxOutput, r.start.SpillDir)),
+		Argv:      bash.ChainArgv(r.start.Middleware, inner),
 		Dir:       r.start.Session.Cwd,
 		Env:       env,
 		MaxOutput: r.start.MaxOutput,

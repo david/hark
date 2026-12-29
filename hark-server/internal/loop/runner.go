@@ -108,6 +108,7 @@ func (m *Manager) launch(ctx context.Context, id events.SessionID, spec sessionS
 		HarkPath:    m.cfg.HarkPath,
 		Middleware:  m.cfg.Middleware,
 		MaxOutput:   m.cfg.MaxOutput,
+		TimeoutMs:   milliseconds(m.cfg.BashTimeout),
 		SpillDir:    m.spillDir(id),
 		TextFlushMs: milliseconds(m.cfg.TextFlush),
 		PatienceMs:  milliseconds(m.cfg.Patience),

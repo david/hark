@@ -39,6 +39,10 @@
 #middleware = [{ sh = 'tee -a /tmp/hark-audit.jsonl | "$@"' }, "my-guard"]
 # A longer output stream is cut to this size, keeping its start and end.
 #max-output = "30KiB"
+# A command that runs for this long is stopped, with everything it started. The
+# agent gets its output so far, and is told to run longer work in the background.
+# What an agent starts with hark run has no limit.
+#timeout = "45m"
 
 [context]
 # The instruction files and skill directories a session loads, looked for in

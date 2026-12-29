@@ -168,6 +168,7 @@ func runServer(fs *flag.FlagSet, args []string, _ io.Writer) error {
 		HarkPath:         hark,
 		Middleware:       loaded.Middleware,
 		MaxOutput:        loaded.MaxOutput,
+		BashTimeout:      loaded.BashTimeout,
 		Home:             home,
 		ContextFiles:     loaded.ContextFiles,
 		ContextSkills:    loaded.ContextSkills,

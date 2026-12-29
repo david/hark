@@ -1,0 +1,41 @@
+# A command's time limit holds while no server runs. The next one records its
+# output and why it was stopped, once.
+! exec sh server.sh &one&
+ready $WORK/hark.sock
+exec sh -c 'hark session new --runtime scripted --script turns.txt | jq -r .sessionId > s'
+exec sh -c 'hark message send --session $(cat s) go'
+exec sh there.sh pid
+exec sh -c 'kill -KILL $(cat server.pid)'
+wait one
+exec sh -c 'kill -0 $(cat pid)'
+exec sh gone.sh pid
+exec sh server.sh &two&
+ready $WORK/hark.sock
+exec sh ended.sh
+exec sh -c 'hark events $(cat s) --type tool-call-completed,assistant-text-appended,turn-ended | jq -c "[.data | .exitCode, .stdout, .stderr, .text, .reason]"'
+cmp stdout events.want
+exec sh -c 'kill -TERM $(cat server.pid)'
+wait two
+
+-- server.sh --
+echo $$ > server.pid
+exec hark-server run --config hark.toml --db $WORK/hark.db 2>> server.log
+-- hark.toml --
+[bash]
+timeout = "3s"
+-- there.sh --
+for i in $(seq 3000); do test -s $1 && exit 0; sleep 0.01; done
+exit 1
+-- gone.sh --
+for i in $(seq 300); do kill -0 $(cat $1) 2>/dev/null || exit 0; sleep 0.1; done
+exit 1
+-- ended.sh --
+for i in $(seq 600); do hark events $(cat s) --type turn-ended | grep -q . && exit 0; sleep 0.05; done
+exit 1
+-- turns.txt --
+bash {"command":"echo working; echo $$ > pid; while true; do sleep 0.1; done","description":"Hang"}
+reply carried on
+-- events.want --
+[124,"working\n","hark: the command reached its time limit of 3s and was stopped, with everything it started. Run longer work in the background with its output in a file (CMD > FILE 2>&1 &), and look at it later.",null,null]
+[null,null,null,"carried on",null]
+[null,null,null,null,"completed"]

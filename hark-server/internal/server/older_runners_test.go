@@ -57,6 +57,7 @@ func TestARunnerOfAnotherVersionFinishesItsTurn(t *testing.T) {
 			"tool-call-requested.v1", "tool-call-completed.v1", "assistant-text-appended.v1", "assistant-message-completed.v1", "tool-call-requested.v1", "tool-call-completed.v1", "turn-ended.v1",
 		},
 		"2026-12-start-refused.jsonl": {"assistant-text-appended.v1", "session-killed.v1", "turn-ended.v1"},
+		"2026-12-timeout.jsonl":       {"tool-call-requested.v1", "tool-call-completed.v1", "assistant-text-appended.v1", "assistant-message-completed.v1", "turn-ended.v1"},
 		"newer-than-this.jsonl":       {"assistant-text-appended.v1", "turn-ended.v1"},
 	}
 	if len(all) != len(wants) {

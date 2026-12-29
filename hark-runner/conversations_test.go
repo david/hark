@@ -38,7 +38,7 @@ func TestTheServerOfAnotherVersionGetsWhatItsRunnerSaid(t *testing.T) {
 		played++
 		t.Run(c.Name, func(t *testing.T) { play(t, c.Lines) })
 	}
-	if played < 7 {
+	if played < 8 {
 		t.Errorf("only %d conversations", played)
 	}
 }
@@ -303,6 +303,9 @@ func (s *recordedServer) check(r *recordedRuntime) {
 		args := fmt.Sprintf("mw exec --max-output %d", s.start.MaxOutput)
 		if s.start.SpillDir != "" {
 			args += " --spill-dir " + s.start.SpillDir
+		}
+		if ms := s.start.TimeoutMs; ms > 0 {
+			args += fmt.Sprintf(" --timeout %ds", ms/1000)
 		}
 		ran := strings.Join([]string{args, s.start.Session.SessionID, s.start.Token, s.start.Parent, s.window, s.start.Socket, ""}, "\n")
 		if got := r.read(record.ToolCallID + ".ran"); got != ran {

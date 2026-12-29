@@ -9,7 +9,7 @@ exec hark session new --runtime scripted --script refused.txt
 exec hark message send --session 00000000-0000-7000-8000-000000000001 go
 await 00000000-0000-7000-8000-000000000001 turn-ended
 exec hark events 00000000-0000-7000-8000-000000000001 --type assistant-text-appended,assistant-message-completed
-stdout '"text":"/[^ "]*/hark-server mw exec --max-output 30720 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill "'
+stdout '"text":"/[^ "]*/hark-server mw exec --max-output 30720 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000001/spill --timeout 45m0s "'
 
 # Middleware wraps it: a side effect, a response transform, and an executable
 # that gets the rest of the chain, ending in hark-server mw exec with the configured
@@ -26,7 +26,7 @@ stdout '"type":"tool-call-completed.v1".*"stdout":"HELLO\\n"'
 stdout '"type":"assistant-text-appended.v1".*"text":"HELLO\\n"'
 stdout '"stdout":"a+\\n\[truncated: 904 B cut of 4.9 KiB total, full output at '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill/stdout-[0-9]+\.txt\. Narrow the command or read only the part you need from the file\.\]\\na+"'
 exec cat args.txt
-stdout '^/[^ ]*/hark-server mw exec --max-output 4096 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill$'
+stdout '^/[^ ]*/hark-server mw exec --max-output 4096 --spill-dir '$WORK'/sessions/00000000-0000-7000-8000-000000000002/spill --timeout 1m0s$'
 
 # A middleware can refuse a command; a chain that crashes or prints something
 # that isn't a response gives the agent a failed call, and the turn goes on.
@@ -58,6 +58,7 @@ reply carried on
 -- wrapped.toml --
 [bash]
 max-output = "4KiB"
+timeout = "60s"
 middleware = [
   { sh = 'tee -a audit.jsonl | "$@"' },
   { sh = '"$@" | sed s/hello/HELLO/' },

@@ -17,7 +17,7 @@ import (
 
 func TestAMissingFileMeansTheDefaults(t *testing.T) {
 	cfg, err := Load(filepath.Join(t.TempDir(), "hark.toml"), false)
-	if err != nil || !reflect.DeepEqual(cfg, Default()) || cfg.MaxOutput != 30<<10 {
+	if err != nil || !reflect.DeepEqual(cfg, Default()) || cfg.MaxOutput != 30<<10 || cfg.BashTimeout != 45*time.Minute {
 		t.Errorf("got %+v, %v", cfg, err)
 	}
 	if _, err := Load(filepath.Join(t.TempDir(), "hark.toml"), true); err == nil {
@@ -25,7 +25,7 @@ func TestAMissingFileMeansTheDefaults(t *testing.T) {
 	}
 }
 
-func TestBashMiddlewareAndMaxOutputAreRead(t *testing.T) {
+func TestTheBashSectionIsRead(t *testing.T) {
 	cfg, err := Load(write(t, `
 [bash]
 middleware = [
@@ -33,9 +33,10 @@ middleware = [
   "hark-mw-guard",
 ]
 max-output = "4KiB"
+timeout = "1h30m"
 `), true)
 	want := defaultsOfAFile()
-	want.Middleware, want.MaxOutput = []protocol.Middleware{{Sh: `tee -a audit.jsonl | "$@"`}, {Program: "hark-mw-guard"}}, 4096
+	want.Middleware, want.MaxOutput, want.BashTimeout = []protocol.Middleware{{Sh: `tee -a audit.jsonl | "$@"`}, {Program: "hark-mw-guard"}}, 4096, 90*time.Minute
 	if err != nil || !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got %+v, %v; want %+v", cfg, err, want)
 	}
@@ -88,7 +89,9 @@ func TestAFileThatIsNotTOMLIsRefusedWithoutWhatItSays(t *testing.T) {
 
 func TestMalformedFilesAreRefused(t *testing.T) {
 	for content, want := range map[string]string{
-		"[bash]\ntimeout = 3\n":                  "unknown keys bash.timeout",
+		"[bash]\ntimeout = 3\n":                  `(last key "bash.timeout")`,
+		"[bash]\ntimeout = \"45min\"\n":          `bash.timeout: "45min" is not a positive Go duration such as 45m`,
+		"[bash]\ntimeout = \"0s\"\n":             `bash.timeout: "0s" is not a positive Go duration`,
 		"[server]\ntoken = \"x\"\n":              "unknown keys server.token",
 		"[server]\nlisten = \"100.64.0.1\"\n":    `server.listen: "100.64.0.1" is not host:port`,
 		"[server]\nmodel = \"\"\n":               `server.model: invalid model name ""`,

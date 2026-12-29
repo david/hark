@@ -40,6 +40,7 @@ type tables struct {
 	Bash struct {
 		Middleware []any  `toml:"middleware"`
 		MaxOutput  string `toml:"max-output"`
+		Timeout    string `toml:"timeout"`
 	} `toml:"bash"`
 	Context struct {
 		Files  []string `toml:"files"`

@@ -65,12 +65,14 @@ type Config struct {
 	HarkPath         string
 	Middleware       []protocol.Middleware
 	MaxOutput        int64
-	Env              []string
-	Home             string
-	ContextCeiling   string
-	ContextFiles     []string
-	ContextSkills    []string
-	TextFlush        time.Duration
+	// BashTimeout is a command's time limit, the default of hark-server mw exec when it is 0.
+	BashTimeout    time.Duration
+	Env            []string
+	Home           string
+	ContextCeiling string
+	ContextFiles   []string
+	ContextSkills  []string
+	TextFlush      time.Duration
 	// HoldLimit is how long a command may hold its session's next turn, 30 seconds when it is 0.
 	HoldLimit time.Duration
 	// Patience is how long a runner goes on without a server, an hour when it is 0.
@@ -161,6 +163,7 @@ func Run(ctx context.Context, cfg Config) error {
 		ConfigFile:  cfg.ConfigFile,
 		ConfigDir:   cfg.ConfigDir,
 		MaxOutput:   maxOutput,
+		BashTimeout: cfg.BashTimeout,
 		Middleware:  cfg.Middleware,
 		Env:         cfg.Env,
 		TextFlush:   cfg.TextFlush,

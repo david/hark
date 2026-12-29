@@ -19,7 +19,7 @@ var mwRunCommand = command{
 	name:    "mw run",
 	args:    "[--config FILE] [--max-output SIZE] [--spill-dir DIR] [MW...] < request.json",
 	summary: `→ {"exitCode","stdout","stderr"}. Try a bash request through a middleware chain, as the server would run it.`,
-	about:   `Run a bash request through a middleware chain here, as the server would, and print the response. The chain is the MW programs given, or else hark.toml's [bash] middleware, around "hark-server mw exec --max-output SIZE". A broken chain prints a failed response (exit code 126), as the agent would get.`,
+	about:   `Run a bash request through a middleware chain here, as the server would, and print the response. The chain is the MW programs given, or else hark.toml's [bash] middleware, around "hark-server mw exec --max-output SIZE --timeout DURATION", with the time limit of hark.toml's [bash] timeout, else 45m. A broken chain prints a failed response (exit code 126), as the agent would get.`,
 	run:     mwRun,
 }
 
@@ -66,8 +66,9 @@ func mwRun(fs *flag.FlagSet, args []string, out io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	inner := append(bash.ExecArgv(hark, limit, *spillDir), "--timeout", settings.BashTimeout.String())
 	chain := bash.Chain{
-		Argv:      bash.ChainArgv(entries, bash.ExecArgv(hark, limit, *spillDir)),
+		Argv:      bash.ChainArgv(entries, inner),
 		Dir:       dir,
 		Env:       append(os.Environ(), "PATH="+filepath.Dir(hark)+string(os.PathListSeparator)+os.Getenv("PATH")),
 		MaxOutput: limit,

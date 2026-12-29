@@ -4,7 +4,7 @@
 // calls the server, on its Unix socket: it gets Orders, and sends a Record of each thing that happens. It runs each
 // command of the session with
 //
-//	HARKPATH mw exec --max-output BYTES [--spill-dir DIR]
+//	HARKPATH mw exec --max-output BYTES [--spill-dir DIR] [--timeout DURATION]
 //
 // inside the middleware, with this request on stdin, and this response on stdout:
 //

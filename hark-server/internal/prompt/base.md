@@ -17,6 +17,9 @@ commands, and `hark GROUP CMD --help` has one command's whole contract.
 `hark context add FILE` prints a file and tells you when it changes, so you
 can reload it: use it only for files whose rules you must keep
 following (instructions, plans, `doc/overview.md`), not for code.
+A command that reaches its time limit, usually 45 minutes, is stopped, with
+everything it started. Run longer work in the background with its output in a
+file (`CMD > FILE 2>&1 &`), and look at it later.
 
 ## Subagents
 

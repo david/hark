@@ -54,12 +54,13 @@ type Config struct {
 	ConfigFile string
 	// ConfigDir is the directory of hark.toml, also when there is none, where the programs that the server starts have
 	// settings files of their own.
-	ConfigDir  string
-	MaxOutput  int64
-	Middleware []protocol.Middleware
-	Env        []string
-	TextFlush  time.Duration
-	Context    send_context_changes.Observer
+	ConfigDir   string
+	MaxOutput   int64
+	BashTimeout time.Duration
+	Middleware  []protocol.Middleware
+	Env         []string
+	TextFlush   time.Duration
+	Context     send_context_changes.Observer
 	// ExitTimeout is how long a turn waits for another process to leave the runtime session it starts from.
 	ExitTimeout time.Duration
 	// HoldLimit is how long a command may hold its session's next turn.

@@ -28,6 +28,9 @@ type Start struct {
 	Middleware []Middleware `json:"middleware"`
 	MaxOutput  int64        `json:"maxOutput"`
 	SpillDir   string       `json:"spillDir"`
+	// TimeoutMs is how long a command may run. When it is 0, as from a server that doesn't know it, hark-server mw exec
+	// gets no --timeout and uses its own default.
+	TimeoutMs int64 `json:"timeoutMs"`
 	// TextFlushMs is how long the runner may gather a reply's text before it sends it.
 	TextFlushMs int64 `json:"textFlushMs"`
 	// PatienceMs is how long the runner goes on without a server.

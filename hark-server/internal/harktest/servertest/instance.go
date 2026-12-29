@@ -95,7 +95,7 @@ func (s *Instance) Start(o clienttest.Options) (server.Config, error) {
 	if err != nil {
 		return cfg, err
 	}
-	cfg.Middleware, cfg.MaxOutput = settings.Middleware, settings.MaxOutput
+	cfg.Middleware, cfg.MaxOutput, cfg.BashTimeout = settings.Middleware, settings.MaxOutput, settings.BashTimeout
 	cfg.ContextFiles, cfg.ContextSkills = settings.ContextFiles, settings.ContextSkills
 	cfg.TextFlush = settings.TextFlush
 	if settings.Found {

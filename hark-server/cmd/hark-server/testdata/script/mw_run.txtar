@@ -20,6 +20,11 @@ stdin request.json
 exec hark-server mw run --config cut.toml
 cmp stdout cut-upper.want
 
+# So does the file's time limit.
+stdin hangs.json
+exec hark-server mw run --config limit.toml
+stdout '^\{"exitCode":124,"stdout":"","stderr":"hark: the command reached its time limit of 300ms '
+
 # A broken chain prints the failed call the agent would get.
 stdin request.json
 exec hark-server mw run ./missing.sh
@@ -29,6 +34,11 @@ stderr '^error: nope.toml: open nope.toml: no such file or directory$'
 
 -- request.json --
 {"command":"echo hello","description":"Say hello","env":{},"stdin":"","session":"00000000-0000-7000-8000-000000000001"}
+-- hangs.json --
+{"command":"sleep 600","description":"Hang","env":{},"stdin":"","session":"00000000-0000-7000-8000-000000000001"}
+-- limit.toml --
+[bash]
+timeout = "300ms"
 -- upper.toml --
 [bash]
 middleware = [{ sh = '"$@" | sed s/hello/HELLO/' }]
