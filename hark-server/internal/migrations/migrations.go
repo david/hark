@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,8 +27,11 @@ var files embed.FS
 // _txlock=immediate takes the write lock at BEGIN, so an append's conflict check and inserts are atomic.
 const pragmas = "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 
+// uri escapes the path, as SQLite would end it at a # or a ?, and open another file.
+func uri(path string) string { return "file:" + (&url.URL{Path: path}).EscapedPath() }
+
 func Open(ctx context.Context, log *slog.Logger, path string, now func() time.Time) (*sql.DB, error) {
-	db, err := sql.Open("sqlite", "file:"+path+pragmas)
+	db, err := sql.Open("sqlite", uri(path)+pragmas)
 	if err != nil {
 		return nil, err
 	}

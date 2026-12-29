@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -32,7 +33,7 @@ func gapStore(t *testing.T) (*core.EventStore, func(func())) {
 		t.Fatal(err)
 	}
 	migrated.Close()
-	c := &gapConnector{driver: migrated.Driver(), dsn: "file:" + path + "?_pragma=busy_timeout(5000)&_txlock=immediate"}
+	c := &gapConnector{driver: migrated.Driver(), dsn: "file:" + (&url.URL{Path: path}).EscapedPath() + "?_pragma=busy_timeout(5000)&_txlock=immediate"}
 	db := sql.OpenDB(c)
 	t.Cleanup(func() { db.Close() })
 	return core.NewEventStore(db, harktest.Clock()), func(run func()) { c.armed.Store(&run) }

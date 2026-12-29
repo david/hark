@@ -3,6 +3,7 @@ package migrations
 import (
 	"database/sql"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -32,7 +33,7 @@ func fsOf(n int) fstest.MapFS {
 
 func run(t *testing.T, path string, n int, now time.Time) error {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path+pragmas)
+	db, err := sql.Open("sqlite", uri(path)+pragmas)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +43,7 @@ func run(t *testing.T, path string, n int, now time.Time) error {
 
 func value(t *testing.T, path string) string {
 	t.Helper()
-	db, err := sql.Open("sqlite", "file:"+path)
+	db, err := sql.Open("sqlite", uri(path))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +204,7 @@ func TestFailedMigrationRemovesNothing(t *testing.T) {
 	for _, d := range []string{"20250101", "20250102", "20250103"} {
 		os.WriteFile(filepath.Join(dir, "hark.db.bak-1-"+d+"T000000Z"), []byte("x"), 0o600)
 	}
-	db, err := sql.Open("sqlite", "file:"+path+pragmas)
+	db, err := sql.Open("sqlite", uri(path)+pragmas)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +243,7 @@ func TestOnlyGivingBackSpaceNeedsNoBackup(t *testing.T) {
 	path := filepath.Join(dir, "hark.db")
 	upTo := func(last int, now time.Time) {
 		t.Helper()
-		db, err := sql.Open("sqlite", "file:"+path+pragmas)
+		db, err := sql.Open("sqlite", uri(path)+pragmas)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,5 +264,58 @@ func TestOnlyGivingBackSpaceNeedsNoBackup(t *testing.T) {
 	upTo(vacuum+1, at)
 	if got := backups(t, dir); len(got) != 1 {
 		t.Fatalf("backups = %v, want one before the next migration", got)
+	}
+}
+
+func TestADatabaseIsTheFileAtItsPath(t *testing.T) {
+	for _, path := range []string{"data/hark.db", "a b/hark 1.db", "a#b/hark#1.db", "a?b/hark?mode=memory.db", "a%41b/hark%20.db"} {
+		for _, relative := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s, relative %t", path, relative), func(t *testing.T) {
+				dir, path := t.TempDir(), path
+				t.Chdir(dir)
+				if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				// It is there already, made by something that takes the name as it is.
+				if err := os.WriteFile(path, nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				before, err := os.Stat(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !relative {
+					path = filepath.Join(dir, path)
+				}
+				db, err := Open(t.Context(), log, path, time.Now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for pragma, want := range map[string]string{"journal_mode": "wal", "busy_timeout": "5000", "foreign_keys": "1", "synchronous": "1"} {
+					var got string
+					if err := db.QueryRow("PRAGMA " + pragma).Scan(&got); err != nil || got != want {
+						t.Errorf("%s is %q, %v; want %s", pragma, got, err, want)
+					}
+				}
+				if err := db.Close(); err != nil {
+					t.Fatal(err)
+				}
+				var files []string
+				if err := filepath.WalkDir(dir, func(file string, entry fs.DirEntry, err error) error {
+					if err == nil && !entry.IsDir() {
+						files = append(files, file)
+					}
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if path, _ := filepath.Abs(path); !slices.Equal(files, []string{path}) {
+					t.Errorf("the files are %q, want only %q", files, path)
+				}
+				if after, err := os.Stat(path); err != nil || !os.SameFile(before, after) || after.Size() == 0 {
+					t.Errorf("the file that was there isn't the database: %v", err)
+				}
+			})
+		}
 	}
 }
