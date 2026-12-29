@@ -221,12 +221,35 @@ func (p *plan) run(t *testing.T, disturb bool) (map[string][]string, hits) {
 	defer r.db.Close()
 	defer func() {
 		if t.Failed() {
-			t.Logf("see %s", dir)
+			t.Logf("see %s\n%s", dir, r.lastWords())
 		} else {
 			os.RemoveAll(dir)
 		}
 	}()
 	return r.run(disturb), r.hits
+}
+
+// lastWords tell what happened last, as the directory is lost when the test fails on another machine.
+func (r *round) lastWords() string {
+	cut := func(line string) string { return line[:min(len(line), 300)] }
+	var words []string
+	for what, query := range map[string]string{
+		"runners":    `select id, session_id, pid, last_seq from runners`,
+		"open turns": `select turn_id, runner_id, stopped_by from open_turns`,
+		"events":     `select * from (select position, recorded_at, type, data from events order by position desc limit 100) order by position`,
+	} {
+		rows, err := r.query(clienttest.Query{SQL: query})
+		words = append(words, fmt.Sprintf("the last %s: %d, error %v", what, len(rows), err))
+		for _, row := range rows {
+			words = append(words, cut(strings.Join(row, " ")))
+		}
+	}
+	log := strings.Split(strings.TrimSpace(r.read("server.log")), "\n")
+	words = append(words, "the end of the server's log:")
+	for _, line := range log[max(0, len(log)-40):] {
+		words = append(words, cut(line))
+	}
+	return strings.Join(words, "\n")
 }
 
 func (r *round) write(name, text string) {
