@@ -191,8 +191,10 @@ func (m *Manager) runCommand(ctx context.Context, id events.SessionID, r run, to
 	if asked {
 		request.Session = asker.String()
 	}
+	// No turn waits for it, so it may take as long as it likes.
+	unlimited := append(bash.ExecArgv(m.cfg.HarkPath, m.cfg.MaxOutput, m.spillDir(id)), "--timeout", "0s")
 	response := bash.Chain{
-		Argv:      bash.ChainArgv(middleware, bash.ExecArgv(m.cfg.HarkPath, m.cfg.MaxOutput, m.spillDir(id))),
+		Argv:      bash.ChainArgv(middleware, unlimited),
 		Dir:       r.cwd.String(),
 		Env:       env,
 		MaxOutput: m.cfg.MaxOutput,

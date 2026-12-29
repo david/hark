@@ -38,6 +38,38 @@ stdin signal.json
 exec hark-server mw exec
 stdout '^\{"exitCode":143,'
 
+# A command that reaches the limit is stopped, with all that it started, also
+# what left its process group or ignores SIGTERM. What it wrote comes back.
+stdin hangs.json
+exec hark-server mw exec --timeout 1s
+cmp stdout hangs.want
+exec sh -c '! kill -0 $(cat background)'
+exec sh -c '! kill -0 $(cat detached)'
+exec sh -c '! kill -0 $(cat orphan)'
+exec sh -c '! kill -0 $(cat stubborn)'
+
+# It may end by itself on SIGTERM.
+stdin polite.json
+exec hark-server mw exec --timeout 500ms
+stdout '^\{"exitCode":124,"stdout":"cleaned up\\n","stderr":"hark: the command reached its time limit of 500ms '
+
+# A cut leaves the message whole.
+stdin noisy.json
+exec hark-server mw exec --timeout 500ms --max-output 4
+cmp stdout noisy.want
+
+# What a command that ends in time leaves running goes on past the limit.
+stdin leaves.json
+exec hark-server mw exec --timeout 1s
+stdout '^\{"exitCode":0,"stdout":"","stderr":""\}$'
+exec sleep 1.5
+exec sh -c 'kill $(cat left)'
+
+# 0s is no limit.
+stdin short.json
+exec hark-server mw exec --timeout 0s
+stdout '^\{"exitCode":0,'
+
 # A malformed request or size is an error.
 stdin unknown-member.json
 ! exec hark-server mw exec
@@ -54,7 +86,24 @@ stderr '^error: invalid size "1MB": want a number of bytes, optionally followed 
 stdin env-stdin.json
 ! exec hark-server mw exec --max-output 0
 stderr '^error: size "0" is not positive$'
+stdin env-stdin.json
+! exec hark-server mw exec --timeout 45min
+stderr '^error: invalid value "45min" for flag -timeout: '
 
+-- hangs.json --
+{"command":"sleep 600 & echo $! > background; setsid sh -c 'echo $$ > detached; exec sleep 600' & (setsid sh -c 'echo $$ > orphan; exec sleep 600' &); setsid bash -c 'trap \"\" TERM; echo $$ > stubborn; while true; do sleep 0.1; done' & echo working; printf oops >&2; sleep 600"}
+-- hangs.want --
+{"exitCode":124,"stdout":"working\n","stderr":"oops\nhark: the command reached its time limit of 1s and was stopped, with everything it started. Run longer work in the background with its output in a file (CMD > FILE 2>&1 &), and look at it later."}
+-- polite.json --
+{"command":"trap 'echo cleaned up; exit' TERM; sleep 600 & wait"}
+-- noisy.json --
+{"command":"printf 123456 >&2; sleep 600"}
+-- noisy.want --
+{"exitCode":124,"stdout":"","stderr":"12\n[truncated: 2 B cut of 6 B total. Narrow the command.]\n56\nhark: the command reached its time limit of 500ms and was stopped, with everything it started. Run longer work in the background with its output in a file (CMD > FILE 2>&1 &), and look at it later."}
+-- leaves.json --
+{"command":"sleep 600 & echo $! > left"}
+-- short.json --
+{"command":"sleep 0.1"}
 -- env-stdin.json --
 {"command":"printenv A; cat; echo oops >&2; exit 4","description":"Print A and the input, then fail","env":{"A":"1"},"stdin":"in\n","session":"00000000-0000-7000-8000-000000000001"}
 -- env-stdin.want --

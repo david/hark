@@ -1,17 +1,17 @@
 package bash
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 )
 
-func Exec(req Request, limit int64, spillDir string) (Response, error) {
+func Exec(req Request, limit int64, spillDir string, timeout time.Duration) (Response, error) {
 	var files [3]*os.File
 	for i := range files {
 		f, err := scratch()
@@ -33,10 +33,10 @@ func Exec(req Request, limit int64, spillDir string) (Response, error) {
 	for name, value := range req.Env {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}
-	// Files, not pipes: a command's background processes keep them open, and Run would wait for them.
+	// Files, not pipes: a command's background processes keep them open, and a pipe would end only with them.
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	code, err := exitCode(cmd.Run())
+	code, notice, err := run(cmd, timeout)
 	if err != nil {
 		return Response{}, err
 	}
@@ -47,6 +47,12 @@ func Exec(req Request, limit int64, spillDir string) (Response, error) {
 	errText, err := collect(stderr, "stderr", limit, spillDir)
 	if err != nil {
 		return Response{}, err
+	}
+	if notice != "" {
+		if errText != "" && !strings.HasSuffix(errText, "\n") {
+			errText += "\n"
+		}
+		errText += notice
 	}
 	return Response{ExitCode: code, Stdout: out, Stderr: errText}, nil
 }
@@ -116,18 +122,16 @@ func valid(b []byte) string {
 	return strings.ToValidUTF8(string(b), "�")
 }
 
-func exitCode(err error) (int, error) {
-	var exitErr *exec.ExitError
-	switch {
-	case err == nil:
-		return 0, nil
-	case errors.As(err, &exitErr):
-		if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-			return 128 + int(status.Signal()), nil
-		}
-		return exitErr.ExitCode(), nil
+// formatDuration writes 45m, not 45m0s.
+func formatDuration(d time.Duration) string {
+	s := d.String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
 	}
-	return 0, err
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 func cutAtRune(b []byte) []byte {

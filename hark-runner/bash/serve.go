@@ -4,9 +4,10 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"io"
+	"time"
 )
 
-func Serve(stdin io.Reader, stdout io.Writer, limit int64, spillDir string) error {
+func Serve(stdin io.Reader, stdout io.Writer, limit int64, spillDir string, timeout time.Duration) error {
 	input, err := io.ReadAll(stdin)
 	if err != nil {
 		return err
@@ -15,7 +16,7 @@ func Serve(stdin io.Reader, stdout io.Writer, limit int64, spillDir string) erro
 	if err != nil {
 		return err
 	}
-	response, err := Exec(req, limit, spillDir)
+	response, err := Exec(req, limit, spillDir, timeout)
 	if err != nil {
 		return err
 	}

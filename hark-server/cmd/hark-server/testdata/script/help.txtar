@@ -7,6 +7,8 @@ cmp stderr help.txt
 exec hark-server run --help
 stdout '^Usage: hark-server run '
 stdout '^Flags:$'
+exec hark-server mw exec --help
+stdout 'stop a command that runs for this long; 0s is no limit \(default 45m0s\)$'
 
 # hark's commands are none of its own.
 ! exec hark-server session list
@@ -29,5 +31,5 @@ hark-server run [--socket PATH] [--listen ADDR] [--db PATH] [--model M] [--effor
 hark-server mw run [--config FILE] [--max-output SIZE] [--spill-dir DIR] [MW...] < request.json
     → {"exitCode","stdout","stderr"}. Try a bash request through a middleware chain, as the server would run it.
 
-hark-server mw exec [--max-output SIZE] [--spill-dir DIR] < request.json
+hark-server mw exec [--max-output SIZE] [--spill-dir DIR] [--timeout DURATION] < request.json
     → {"exitCode","stdout","stderr"}. Run a bash request: the innermost step of every chain. The server runs it; agents rarely do.
