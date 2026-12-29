@@ -33,6 +33,29 @@ Skills (load one with `hark skill add NAME`):
 - Events, their properties and tags: `event-modeling`
 - Reviewing a finished branch: `code-review`
 
+## Layout
+
+hark is a folder of projects, each with a `go.mod` of its own, and no Go files
+at the top. It is split so that each `go.mod` shows what its project really
+needs: a dependency you didn't expect is a design problem to fix, not a line to
+add. Only `hark-api`, `hark-client` and `hark-runner` hold code for other
+projects to import. Beyond that, projects talk over the HTTP API or the runner
+protocol, and clients such as the CLI never use the server's code.
+
+- `hark-api`: what the server and its clients share
+- `hark-client`: what clients are built on
+- `hark-cli`: the `hark` command
+- `hark-server`: the server
+- `hark-runner`: what a session's runner is made of, and the runner protocol
+- `hark-claude`: runs sessions on Claude Code
+- `hark-tui`, `hark-titler`, `hark-compactor`, `hark-schedule`,
+  `hark-worktree`: the programs around the server
+- `release`: the release archives and the installer
+- `doc`, `skills`: belong to no project
+- `.agents`, `.github`: skills for work on this repository, and its workflows
+
+The detailed map is in `doc/overview.md`.
+
 ## Terms
 
 **Slice** and **feature** are defined in `doc/overview.md`, Terms.
@@ -66,7 +89,7 @@ Skills (load one with `hark skill add NAME`):
     go generate -C hark-server ./...      # sqlc; commit the output, then git status is clean
     ./check hark-server ./cmd/hark-server -run 'TestScript/<name>' [-update]
 
-- Each project has a `go.mod` of its own, so run Go in its directory, or with `go -C PROJECT`.
+- Run Go in a project's directory, or with `go -C PROJECT`.
 - `go test` gives an earlier result again when only a file of another project changed. A test that
   reads one has to look at `HARK_TEST_FILES`, and `./check` has to include that file in it.
 - The `go.mod` files name the same version of what several of them need, or `./check` fails. To update:
