@@ -199,6 +199,11 @@ func TestADoubleClickCopiesAWord(t *testing.T) {
 		{"a well-known-and-much-hyphenated-word here", "much", "well-known-and-much-hyphenated-word"},
 		{"das Straßenfest, morgen", "fest", "Straßenfest"},
 		{"see 移動する。次", "動", "移動する"},
+		{"see foo.go.", "foo", "foo.go"},
+		{"blah--more words", "blah", "blah"},
+		{"blah—more words", "blah", "blah"},
+		{"blah--more words", "more", "more"},
+		{"see a--b/c.go now", "b/c", "a--b/c.go"},
 	} {
 		m, copied := selecting(t, 32, nil)
 		m.events(appended(1, c.text))

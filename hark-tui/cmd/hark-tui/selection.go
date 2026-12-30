@@ -31,7 +31,9 @@ type selection struct {
 	taken
 	// words is a drag from a multi-click, which adds whole words to base, what the multi-click took.
 	words bool
-	base  taken
+	// sentence is a multi-click that took more than a word.
+	sentence bool
+	base     taken
 }
 
 type taken struct {
@@ -58,6 +60,9 @@ type clicks struct {
 }
 
 const clickEvery = 400 * time.Millisecond
+
+// stopsAfter asks clicked for the sentence punctuation right after a point, in place of a number of clicks.
+const stopsAfter = 1
 
 type dragTick int
 
@@ -110,6 +115,7 @@ func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
 	m.sel.multi, m.sel.words = true, true
 	m.take(m.clicked(last.p, last.n+1))
 	m.sel.base = m.sel.taken
+	m.sel.sentence = last.n+1 > 2 && m.sel.shown()
 	return m.run("show-selection-menu")
 }
 
@@ -233,19 +239,48 @@ func (m *model) reachWords(head point) {
 	}
 	from, to := ends(m.sel.pieces)
 	first, last := from, to
+	several := m.sel.sentence
 	switch {
 	case head.before(from):
 		if word := m.wordTowards(head, from); word != nil {
 			first, _ = ends(word)
 		}
-	case to.before(head):
+	// A table has other columns before a full stop that wrapped, which mustn't count as words on the way to it.
+	case to.before(head) && !covers(m.clicked(to, stopsAfter), head):
 		if word := m.wordTowards(head, to); word != nil {
 			_, last = ends(word)
 		}
 	}
 	if first.before(from) || to.before(last) {
+		several = true
 		m.take(m.between(first, last))
 	}
+	m.takeStops(head, several)
+}
+
+// takeStops adds the punctuation that ends a sentence to a selection of several words, and to one word only when the
+// mouse has reached it.
+func (m *model) takeStops(head point, several bool) {
+	_, last := ends(m.sel.pieces)
+	stops := m.clicked(last, stopsAfter)
+	if stops == nil {
+		return
+	}
+	if start, _ := ends(stops); !several && head.before(start) {
+		return
+	}
+	// Not between, which in a table takes whole rows. The base keeps its own pieces.
+	pieces := slices.Clone(m.sel.pieces)
+	m.sel.text += textOf(stops)
+	if end := &pieces[len(pieces)-1]; end.line == stops[0].line {
+		end.right, end.text = stops[0].right, end.text+stops[0].text
+		stops = stops[1:]
+	}
+	m.sel.pieces = append(pieces, stops...)
+}
+
+func covers(pieces []piece, p point) bool {
+	return slices.ContainsFunc(pieces, func(c piece) bool { return c.line == p.line && c.left <= p.col && p.col < c.right })
 }
 
 // wordTowards is the first word on the way from one point to the other.
@@ -379,11 +414,12 @@ func (m *model) clicked(p point, n int) []piece {
 		return choose(tableCell(rows, at, start, p.col), p, n, proseRow)
 	}
 	first := at
-	for !rows[first].first && first > 0 && rows[first-1].kind == kind {
+	// The punctuation after a point is in the rows that hard wrapping cut from it, so the block isn't rebuilt for it.
+	for n != stopsAfter && !rows[first].first && first > 0 && rows[first-1].kind == kind {
 		first--
 	}
 	var cells []cell
-	for j := first; j < len(rows) && rows[j].kind == kind && (j == first || !rows[j].first); j++ {
+	for j := first; j < len(rows) && rows[j].kind == kind && (j == first || !rows[j].first) && (n != stopsAfter || j == at || rows[j].separator() == ""); j++ {
 		if j > first {
 			cells = append(cells, cell{text: rows[j].separator(), line: -1})
 		}
@@ -437,6 +473,8 @@ func choose(cells []cell, p point, n int, kind rowKind) []piece {
 		from, to = trimLines(text.String())
 	case at < 0 || n == 2 && !exact:
 		return nil
+	case n == stopsAfter:
+		from, to = stopsAt(text.String(), offsets[at]+len(cells[at].text))
 	case n == 2:
 		from, to = wordAt(text.String(), offsets[at])
 	case kind == proseRow:

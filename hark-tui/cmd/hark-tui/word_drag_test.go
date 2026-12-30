@@ -78,11 +78,11 @@ func TestADragFromATripleOrQuadrupleClickAddsWholeWords(t *testing.T) {
 		steps          []step
 	}{
 		{"a sentence", prose, "two", 3, []step{
-			{20, 0, "One two. Three"}, {26, 0, "One two. Three four"}, {23, 0, "One two. Three"}, {17, 0, "One two."}, {10, 0, "One two."},
+			{20, 0, "One two. Three"}, {26, 0, "One two. Three four."}, {23, 0, "One two. Three"}, {17, 0, "One two."}, {10, 0, "One two."},
 			{6, 0, "it. One two."}, {1, 0, "Zero it. One two."}, {8, 0, "One two."},
 		}},
 		{"a paragraph", prose, "two", 4, []step{
-			{2, 2, "Zero it. One two. Three four.\n\nFive"}, {6, 2, "Zero it. One two. Three four.\n\nFive six"}, {9, 1, "Zero it. One two. Three four."}, {1, 0, "Zero it. One two. Three four."},
+			{2, 2, "Zero it. One two. Three four.\n\nFive"}, {6, 2, "Zero it. One two. Three four.\n\nFive six."}, {9, 1, "Zero it. One two. Three four."}, {1, 0, "Zero it. One two. Three four."},
 		}},
 		{"a line of code", code, "call", 3, []step{
 			{1, 0, "if x {\n  call(name)"}, {3, 0, "x {\n  call(name)"}, {9, 1, "  call(name)"}, {0, 2, "  call(name)"}, {2, 4, "  call(name)\n}\n\nafter"},
@@ -108,6 +108,106 @@ func TestADragFromATripleOrQuadrupleClickAddsWholeWords(t *testing.T) {
 			}
 			checkSteps(t, m, c.steps)
 		})
+	}
+}
+
+// A drag starts with a double-click on the word at "from" and ends "past" columns after the start of "to".
+func TestADragByWordsTakesThePunctuationThatEndsASentence(t *testing.T) {
+	for _, c := range []struct {
+		text, from, to string
+		past           int
+		want           string
+	}{
+		{"blah, more words.", "blah", "words", 0, "blah, more words."},
+		{"is it really so?!", "it", "so", 0, "it really so?!"},
+		{"wait and see... then", "and", "see", 0, "and see..."},
+		{"wait and see… then", "and", "see", 0, "and see…"},
+		{"One two. Three four.", "One", "two", 0, "One two."},
+		{"One two. Three four.", "four", "Three", 0, "Three four."},
+		{"one two, three", "one", "two", 0, "one two"},
+		{"one two: three", "one", "two", 0, "one two"},
+		{"one two; three", "one", "two", 0, "one two"},
+		{"one two - three", "one", "two", 0, "one two"},
+		{"one two— three", "one", "two", 0, "one two"},
+		{"see foo.go.", "foo", "foo", 6, "foo.go."},
+		{"so blah--more words", "so", "blah", 0, "so blah"},
+		{"so blah—more words", "so", "blah", 0, "so blah"},
+	} {
+		m, copied := selecting(t, 40, nil)
+		m.events(appended(1, c.text))
+		x, y := find(t, m, c.from)
+		holdClick(t, m, x, y, 2)
+		x, y = find(t, m, c.to)
+		moveTo(m, x+c.past, y)
+		letGo(m)
+		got := highlighted(m)
+		copySelected(t, m)
+		if want := []string{c.want}; !slices.Equal(got, want) || !slices.Equal(*copied, want) {
+			t.Errorf("%q from %q to %q: highlighted %q and copied %q, want %q", c.text, c.from, c.to, got, *copied, want)
+		}
+	}
+}
+
+func TestADragOntoPunctuationFromOneWordTakesItUntilItGoesBack(t *testing.T) {
+	m, _ := selecting(t, 40, nil)
+	m.events(appended(1, "say yes?! now"))
+	x, y := find(t, m, "yes")
+	holdClick(t, m, x+1, y, 2)
+	checkSelected(t, m, "double-clicked", "yes")
+	checkSteps(t, m, []step{{x + 3, y, "yes?!"}, {x + 2, y, "yes"}, {x + 4, y, "yes?!"}, {x, y, "yes"}, {x + 6, y, "yes?! now"}, {x + 1, y, "yes"}})
+}
+
+func TestADragByWordsTakesPunctuationThatWrappedFromItsWord(t *testing.T) {
+	const width = 20
+	for length := width; length < 3*width; length++ {
+		m, copied := selecting(t, width, nil)
+		word := strings.Repeat("a", length)
+		m.events(appended(1, "go "+word+". on"))
+		rows := strings.Split(ansi.Strip(m.view.View()), "\n")
+		if !slices.ContainsFunc(rows, func(row string) bool { return strings.HasPrefix(strings.TrimSpace(row), ".") }) {
+			continue
+		}
+		x, y := find(t, m, "go")
+		holdClick(t, m, x, y, 2)
+		x, y = find(t, m, "aaa")
+		moveTo(m, x, y)
+		letGo(m)
+		got := highlighted(m)
+		copySelected(t, m)
+		if want := []string{"go " + word + "."}; !slices.Equal(*copied, want) || got[len(got)-1] != "." {
+			t.Errorf("highlighted %q and copied %q, want %q", got, *copied, want)
+		}
+		return
+	}
+	t.Fatal("set up: no full stop wraps away from its word")
+}
+
+func TestADragByWordsInATableCellTakesOnlyItsOwnFullStop(t *testing.T) {
+	const word = "supercalifragilisticexpialidocious"
+	wrapped := false
+	for width := 24; width <= 60; width++ {
+		m, copied := selecting(t, width, nil)
+		m.events(appended(1, "| Name | Notes |\n|---|---|\n| "+strings.Repeat("one two ", 12)+" | go "+word+". |"))
+		rows := strings.Split(ansi.Strip(m.view.View()), "\n")
+		x, y := find(t, m, "supe")
+		// The full stop is the last thing in its column, the right one.
+		dot := slices.IndexFunc(rows, func(row string) bool { return strings.Contains(row, ". ") || strings.Contains(row, ".│") })
+		if dot < 0 {
+			t.Fatalf("width %d: no full stop in\n%s", width, strings.Join(rows, "\n"))
+		}
+		at := ansi.StringWidth(rows[dot][:strings.LastIndex(rows[dot], ".")])
+		wrapped = wrapped || strings.Contains(rows[dot], "│ .") && strings.ContainsAny(rows[dot], "etw")
+		holdClick(t, m, x, y, 2)
+		moveTo(m, at, dot)
+		letGo(m)
+		got := strings.Join(highlighted(m), "")
+		copySelected(t, m)
+		if want := []string{word + "."}; got != want[0] || !slices.Equal(*copied, want) {
+			t.Errorf("width %d: highlighted %q and copied %q, want %q\n%s", width, got, *copied, want, strings.Join(rows, "\n"))
+		}
+	}
+	if !wrapped {
+		t.Error("set up: the full stop never wrapped from its word, next to other text")
 	}
 }
 
@@ -325,7 +425,12 @@ func TestADragByWordsNeverCutsAWord(t *testing.T) {
 			}
 			if last != to {
 				extended++
-				if _, end := ends(m.clicked(last, 2)); end != last {
+				word := m.clicked(last, 2)
+				if word == nil {
+					if !strings.HasSuffix(m.sel.text, ".") {
+						t.Fatalf("%q ends on no word", m.sel.text)
+					}
+				} else if _, end := ends(word); end != last {
 					t.Fatalf("%q ends within a word", m.sel.text)
 				}
 			}

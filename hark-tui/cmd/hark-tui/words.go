@@ -68,8 +68,23 @@ func inWord(text string, i int, r rune) bool {
 		return unicode.IsLetter(before) && unicode.IsLetter(after)
 	case r == ',':
 		return unicode.IsDigit(before) && unicode.IsDigit(after)
+	case r == '-':
+		return !typedDash(text, i)
 	}
 	return !strings.ContainsRune("\"`“”‘«»()[]{}<>;|│—、。，！？「」『』（）", r)
+}
+
+// typedDash is whether the hyphen here is one of two that stand for a dash. Between letters only, as flags have them
+// too.
+func typedDash(text string, i int) bool {
+	for j := max(0, i-1); j <= i; j++ {
+		if strings.HasPrefix(text[j:], "--") {
+			before, _ := utf8.DecodeLastRuneInString(text[:j])
+			after, _ := utf8.DecodeRuneInString(text[j+2:])
+			return unicode.IsLetter(before) && unicode.IsLetter(after)
+		}
+	}
+	return false
 }
 
 var closers = map[rune]rune{')': '(', ']': '[', '}': '{'}
@@ -132,6 +147,11 @@ func sentenceAt(text string, at int) (int, int) {
 		from, i = start, start
 	}
 	return trimSpaces(text, from, len(text))
+}
+
+// stopsAt is the punctuation at a byte of the text that a selection of words takes with the word before it.
+func stopsAt(text string, from int) (int, int) {
+	return from, len(text) - len(strings.TrimLeft(text[from:], ".!?…"))
 }
 
 func lineAt(text string, at int) (int, int) {
