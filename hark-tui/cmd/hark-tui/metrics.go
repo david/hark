@@ -79,6 +79,20 @@ func duration(d time.Duration) string {
 	return fmt.Sprintf("%dh%02dm", m/60, m%60)
 }
 
+// callCost is a call's time, with a decimal under 10 seconds, and its tokens, marked as an estimate; "" when unknown.
+func callCost(c conversation.Cost) (took, added string) {
+	switch {
+	case c.Time >= time.Second && c.Time < 10*time.Second:
+		took = fmt.Sprintf("%.1fs", c.Time.Truncate(100*time.Millisecond).Seconds())
+	case c.Time > 0:
+		took = duration(c.Time)
+	}
+	if c.Tokens > 0 {
+		added = "~" + tokens(c.Tokens)
+	}
+	return took, added
+}
+
 func rate(perSecond float64) string {
 	if perSecond < 10 {
 		return trimZero(fmt.Sprintf("%.1f", perSecond)) + " tok/s"

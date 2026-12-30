@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -65,21 +66,21 @@ func TestWorkingStaysPutWhileABashCallRuns(t *testing.T) {
 		t.Fatalf("before the call, the end is %q", got)
 	}
 	f.add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Count"}`)
-	running := m.lastLines(4)
-	if want := " " + runningGlyph + "  Count\n\n " + workingFrames[0] + "  Working…\n"; running != want {
+	running := flat(m.lastLines(6))
+	if want := " ≡ Count ⠋\n\n ⠋ Working…\n"; running != want {
 		t.Fatalf("while the call runs, the end is %q, want %q", running, want)
 	}
-	if !strings.Contains(m.snapshot, "⠋ Count\nWorking…\nstatus: ") {
+	if !strings.Contains(m.snapshot, "≡ Count  ⠋\nWorking…\nstatus: ") {
 		t.Errorf("plain view while the call runs:\n%s", m.snapshot)
 	}
 	f.add("message-received.v1", `{"messageId":"m2","from":"user","text":"more"}`)
-	if !strings.Contains(m.snapshot, "⠋ Count\nWorking…\nyou: more (queued)\nstatus: ") {
+	if !strings.Contains(m.snapshot, "≡ Count  ⠋\nWorking…\nyou: more (queued)\nstatus: ") {
 		t.Errorf("a queued message isn't below Working…:\n%s", m.snapshot)
 	}
 	before := trimRows(m.View().Content)
 	f.add("tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0,"stdout":"","stderr":""}`)
 	after := trimRows(m.View().Content)
-	if want := strings.Replace(before, "⠋ Count", "✓ Count", 1); after != want {
+	if want := strings.Replace(before, "Count ⠋", "Count", 1); after != want {
 		t.Errorf("the call's end changed more than its marker:\nbefore:\n%s\nafter:\n%s", before, after)
 	}
 	f.add("turn-ended.v1", `{"reason":"interrupted","errors":[]}`)
@@ -104,7 +105,7 @@ func TestAttachingToATurnWaitingOnTheLLMShowsWorking(t *testing.T) {
 		add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Count"}`).
 		add("tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0,"stdout":"","stderr":""}`)
 	m.events(e.list...)
-	if !strings.Contains(m.snapshot, "✓ Count\nWorking…\nstatus: ") {
+	if !strings.Contains(m.snapshot, "≡ Count  ~2\nWorking…\nstatus: ") {
 		t.Errorf("got:\n%s", m.snapshot)
 	}
 }
@@ -126,10 +127,13 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 	content := m.content
 	_, cmd := m.Update(m.spin.Tick())
 	view := ansi.Strip(m.View().Content)
+	marked := func(call, mark string) bool {
+		return regexp.MustCompile(foldedGlyph + "  " + call + " {2,}" + mark).MatchString(view)
+	}
 	if !strings.Contains(view, workingFrames[1]+"  Working…") || strings.Contains(view, workingFrames[0]) || cmd == nil {
 		t.Errorf("the Working… row doesn't turn to the next frame, or the tick stops:\n%s", view)
 	}
-	if !strings.Contains(view, okGlyph+"  Count") {
+	if !marked("Count", `~\d`) {
 		t.Errorf("the call's marker changed:\n%s", view)
 	}
 	if status := view[strings.LastIndex(view, "\n")+1:]; strings.ContainsAny(status, strings.Join(workingFrames, "")) || strings.Contains(status, "running") {
@@ -140,7 +144,7 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 	}
 	f.add("tool-call-requested.v1", `{"toolCallId":"c2","description":"Count again"}`)
 	view = ansi.Strip(m.View().Content)
-	if !m.working() || !strings.Contains(view, "Working…") || !strings.Contains(view, workingFrames[1]+"  Count again") && !strings.Contains(view, runningGlyph+"  Count again") {
+	if !m.working() || !strings.Contains(view, "Working…") || !marked("Count again", workingFrames[1]) {
 		t.Errorf("a running call stops the spinner or hides Working…:\n%s", view)
 	}
 	content = m.content
@@ -151,7 +155,7 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 		}
 	}
 	view = ansi.Strip(m.View().Content)
-	if !strings.Contains(view, workingFrames[3]+"  Count again") || !strings.Contains(view, workingFrames[3]+"  Working…") || !strings.Contains(view, okGlyph+"  Count") {
+	if !marked("Count again", workingFrames[3]) || !strings.Contains(view, workingFrames[3]+"  Working…") || !marked("Count", `~\d`) {
 		t.Errorf("the running call doesn't turn, or the finished one changed:\n%s", view)
 	}
 	if m.content != content {
@@ -160,13 +164,13 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 	f.add("tool-call-requested.v1", `{"toolCallId":"c3","description":"And another"}`)
 	_, cmd = m.Update(m.spin.Tick())
 	view = ansi.Strip(m.View().Content)
-	if cmd == nil || !strings.Contains(view, workingFrames[4]+"  Count again") || !strings.Contains(view, workingFrames[4]+"  And another") {
+	if cmd == nil || !marked("Count again", workingFrames[4]) || !marked("And another", workingFrames[4]) {
 		t.Errorf("several running commands don't all turn:\n%s", view)
 	}
 	f.add("tool-call-completed.v1", `{"toolCallId":"c2","exitCode":0}`)
 	f.add("tool-call-completed.v1", `{"toolCallId":"c3","exitCode":1}`)
 	view = ansi.Strip(m.View().Content)
-	if !m.working() || !strings.Contains(view, "Working…") || !strings.Contains(view, failGlyph+"  And another") {
+	if !m.working() || !strings.Contains(view, "Working…") || !marked("And another", `~\d`) {
 		t.Errorf("Working… went away after the commands:\n%s", view)
 	}
 	if _, cmd = m.Update(m.spin.Tick()); cmd == nil {

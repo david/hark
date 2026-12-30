@@ -32,6 +32,10 @@ The project is the folder before the first main, master, repo or worktrees in
 the session's cwd, else the cwd's last folder. An untitled session shows as
 "New session".
 
+Beside each command are the time it took and about how many tokens it and its
+output added to the conversation, such as 1.2s · ~340.
+On "Ran N commands" these are the sums.
+
 Keys:
   Enter                         send the message, and go back to the end; the
                                 first one of a new session creates it, and

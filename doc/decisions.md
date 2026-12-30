@@ -608,8 +608,8 @@ by accident.
 - It renders Markdown with goldmark and a renderer of its own, not Glamour
   (+1.2 MB instead of +19 MB, about 20× faster, and no fixed 256-colour
   styles), in the terminal's 16 colours only, so light and dark terminals
-  need no detection. The exceptions are the message bands, the input's box and
-  the status bar, whose roles hold fixed colours, mostly Gruvbox dark, until
+  need no detection. The exceptions are the message bands, the band of the
+  bash calls, the input's box and the status bar, whose roles hold fixed colours, mostly Gruvbox dark, until
   light/dark themes land. So does the Markdown in messages, yours too, as the
   16 colours may not be readable on their bands. A message's Markdown, unlike a
   reply's, has no setext headings or link reference definitions, which would

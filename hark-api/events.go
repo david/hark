@@ -130,7 +130,6 @@ type ToolCallRequested struct {
 
 type ToolCallCompleted struct {
 	ToolCallID string `json:"toolCallId"`
-	ExitCode   int    `json:"exitCode"`
 	Stdout     string `json:"stdout"`
 	Stderr     string `json:"stderr"`
 }

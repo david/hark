@@ -18,11 +18,16 @@ import (
 	"github.com/david/hark/hark-client/conversation"
 )
 
+var callCosts = regexp.MustCompile(` {2,}(\d\S*( · +~\S+)?|~\S+)$`)
+
+var callSpinner = regexp.MustCompile(` {2,}([` + strings.Join(workingFrames, "") + `])$`)
+
 // flat turns the stripped view back into the layout older tests spell: the band blocks become lines such as "you:
 // text", the edge rows, the empty row, the footer and the columns around the text go, and an icon with its two spaces becomes the old one-cell
-// mark and one space. A one-row band loses its icon and stamp. Tests of the icons and the columns themselves look at the real rows.
+// mark and one space. A one-row band loses its icon and stamp. Each call of a band becomes a line
+// such as " ≡ Count", without its time and tokens. Tests of the icons and the columns themselves look at the real rows.
 func flat(view string) string {
-	marks := strings.NewReplacer(okGlyph, "✓", failGlyph, "✗", runningGlyph, "⠋", workingFrames[0], "⠋", foldedGlyph, "≡", contextGlyph, "↻", doneGlyph, "·", stoppedGlyph, "·", failedGlyph, "✗")
+	marks := strings.NewReplacer(runningGlyph, "⠋", workingFrames[0], "⠋", foldedGlyph, "≡", contextGlyph, "↻", doneGlyph, "·", stoppedGlyph, "·", failedGlyph, "✗")
 	var out, band []string
 	inBand := false
 	for _, row := range strings.Split(view, "\n") {
@@ -30,6 +35,13 @@ func flat(view string) string {
 		case strings.HasPrefix(row, "▅"):
 			inBand, band = true, nil
 		case strings.HasPrefix(row, "▀"):
+			if inBand && len(band) > 0 && strings.HasPrefix(band[0], foldedGlyph+"  ") {
+				for _, row := range band {
+					out = append(out, " "+strings.Replace(marks.Replace(callSpinner.ReplaceAllString(callCosts.ReplaceAllString(row, ""), " $1")), "  ", " ", 1))
+				}
+				inBand = false
+				continue
+			}
 			if inBand && len(band) == 1 {
 				out = append(out, "you: "+rowText(band[0]))
 			}
@@ -509,17 +521,16 @@ func TestACopyOfAWrappedMessageHoldsWhatItShows(t *testing.T) {
 }
 
 func TestEveryEntryKeepsItsIconInColumnTwoAndItsTextInColumnFive(t *testing.T) {
-	call := func(done, unfinished bool, exit int) *conversation.Item {
-		return &conversation.Item{Kind: conversation.BashCall, Description: "Do it", Done: done, Unfinished: unfinished, ExitCode: exit}
+	call := func(done bool) *conversation.Item {
+		return &conversation.Item{Kind: conversation.BashCall, Description: "Do it", Done: done}
 	}
 	for name, c := range map[string]struct {
 		it    *conversation.Item
 		glyph string
 		text  string
 	}{
-		"running call":     {call(false, false, 0), runningGlyph, "Do it"},
-		"call succeeded":   {call(true, false, 0), okGlyph, "Do it"},
-		"call failed":      {call(true, false, 1), failGlyph, "Do it"},
+		"running call":     {call(false), foldedGlyph, "Do it"},
+		"ended call":       {call(true), foldedGlyph, "Do it"},
 		"folded":           {&conversation.Item{Kind: conversation.BashCall, Folded: 3}, foldedGlyph, "Ran 3 commands"},
 		"completed":        {&conversation.Item{Kind: conversation.TurnEnd, Reason: "completed"}, doneGlyph, "completed"},
 		"turn interrupted": {&conversation.Item{Kind: conversation.TurnEnd, Reason: "interrupted", By: "user"}, stoppedGlyph, "interrupted by you"},
@@ -527,7 +538,8 @@ func TestEveryEntryKeepsItsIconInColumnTwoAndItsTextInColumnFive(t *testing.T) {
 		"notice":           {&conversation.Item{Kind: conversation.Notice, Text: "session killed by user"}, "·", "session killed"},
 		"context changed":  {&conversation.Item{Kind: conversation.ContextChanged, Text: "skill commit changed"}, contextGlyph, "skill commit changed"},
 	} {
-		first := strings.Split(ansi.Strip(colored.render(c.it, 40)), "\n")[0]
+		first := strings.TrimPrefix(ansi.Strip(colored.render(c.it, 40)), strings.Repeat("▅", 40)+"\n")
+		first = strings.Replace(strings.Split(first, "\n")[0], "█", " ", 1)
 		if got := ansi.Cut(first, 0, gutter); got != " "+c.glyph+"  " || !strings.HasPrefix(ansi.Cut(first, gutter, 40), c.text) {
 			t.Errorf("%s: got %q", name, first)
 		}

@@ -79,14 +79,14 @@ func TestAMessageWaitsInTheQueueUntilATurnTakesIt(t *testing.T) {
 	}
 }
 
-func TestACallRunningWhenTheSessionIsKilledIsDoneButUnfinished(t *testing.T) {
+func TestACallRunningWhenTheSessionIsKilledIsDone(t *testing.T) {
 	e := (&events{}).
 		add("turn-started.v1", `{"messageIds":[]}`).
 		add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Sleep"}`).
 		add("session-killed.v1", `{"sessionId":"s"}`, `{"actor":"session:p1"}`)
 	c := project(e)
-	if call := c.Items()[0]; !call.Done || !call.Unfinished {
-		t.Errorf("call: done %v, unfinished %v", call.Done, call.Unfinished)
+	if !c.Items()[0].Done {
+		t.Error("the call isn't done")
 	}
 	if notice := c.Items()[1]; notice.Kind != Notice || notice.Text != "session killed by session p1" {
 		t.Errorf("notice: %+v", notice)
@@ -360,7 +360,7 @@ func TestAForkShowsWhereItBeganAndNothingOfItsOriginalIsUnfinishedInIt(t *testin
 	if got := items(c); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}
-	if c.Status() != Idle || c.Working() || len(c.Queued()) != 0 || !c.Items()[4].Unfinished {
+	if c.Status() != Idle || c.Working() || len(c.Queued()) != 0 || !c.Items()[4].Done {
 		t.Errorf("status %s, working %v, %d queued, want an idle fork", c.Status(), c.Working(), len(c.Queued()))
 	}
 	if left := c.ContextLeft(); left != 60 {

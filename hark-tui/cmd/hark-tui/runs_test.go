@@ -42,10 +42,10 @@ func TestCallsInARunningRunStackWithoutBlankLines(t *testing.T) {
 	f.call("c1", "One", 0)
 	f.call("c2", "Two", 1)
 	f.call("c3", "Three")
-	if want := "you: go\n\n ✓ One\n ✗ Two\n ⠋ Three\n\n ⠋ Working…\n"; m.shown() != want {
+	if want := "you: go\n\n ≡ One\n ≡ Two\n ≡ Three ⠋\n\n ⠋ Working…\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
-	if !strings.Contains(m.snapshot, "you: go\n✓ One\n✗ Two\n⠋ Three\nWorking…\nstatus: ") {
+	if !strings.Contains(m.snapshot, "you: go\n≡ One  ~1\n≡ Two  ~1\n≡ Three  ⠋\nWorking…\nstatus: ") {
 		t.Errorf("plain view:\n%s", m.snapshot)
 	}
 }
@@ -61,7 +61,7 @@ func TestARunFoldsIntoOneLineWhenTextFollowsItEvenIfACallFailed(t *testing.T) {
 	if want := "you: go\n\n ≡ Ran 3 commands\n\n done\n\n ⠋ Working…\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
-	if !strings.Contains(m.snapshot, "you: go\n≡ Ran 3 commands\n● done\n") {
+	if !strings.Contains(m.snapshot, "you: go\n≡ Ran 3 commands  ~4\n● done\n") {
 		t.Errorf("plain view:\n%s", m.snapshot)
 	}
 }
@@ -75,7 +75,7 @@ func TestARunOfOneCallKeepsItsLineAndAnotherFoldsAtTheTurnsEnd(t *testing.T) {
 	f.text("a1", "halfway")
 	f.call("c3", "Three", 0)
 	f.end("completed")
-	if want := "you: go\n\n ≡ Ran 2 commands\n\n halfway\n\n ✓ Three\n\n · completed\n"; m.shown() != want {
+	if want := "you: go\n\n ≡ Ran 2 commands\n\n halfway\n\n ≡ Three\n\n · completed\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
 
@@ -102,12 +102,12 @@ func TestATurnThatStopsInARunKeepsThatRunExpanded(t *testing.T) {
 			f.call("c3", "Three", 0)
 			f.call("c4", "Four")
 			f.end(reason)
-			want := "you: go\n\n ≡ Ran 2 commands\n\n halfway\n\n ✓ Three\n ✗ Four\n\n"
-			if got := m.shown(); !strings.HasPrefix(got, want) || strings.Contains(got, "Ran 2 commands\n\n halfway\n\n ≡") {
+			want := "you: go\n\n ≡ Ran 2 commands\n\n halfway\n\n ≡ Three\n ≡ Four\n\n"
+			if got := m.shown(); !strings.HasPrefix(got, want) {
 				t.Errorf("got %q, want it to start %q", got, want)
 			}
 			f.turn("again")
-			if !strings.Contains(m.shown(), " ✓ Three\n ✗ Four\n") {
+			if !strings.Contains(m.shown(), " ≡ Three\n ≡ Four\n") {
 				t.Errorf("the next turn folded the stopped run:\n%s", m.shown())
 			}
 		})
@@ -146,7 +146,7 @@ func TestAViewScrolledIntoARunHoldsOnToItsLineWhenItFolds(t *testing.T) {
 		return ok && it.Description == "Call 3"
 	})])
 	m.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
-	if m.topLine() != okGlyph+"  Call 3" {
+	if m.topLine() != foldedGlyph+"  Call 3" {
 		t.Fatalf("set up: the top line is %q", m.topLine())
 	}
 	f.text("a1", "done")
@@ -167,7 +167,7 @@ func TestACopyAcrossStackedCallsHasNoBlankLines(t *testing.T) {
 	f.call("c1", "One", 0)
 	f.call("c2", "Two", 0)
 	f.call("c3", "Three")
-	dragCopy(t, m, 0, 4, 20, 6)
+	dragCopy(t, m, 0, 4, 79, 8)
 	if want := []string{"One\nTwo\nThree"}; !slices.Equal(copied, want) {
 		t.Errorf("copied %q, want %q", copied, want)
 	}
@@ -180,7 +180,7 @@ func TestARunIsNotFoldedWhereAKillCutItOff(t *testing.T) {
 	f.call("c1", "One", 0)
 	f.call("c2", "Two")
 	f.add("session-killed.v1", `{}`)
-	if want := "you: go\n\n ✓ One\n ✗ Two\n\n · session killed by user\n"; m.shown() != want {
+	if want := "you: go\n\n ≡ One\n ≡ Two\n\n · session killed by user\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
 }

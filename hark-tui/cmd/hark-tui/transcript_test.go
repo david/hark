@@ -65,7 +65,7 @@ func TestATurnShowsTheMessageStreamedRepliesAndBashCalls(t *testing.T) {
 	want := strings.Join([]string{
 		"you: hello",
 		"● Let me look.",
-		"✓ Count to 8",
+		"≡ Count to 8  ~15",
 		"● Done.",
 		"· completed",
 	}, "\n")
@@ -114,7 +114,7 @@ func TestATurnEndShowsWhoInterruptedItOrWhyItFailed(t *testing.T) {
 		add("session-killed.v1", `{"sessionId":"s"}`, `{"actor":"session:p1"}`)
 	c := project(e)
 	want := strings.Join([]string{
-		"✗ Sleep for 30 seconds",
+		"≡ Sleep for 30 seconds  ~20",
 		"· interrupted by you",
 		"✗ failed", "  boom", "  bang",
 		"· context replaced",
@@ -146,7 +146,7 @@ func TestALongCompactionFailureWrapsAndIsCapped(t *testing.T) {
 
 func TestABashCallShowsItsDescriptionInsteadOfItsCommand(t *testing.T) {
 	e := (&events{}).add("tool-call-requested.v1", `{"toolCallId":"c1","command":"rg \"some string\" src","description":"Search for \"some string\""}`)
-	if got, want := transcript(project(e)), "⠋ Search for \"some string\""; got != want {
+	if got, want := transcript(project(e)), "≡ Search for \"some string\"  ⠋"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
@@ -154,7 +154,7 @@ func TestABashCallShowsItsDescriptionInsteadOfItsCommand(t *testing.T) {
 func TestARunningBashCallAndALongDescriptionAreCollapsed(t *testing.T) {
 	e := (&events{}).add("tool-call-requested.v1", `{"toolCallId":"c1","command":"true","description":"a\nb\nc\nd\ne"}`)
 	got := transcript(project(e))
-	if want := "⠋ a\n  b\n  c\n  … 2 more lines"; got != want {
+	if want := "≡ a  ⠋\n  b\n  c\n  … 2 more lines"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	if lines := strings.Split(colored.render(project(e).Items()[0], 4), "\n"); slices.ContainsFunc(lines, func(l string) bool { return len([]rune(ansi.Strip(l))) > 4 }) {
@@ -162,7 +162,7 @@ func TestARunningBashCallAndALongDescriptionAreCollapsed(t *testing.T) {
 	}
 }
 
-func TestAFinishedBashCallShowsOnlyItsStateAndDescription(t *testing.T) {
+func TestAFinishedBashCallShowsNothingOfItsExitCodeOrOutput(t *testing.T) {
 	e := (&events{}).
 		add("turn-started.v1", `{"messageIds":[]}`).
 		add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Pass"}`).
@@ -173,40 +173,34 @@ func TestAFinishedBashCallShowsOnlyItsStateAndDescription(t *testing.T) {
 		add("turn-ended.v1", `{"reason":"error","errors":["the server stopped during the turn"]}`).
 		add("tool-call-completed.v1", `{"toolCallId":"c3","exitCode":0}`)
 	c := project(e)
-	want := "✓ Pass\n✗ Fail\n✗ Never finish\n✗ failed\n  the server stopped during the turn"
+	want := "≡ Pass  ~5\n≡ Fail  ~5\n≡ Never finish\n✗ failed\n  the server stopped during the turn"
 	if got := transcript(c); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	if got := colored.render(c.Items()[0], 0); !strings.HasPrefix(got, " "+colored.succeeded(okGlyph)+"  ") {
-		t.Errorf("a call that exits 0 isn't marked with a green ✓: %q", got)
-	}
-	for _, it := range c.Items()[1:3] {
-		if got := colored.render(it, 0); !strings.HasPrefix(got, " "+colored.failed(failGlyph)+"  ") {
-			t.Errorf("a failed or unfinished call isn't marked with a red ✗: %q", got)
+	code := func(l look) string { return strings.TrimSuffix(strings.TrimPrefix(l.sgr(), "\x1b["), "m") }
+	for i := range 3 {
+		rows := strings.Split(colored.render(c.Items()[i], 80), "\n")
+		row := rows[1]
+		if fill := defaultTheme.call.fill; !strings.Contains(row, code(look{bg: fill})) || fgBefore(t, rows[0], "▅") != code(look{fg: fill}) || fgBefore(t, rows[2], "▀") != code(look{fg: fill}) {
+			t.Errorf("call %d isn't on the band's fill: %q", i, rows)
 		}
-	}
-	if got := colored.render(c.Items()[0], 0); !strings.Contains(got, colored.bash("Pass")) {
-		t.Errorf("the description lost its colour: %q", got)
 	}
 }
 
-func TestACallStillRunningWhenTheSessionIsKilledShowsFailed(t *testing.T) {
+func TestACallStillRunningWhenTheSessionIsKilledStopsSpinning(t *testing.T) {
 	e := (&events{}).
 		add("turn-started.v1", `{"messageIds":[]}`).
 		add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Sleep"}`).
 		add("session-killed.v1", `{"sessionId":"s"}`, `{"actor":"user"}`)
-	if got, want := transcript(project(e)), "✗ Sleep\n· session killed by user"; got != want {
+	if got, want := transcript(project(e)), "≡ Sleep\n· session killed by user"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
 func TestAWrappedBashCallHeadlineKeepsItsIndent(t *testing.T) {
 	it := &conversation.Item{Kind: conversation.BashCall, Description: "Search the whole source tree for the string\nthen count the matches"}
-	want := "⠋ Search the whole\n  source tree for\n  the string\n  then count the\n  matches"
-	for _, s := range []styles{plain, colored} {
-		if got := ansi.Strip(s.render(it, 20+narrower(s))); got != iconic(s, want) {
-			t.Errorf("got\n%s\nwant\n%s", got, iconic(s, want))
-		}
+	if got, want := plain.render(it, 20), "≡ Search the whole  ⠋\n  source tree for\n  the string\n  then count the\n  matches"; got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
 
@@ -219,7 +213,7 @@ func iconic(s styles, text string) string {
 	marks := []struct{ plain, glyph string }{
 		{"✗ failed", failedGlyph + "  failed"}, {"· completed", doneGlyph + "  completed"},
 		{"· interrupted", stoppedGlyph + "  interrupted"},
-		{"✓ ", okGlyph + "  "}, {"✗ ", failGlyph + "  "}, {"⠋ ", runningGlyph + "  "}, {"≡ ", foldedGlyph + "  "}, {"· ", "·  "},
+		{"· ", "·  "},
 	}
 	lines := strings.Split(text, "\n")
 	for i, line := range lines {

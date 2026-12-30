@@ -34,6 +34,8 @@ type row struct {
 	margin int
 	// code is a line of a code block.
 	code bool
+	// spins is whether the last spinner frame in the row turns: a running call's.
+	spins bool
 	// A table's row has its columns, as each cell wraps on its own.
 	columns []column
 }

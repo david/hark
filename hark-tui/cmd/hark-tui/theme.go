@@ -19,13 +19,14 @@ type look struct {
 // colours, so a light or a dark theme maps them. The bands, with the Markdown in them, the input's box and the status
 // bar are the exception: their roles hold fixed colours chosen for a dark terminal, until light and dark themes land.
 type theme struct {
-	bash, dim, failure, warning, success, selected  look
+	dim, failure, warning, selected                 look
 	cursor                                          look
 	strong, emphasis, strike, heading, title, quote look
 	linkText, linkURL, bullet, number, code         look
 
 	you, youQueued, unsent bandLook
 	other, otherQueued     bandLook
+	call                   bandLook
 	box                    boxLook
 	status, menuKey        fixedLook
 }
@@ -61,11 +62,9 @@ type boxLook struct{ fill, text, placeholder, selected color.Color }
 type fixedLook look
 
 var defaultTheme = theme{
-	bash:     look{fg: ansi.Cyan},
 	dim:      look{faint: true},
 	failure:  look{fg: ansi.Red},
 	warning:  look{fg: ansi.Yellow},
-	success:  look{fg: ansi.Green},
 	selected: look{reverse: true},
 	cursor:   look{fg: ansi.White},
 	strong:   look{bold: true},
@@ -85,6 +84,8 @@ var defaultTheme = theme{
 	// errorRed is under 4.5:1 on the purple, so it is a little lighter there.
 	other:       bandLook{fill: hex("#43303f"), title: hex("#372733"), text: hex("#d5c4a1"), icon: hex("#b08a9b"), problem: hex("#fc7565"), marks: brightMarks("#b08a9b")},
 	otherQueued: bandLook{fill: hex("#342a32"), title: hex("#2c232a"), text: hex("#a89984"), icon: hex("#7d6170"), problem: hex(errorRed), marks: mutedMarks("#7d6170")},
+	// Gruvbox's darkest background and one a little lighter, both darker than the messages' greys and purples.
+	call: bandLook{fill: hex("#232425"), title: hex("#1d2021"), text: hex("#d5c4a1"), icon: hex("#928374")},
 	// Gruvbox's fg4, between the text and faint, which some terminals draw too dark for text read at a glance.
 	status: fixedLook{fg: hex("#a89984")},
 	// Gruvbox's bright orange, as the gauge's amber and red mean that little context is left.
@@ -179,7 +180,7 @@ func (t *theme) input(s textarea.Styles) textarea.Styles {
 }
 
 // A band's fill is drawn as a foreground by the █, ▅, ▄ and ▀ cells and as the background of its text and icon. title
-// is the darker fill of the sender's name, which only another session's band has.
+// is the darker fill of the sender's name, which only another session's band has, and of a run of calls' line.
 type bandLook struct {
 	fill, title, text, icon, problem color.Color
 	marks                            marks

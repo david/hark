@@ -453,7 +453,7 @@ func (m *model) created(msg createdMsg) tea.Cmd {
 	m.creating = false
 	if msg.err != nil {
 		m.holdNotice("")
-		m.alertText = "the session wasn't created: " + cleanError(msg.err.Error())
+		m.alertText = "the session wasn't created: " + cleanText(msg.err.Error())
 		m.takeBack()
 		return nil
 	}
@@ -891,7 +891,9 @@ func (m *model) rebuild() {
 	m.parts, m.partRows, m.starts, m.ends, m.placed = m.parts[:0], m.partRows[:0], m.starts[:0], m.ends[:0], m.placed[:0]
 	m.above = 0
 	line := 0
-	m.each(func(part any) {
+	var parts []any
+	m.each(func(part any) { parts = append(parts, part) })
+	for i, part := range parts {
 		var text string
 		var rows []row
 		switch it := part.(type) {
@@ -917,6 +919,16 @@ func (m *model) rebuild() {
 				r.text = joined(r.rows)
 			}
 			text, rows = r.text, r.rows
+			above, below := i > 0 && stacked(parts[i-1], it), i+1 < len(parts) && stacked(it, parts[i+1])
+			if above {
+				rows = rows[1:]
+			}
+			if below {
+				rows = rows[:len(rows)-1]
+			}
+			if above || below {
+				text = joined(rows)
+			}
 			m.parts = append(m.parts, it)
 		}
 		m.partRows = append(m.partRows, rows)
@@ -939,7 +951,7 @@ func (m *model) rebuild() {
 		line += strings.Count(text, "\n") + 1
 		m.ends = append(m.ends, line)
 		b.WriteString(text)
-	})
+	}
 	m.lines = strings.Split(b.String(), "\n")
 	if len(m.parts) > 0 {
 		m.lines = append(m.lines, "")
@@ -971,7 +983,7 @@ func (m *model) top() (part any, within int, gap bool) {
 	return m.parts[i], within, offset >= m.ends[i]
 }
 
-// Calls in a run that's still going stack without a blank line between them.
+// Calls in a run that isn't folded share one band: no blank line or edge is between them.
 func stacked(a, b any) bool {
 	call := func(part any) bool {
 		it, ok := part.(*conversation.Item)
@@ -1052,6 +1064,9 @@ func (m *model) spinning() bool {
 func isSending(p *pendingSend) bool { return p.err == nil }
 
 func isRunning(it *conversation.Item) bool {
+	if it.Folded > 0 {
+		return it.Totals.Ended < it.Folded
+	}
 	return it.Kind == conversation.BashCall && !it.Done && it.FoldedInto == nil
 }
 
@@ -1062,19 +1077,24 @@ func (m *model) spinRows(view string) string {
 	if frame == workingFrames[0] {
 		return view
 	}
-	var spinners []int
+	type turning struct {
+		line int
+		last bool
+	}
+	var spinners []turning
 	for i, part := range m.parts {
 		switch it := part.(type) {
 		case working:
-			spinners = append(spinners, m.starts[i])
+			spinners = append(spinners, turning{line: m.starts[i]})
 		case *conversation.Item:
 			if isRunning(it) && m.conv.Status() == conversation.Running {
-				spinners = append(spinners, m.starts[i])
+				at := slices.IndexFunc(m.partRows[i], func(r row) bool { return r.spins })
+				spinners = append(spinners, turning{m.starts[i] + at, true})
 			}
 		case *pendingSend:
 			// In the row above the bottom edge: its footer, or its only row.
 			if isSending(it) {
-				spinners = append(spinners, m.ends[i]-2)
+				spinners = append(spinners, turning{line: m.ends[i] - 2})
 			}
 		}
 	}
@@ -1082,9 +1102,18 @@ func (m *model) spinRows(view string) string {
 		return view
 	}
 	rows := strings.Split(view, "\n")
-	for _, line := range spinners {
-		if row := line - m.view.YOffset(); row >= 0 && row < min(m.view.Height(), len(rows)) {
-			rows[row] = strings.Replace(rows[row], workingFrames[0], frame, 1)
+	for _, s := range spinners {
+		row := s.line - m.view.YOffset()
+		if row < 0 || row >= min(m.view.Height(), len(rows)) {
+			continue
+		}
+		at := strings.Index(rows[row], workingFrames[0])
+		// A call's description, before its spinner, may have the same character.
+		if s.last {
+			at = strings.LastIndex(rows[row], workingFrames[0])
+		}
+		if at >= 0 {
+			rows[row] = rows[row][:at] + frame + rows[row][at+len(workingFrames[0]):]
 		}
 	}
 	return strings.Join(rows, "\n")

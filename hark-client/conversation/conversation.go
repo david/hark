@@ -42,8 +42,6 @@ type Item struct {
 	Queued      bool
 	Description string
 	Done        bool
-	ExitCode    int
-	Unfinished  bool
 	Cost        Cost
 	Reason      string
 	By          string
@@ -287,7 +285,7 @@ func (c *Conversation) Apply(e client.Event) {
 				c.ran = append(c.ran, ran)
 				delete(c.requested, d.ToolCallID)
 				delete(c.tools, d.ToolCallID)
-				it.Done, it.ExitCode = true, d.ExitCode
+				it.Done = true
 				it.Cost = Cost{ran.length(), estimate(asked.size + characters(d.Stdout, d.Stderr))}
 				it.ended()
 			}
@@ -737,10 +735,10 @@ func at(e client.Event) time.Time {
 	return t
 }
 
-// A call still running when its turn ends never gets a result, so it shows as failed rather than running forever.
+// A call still running when its turn ends never gets a result, so it is done then rather than running forever.
 func (c *Conversation) abandon() {
 	for id, it := range c.tools {
-		it.Done, it.Unfinished = true, true
+		it.Done = true
 		it.ended()
 		delete(c.tools, id)
 	}

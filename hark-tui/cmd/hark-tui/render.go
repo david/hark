@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 	"time"
 	"unicode"
@@ -32,9 +33,13 @@ const (
 	// when they share a row.
 	titleRows = 2
 	labelGap  = 2
+	// A call's details are at the right of its row from a window as wide as wideCall on: its time and its tokens, each at
+	// the right of a column as wide as 59m59s and ~999k. A longer time takes from the gap before it.
+	timeWidth    = 6
+	tokensWidth  = 5
+	detailsWidth = timeWidth + 3 + tokensWidth
+	wideCall     = 60
 
-	okGlyph      = "\uf00c"
-	failGlyph    = "\uf00d"
 	runningGlyph = "\uee06"
 	foldedGlyph  = "\uf489"
 	doneGlyph    = "\uf11e"
@@ -46,45 +51,39 @@ const (
 type paint func(...string) string
 
 type styles struct {
-	bash, dim, failed, warning, succeeded, selected, status paint
-	theme                                                   *theme
-	clock                                                   clock
-	cell                                                    cellSize
-	ansi                                                    bool
+	dim, failed, warning, selected, status paint
+	theme                                  *theme
+	clock                                  clock
+	cell                                   cellSize
+	ansi                                   bool
 	// message is set to render a message's Markdown rather than a reply's.
 	message bool
 }
 
 var (
 	colored = newStyles(&defaultTheme)
-	plain   = styles{status: join, bash: join, dim: join, failed: join, warning: join, succeeded: join, selected: join, theme: &defaultTheme}
+	plain   = styles{status: join, dim: join, failed: join, warning: join, selected: join, theme: &defaultTheme}
 )
 
 func newStyles(t *theme) styles {
 	return styles{
-		status:    look(t.status).style().Render,
-		bash:      t.bash.style().Render,
-		dim:       t.dim.style().Render,
-		failed:    t.failure.style().Render,
-		warning:   t.warning.style().Render,
-		succeeded: t.success.style().Render,
-		selected:  t.selected.style().Render,
-		theme:     t,
-		clock:     clock{defaultTimeFormat, time.Local},
-		ansi:      true,
+		status:   look(t.status).style().Render,
+		dim:      t.dim.style().Render,
+		failed:   t.failure.style().Render,
+		warning:  t.warning.style().Render,
+		selected: t.selected.style().Render,
+		theme:    t,
+		clock:    clock{defaultTimeFormat, time.Local},
+		ansi:     true,
 	}
 }
 
 // A marker is a blank column, the icon and two spaces; the plain style keeps its one-cell mark and a space.
 func (s styles) marker(glyph, plainMark string) string {
-	return s.markerIn(func(a ...string) string { return strings.Join(a, "") }, glyph, plainMark)
-}
-
-func (s styles) markerIn(p paint, glyph, plainMark string) string {
 	if s.ansi {
-		return " " + p(glyph) + "  "
+		return " " + glyph + "  "
 	}
-	return p(plainMark) + " "
+	return plainMark + " "
 }
 
 // The indent of the lines under a marker.
@@ -122,10 +121,7 @@ func (s styles) rows(it *conversation.Item, width int, cache *blockCache, title 
 		}
 		return hang(left, s.markdown(it.Text, narrow(width, ansi.StringWidth(left)+right), cache))
 	case conversation.BashCall:
-		if it.Folded > 0 {
-			return s.single(s.dim, foldedGlyph, "≡", fmt.Sprintf("Ran %d commands", it.Folded))
-		}
-		return s.bashCall(it, width)
+		return s.callRows(it, width)
 	case conversation.TurnEnd:
 		switch it.Reason {
 		case "completed":
@@ -261,49 +257,120 @@ func (s styles) stamp(queued bool, at time.Time) string {
 	return dotted(state, s.clock.stamp(at))
 }
 
-func (s styles) bashCall(it *conversation.Item, width int) []row {
-	shown, more := head(it.Description, headlineLines)
+// callText is what a call's row says: its description, never its command, or how many calls folded into it.
+func callText(it *conversation.Item) string {
+	if it.Folded > 0 {
+		return fmt.Sprintf("Ran %d commands", it.Folded)
+	}
+	return cleanText(it.Description)
+}
+
+// callDetails are the time and the tokens a call took, or a folded run's calls that ended. Both are "" for a call that
+// never got a result.
+func callDetails(it *conversation.Item) (took, added string) {
+	if it.Folded > 0 {
+		return callCost(it.Totals.Cost)
+	}
+	return callCost(it.Cost)
+}
+
+// callRows is a call as a band of its own, or a folded run as the title of one. In a run its neighbours' edges between
+// them are left out. Its details are at the right of its first row, in columns of fixed widths, or a spinner where they will
+// end. In a narrow window they have a row of their own, also when there are none, so that no text moves when it ends.
+func (s styles) callRows(it *conversation.Item, width int) []row {
+	took, added := callDetails(it)
+	if !s.ansi {
+		rows, _ := descriptionRows(callText(it), narrow(width, len(s.pad())))
+		details := dotted(took, added)
+		if isRunning(it) {
+			details = "⠋"
+		}
+		if details != "" {
+			rows[0].text += strings.Repeat(" ", footGap) + details
+		}
+		return hang(s.marker("", "≡"), rows)
+	}
+	c := s.theme.call
+	if it.Folded > 0 {
+		c.fill = c.title
+	}
+	width = max(width, 2*bandEdge+1)
+	inner, lead := bandInner(width), gutter-bandEdge
+	if inner <= lead {
+		lead = 0
+	}
+	space := inner - lead
+	wide := width >= wideCall
+	if wide {
+		space -= footGap + detailsWidth
+	}
+	on := func(fg color.Color) paint { return lipgloss.NewStyle().Foreground(fg).Background(c.fill).Render }
+	edge := lipgloss.NewStyle().Foreground(c.fill).Render
+	solid, body, dim := edge("█"), on(c.text), on(c.icon)
+	blank := func(n int) string { return body(strings.Repeat(" ", max(0, n))) }
+	var details string
+	switch {
+	case isRunning(it):
+		// Its space has its colours, so that kitty spreads the icon over it, as in a message's band.
+		details = body(runningGlyph + " ")
+	case wide:
+		sep := dotSep
+		if took == "" || added == "" {
+			sep = strings.Repeat(" ", ansi.StringWidth(dotSep))
+		}
+		details = dim(fmt.Sprintf("%*s%s%*s", timeWidth, took, sep, tokensWidth, added))
+	default:
+		details = dim(dotted(took, added))
+	}
+	hidden := func(text string) row { return row{text: text, kind: hiddenRow} }
+
+	out := []row{hidden(edge(strings.Repeat("▅", width)))}
+	rows, more := descriptionRows(callText(it), space)
+	for i, r := range rows {
+		text := ansi.Truncate(r.text, space, "")
+		n := ansi.StringWidth(text)
+		left, look := blank(lead), body
+		if i == 0 && lead > 0 {
+			left = dim(foldedGlyph + "  ")
+		}
+		if more && i == len(rows)-1 {
+			look = dim
+		}
+		r.text = solid + left + look(text)
+		if i == 0 && wide {
+			details = ansi.Truncate(details, footGap+detailsWidth-1, "…")
+			r.text += blank(inner-lead-n-ansi.StringWidth(details)) + details + solid
+			r.spins = isRunning(it)
+		} else {
+			r.text += blank(inner-lead-n) + solid
+		}
+		r.margin = inner - lead - n + bandEdge
+		out = append(out, r.shifted(bandEdge+lead))
+	}
+	if !wide {
+		details = ansi.Truncate(details, inner-lead, "…")
+		under := hidden(solid + blank(lead) + details + blank(inner-lead-ansi.StringWidth(details)) + solid)
+		under.spins = isRunning(it)
+		out = append(out, under)
+	}
+	return append(out, hidden(edge(strings.Repeat("▀", width))))
+}
+
+// descriptionRows wraps the first lines of a call's text, and says whether the last row tells how many more there are.
+func descriptionRows(text string, width int) (rows []row, more bool) {
+	shown, left := head(text, headlineLines)
 	if len(shown) == 0 {
 		shown = []string{""}
 	}
-	prefix := s.pad()
-	n := ansi.StringWidth(prefix)
-	var lines []row
 	for i, line := range shown {
-		for j, part := range indent(prefix, line, width) {
-			if i == 0 && j == 0 {
-				part.text = s.callMarker(it) + s.bash(strings.TrimPrefix(part.text, prefix))
-			} else {
-				part.text = s.bash(part.text)
-			}
-			part.first = i == 0 && j == 0
-			lines = append(lines, part)
-		}
+		part := wrapped(expandTabs(line), width, lineRow)
+		part[0].first = i == 0
+		rows = append(rows, part...)
 	}
-	if more > 0 {
-		lines = append(lines, row{text: s.dim(prefix + fmt.Sprintf("… %d more lines", more)), kind: lineRow, first: true, left: n, start: n})
+	if left > 0 {
+		rows = append(rows, row{text: fmt.Sprintf("… %d more lines", left), kind: lineRow, first: true})
 	}
-	var out []row
-	for _, line := range lines {
-		if width <= 0 || ansi.StringWidth(line.text) <= width {
-			out = append(out, line)
-			continue
-		}
-		out = append(out, wrapped(line.text, width, lineRow)...)
-	}
-	return out
-}
-
-// Every marker is as wide as the text's indent, so a call's layout doesn't move when it finishes.
-func (s styles) callMarker(it *conversation.Item) string {
-	switch {
-	case !it.Done:
-		return s.markerIn(s.bash, runningGlyph, "⠋")
-	case it.Unfinished || it.ExitCode != 0:
-		return s.markerIn(s.failed, failGlyph, "✗")
-	default:
-		return s.markerIn(s.succeeded, okGlyph, "✓")
-	}
+	return rows, left > 0
 }
 
 func indent(prefix, line string, width int) []row {
@@ -390,7 +457,7 @@ func bandInner(width int) int { return max(width, 2*bandEdge+1) - 2*bandEdge }
 
 // The rows of why something failed.
 func errorRows(why string, width int) []row {
-	why = cleanError(why)
+	why = cleanText(why)
 	if why == "" {
 		return nil
 	}
@@ -404,8 +471,8 @@ func blankControl(r rune) rune {
 	return r
 }
 
-// An error can hold anything, such as a server's escape codes, so only what can't break the block is kept.
-func cleanError(why string) string {
+// An error or a call's description can hold anything, such as escape codes, so only what can't break the block is kept.
+func cleanText(why string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return ' '
