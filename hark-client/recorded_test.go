@@ -64,6 +64,10 @@ func TestTheClientsRequestsAreAsRecorded(t *testing.T) {
 	record("NextImage", srv, func() error { _, err := c.NextImage(t.Context(), "a"); return err })
 	record("Image", srv, func() error { _, err := c.Image(t.Context(), "0a"); return err })
 	record("Interrupt", srv, func() error { _, err := c.Interrupt(t.Context(), "a"); return err })
+	record("Archive", srv, func() error { _, err := c.Archive(t.Context(), "a"); return err })
+	record("AppendEvent", srv, func() error {
+		return c.AppendEvent(t.Context(), "a", "client:note", map[string]int{"n": 1})
+	})
 	record("Compact", srv, func() error { _, err := c.Compact(t.Context(), "a"); return err })
 	record("Head", srv, func() error { _, err := c.Head(t.Context(), "/sessions/a/events", 5); return err })
 	record("Stream", srv, func() error {

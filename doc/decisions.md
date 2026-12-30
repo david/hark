@@ -630,9 +630,21 @@ by accident.
   third of the window, so that the input stays on screen, and a line tells how
   many are left out.
 - `hark worktree` keeps ownership in git config
-  (`branch.<name>.harkSession`) and never asks hark about a session. One
-  owner per branch, unowned branches are denied, and nothing is ever handed
-  over. Its help is its documentation.
+  (`branch.<name>.harkSession`), and `list` and `check` never ask hark about a
+  session. One owner per branch, unowned branches are denied, and nothing is
+  ever handed over. Its help is its documentation.
+- `hark worktree archive` is the one command that asks hark about sessions, as
+  only hark knows which ones a session spawned, whether they are done, and how
+  to archive them. Cleaning up needs no judgement, but was done by models: each
+  idle subagent woken to remove its worktree reads its whole context again. It
+  is here and not in the server, which knows nothing of git, and it refuses if
+  anything is unfinished, so that archived means done.
+- `new` and `claim` record each worktree on its owner, as a client event, and
+  `archive` each removal. The events only tell in which repositories to look,
+  and what there was. Git has the last word on what exists, who owns it and what
+  is landed, so an event that is wrong or out of date does no harm. That is why
+  `new` and `claim` record before they change git: a worktree without an event
+  could be missed, while an event without a worktree is only looked up in vain.
 - `hark schedule` is a separate binary on systemd user timers, not part of
   the server: the server stays scheduler-free, and a timer fires even when no session
   is open. If the server is down at that moment, the service, ordered after
@@ -706,8 +718,9 @@ by accident.
   look at that minimum. The token limit is never below it, and where the
   percentage is, on a window under 200,000, a session held back by the
   minimum would fill up.
-- Archiving a session does one thing. It never touches git; what happens to
-  a session's worktrees is up to whoever archives it.
+- `hark session archive` does one thing. It never touches git; what happens to
+  a session's worktrees is up to whoever archives it, such as
+  `hark worktree archive`.
 
 ### Tests
 

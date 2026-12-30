@@ -11,6 +11,8 @@
 {"by":"NextImage","requests":[{"method":"GET","path":"/sessions/a/next-image","headers":{"Authorization":"Bearer the-server-token","Hark-Client":"my-client"}}]}
 {"by":"Image","requests":[{"method":"GET","path":"/images/0a","headers":{"Authorization":"Bearer the-server-token","Hark-Client":"my-client"}}]}
 {"by":"Interrupt","requests":[{"method":"POST","path":"/sessions/a/interrupt","headers":{"Authorization":"Bearer the-server-token","Hark-Client":"my-client"}}]}
+{"by":"Archive","requests":[{"method":"POST","path":"/sessions/a/archive","headers":{"Authorization":"Bearer the-server-token","Hark-Client":"my-client"}}]}
+{"by":"AppendEvent","requests":[{"method":"POST","path":"/sessions/a/events","headers":{"Authorization":"Bearer the-server-token","Content-Type":"application/json","Hark-Client":"my-client"},"body":{"payload":{"n":1},"type":"client:note"}}]}
 {"by":"Compact","requests":[{"method":"POST","path":"/sessions/a/runs","headers":{"Authorization":"Bearer the-server-token","Content-Type":"application/json","Hark-Client":"my-client"},"body":{"after":"turn-ended","command":["hark-claude-compact","a"],"cwd":"","holdNextTurn":false}}]}
 {"by":"Head","requests":[{"method":"GET","path":"/sessions/a/events?since=5","headers":{"Accept":"text/event-stream","Authorization":"Bearer the-server-token","Hark-Client":"my-client"}}]}
 {"by":"Stream","requests":[{"method":"GET","path":"/sessions/a/events?type=turn-ended","headers":{"Accept":"text/event-stream","Authorization":"Bearer the-server-token","Hark-Client":"my-client"}}]}

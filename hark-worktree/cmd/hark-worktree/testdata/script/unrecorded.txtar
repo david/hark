@@ -1,0 +1,48 @@
+# With an owner, new and claim record an event on it. If they can't, they change nothing.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+exec git branch free
+env HARK_SESSION_ID=00000000-0000-7000-8000-000000000001
+! exec hark-worktree new work
+stderr '^error: nothing changed, .*no hark server'
+! exec hark-worktree claim free
+stderr '^error: nothing changed, .*no hark server'
+
+sessions S
+env HARK_SESSION_ID=00000000-0000-7000-8000-000000000099
+! exec hark-worktree new work
+stderr '^error: nothing changed, .*not found$'
+! exec hark-worktree claim free
+stderr '^error: nothing changed, .*not found$'
+env HARK_SESSION_ID=
+! exec hark-worktree claim --session 00000000-0000-7000-8000-000000000099 free
+stderr '^error: nothing changed, .*not found$'
+! exists ../worktrees
+! exec git rev-parse --verify -q refs/heads/work
+! exec git config --get-regexp harksession
+
+# claim by the owner records it again, which registers a worktree from before there were events, for the owner itself and
+# from outside.
+exec git worktree add -q -b before ../before
+exec git config branch.before.harkSession $S
+env HARK_SESSION_ID=$S
+exec hark-worktree claim before
+env HARK_SESSION_ID=
+exec hark-worktree claim --session $S before
+stdout '^before owned by '$S'$'
+exec git worktree add -q -b there ../there
+exec hark-worktree claim --session $S free
+exec hark-worktree claim --session $S there
+exec sh -c 'hark events $S --type client:worktree-added | jq -c .data.payload'
+cmpenv stdout $WORK/added
+
+# Outside a session, new needs no server.
+env HARK_SERVER=$WORK/none.sock
+exec hark-worktree new unowned
+
+-- added --
+{"repository":"$WORK/repo","path":"$WORK/before","branch":"before"}
+{"repository":"$WORK/repo","path":"$WORK/before","branch":"before"}
+{"repository":"$WORK/repo","path":"none","branch":"free"}
+{"repository":"$WORK/repo","path":"$WORK/there","branch":"there"}

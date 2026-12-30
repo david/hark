@@ -4,7 +4,8 @@ exec git config user.email t@t
 exec git config user.name t
 exec git commit -q --allow-empty -m init
 mkdir ../worktrees
-env HARK_SESSION_ID=S
+sessions S
+env HARK_SESSION_ID=$S
 exec git branch release
 exec git checkout -q release
 exec git commit -q --allow-empty -m rel

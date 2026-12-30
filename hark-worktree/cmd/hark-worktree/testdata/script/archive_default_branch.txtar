@@ -1,0 +1,39 @@
+# With neither hark.baseBranch nor origin/HEAD, the default branch is what the main checkout has checked out. If a session
+# owns that, it isn't the one that work lands on, and nothing is judged by it.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+sessions P
+sessions OTHER
+env HARK_SESSION_ID=$P
+exec hark-worktree new feature
+exec git -C ../worktrees/feature commit -q --allow-empty -m work
+exec hark-worktree new stacked --from feature
+env HARK_SESSION_ID=
+exec git -C ../worktrees/feature checkout -q --detach
+cp $WORK/text ../worktrees/feature/new
+exec git checkout -q feature
+
+! exec hark-worktree archive $P
+cp stdout $WORK/out.json
+stderr 'loose ends \(2\)'
+exec jq -r '.looseEnds[] | "\(.branch): \(.unfinished[-1])"' $WORK/out.json
+cmpenv stdout $WORK/ends
+exists ../worktrees/feature/new ../worktrees/stacked
+
+# Also when a session outside the tree owns it.
+exec hark-worktree claim --session $OTHER main
+exec git config branch.feature.harkSession $OTHER
+! exec hark-worktree archive $P
+stdout '"branch":"stacked","owner":"'$P'","unfinished":\["can''t tell if it landed: feature counts as'
+
+exec git config hark.baseBranch main
+exec git config --unset branch.main.harkSession
+! exec hark-worktree archive $P
+stdout '"unfinished":\["1 commit not on main"\]'
+
+-- text --
+text
+-- ends --
+feature: can't tell if it landed: feature counts as the default branch, but is owned by session $P; set hark.baseBranch
+stacked: can't tell if it landed: feature counts as the default branch, but is owned by session $P; set hark.baseBranch

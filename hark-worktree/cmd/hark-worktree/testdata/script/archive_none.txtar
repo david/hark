@@ -1,0 +1,16 @@
+# A session that owns no worktree is archived, also when its directory is in no repository or gone.
+mkdir gone
+cd gone
+sessions P
+cd ..
+rm gone
+exec hark-worktree archive $P
+stdout '^\{"sessionId":"'$P'","status":"archived","archived":\["'$P'"\],"removed":\[\],"left":\[\],"looseEnds":\[\]\}$'
+
+! exec hark-worktree archive 00000000-0000-7000-8000-000000000099
+stderr '^error: session 00000000-0000-7000-8000-000000000099 not found$'
+! exec hark-worktree archive
+stderr 'archive --help'
+env HARK_SERVER=http://127.0.0.1:1
+! exec hark-worktree archive $P
+stderr 'over TCP'

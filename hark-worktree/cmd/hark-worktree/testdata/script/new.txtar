@@ -1,4 +1,5 @@
-env HARK_SESSION_ID=S
+sessions S
+env HARK_SESSION_ID=$S
 exec git init -q -b main repo
 cd repo
 exec git config user.email t@t
@@ -12,7 +13,7 @@ exec hark-worktree new 42-skill-flag
 stdout 'worktrees/42-skill-flag$'
 exists ../worktrees/42-skill-flag/README
 exec git config branch.42-skill-flag.harkSession
-stdout '^S$'
+stdout '^'$S'$'
 exec git rev-parse main
 cp stdout ../main.sha
 exec git rev-parse 42-skill-flag

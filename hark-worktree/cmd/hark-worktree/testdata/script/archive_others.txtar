@@ -1,0 +1,24 @@
+# What a session outside the tree owns isn't touched, whatever is in it, also when it was handed over to that one.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+sessions P A
+sessions OTHER
+env HARK_SESSION_ID=$A
+exec hark-worktree new ours
+exec hark-worktree new given
+env HARK_SESSION_ID=$OTHER
+exec hark-worktree new theirs
+env HARK_SESSION_ID=
+exec hark-worktree new nobodys
+exec hark-worktree claim --session $OTHER given
+exec git -C ../worktrees/theirs commit -q --allow-empty -m work
+
+exec hark-worktree archive $P
+stdout '"removed":\[\{[^}]*"branch":"ours"[^}]*\}\],"left":\[\]'
+! exists ../worktrees/ours
+exists ../worktrees/theirs ../worktrees/given ../worktrees/nobodys
+exec git config branch.theirs.harkSession
+stdout $OTHER
+exec sh -c 'hark session show $OTHER | jq .archived'
+stdout '^false$'

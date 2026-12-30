@@ -267,6 +267,28 @@ The first start upgrades the database, and backs it up first: it may take some
 seconds. An update needs only `daemon-reload`, if a unit changed, and
 `restart hark`.
 
+**Once, on the server, if `hark worktree archive` is new to it** and `hark worktree` was
+used before: register the worktrees there are, or `archive` may miss them and
+archive a session with unfinished work. With `hark` running, for each repository
+where it was used (ask the user; `~/.local/bin/hark session list --all --children | jq -r '.[].cwd' | sort -u`
+shows where sessions worked):
+
+```sh
+cd REPOSITORY &&
+git config --get-regexp '^branch\..*\.harksession$' | while read -r key owner; do
+  branch=${key#branch.}
+  env -u HARK_SESSION_ID ~/.local/bin/hark-worktree claim --session "$owner" "${branch%.harksession}" </dev/null
+done
+```
+
+It prints `BRANCH owned by SESSION` for each, and doing it again does no harm. Of the
+errors, `no branch …` needs nothing: the branch is gone. `… is the default branch`: ask
+which branch work lands on, set it with `git config hark.baseBranch BRANCH`, and run it
+again. `session … not found` or `invalid session ID`: the owner isn't on this server, so
+no `archive` will ever remove that worktree. Show the user the branch, and ask: give it to a
+session that exists, with `env -u HARK_SESSION_ID ~/.local/bin/hark-worktree claim --session ID BRANCH`,
+or leave it as it is. Never delete it unasked.
+
 A `.old` file the installer names is a unit that was edited. **Don't open it:**
 it may hold secrets. Say where it is, ask which settings to carry over, and give
 the user this to run in their own terminal:

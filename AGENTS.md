@@ -101,6 +101,8 @@ The detailed map is in `doc/overview.md`.
   first. A plain `go test` doesn't, so those tests fail and say so.
 - Worktrees and branch ownership: `hark worktree --help` (`hark worktree new`,
   `hark worktree check`). It is built from `hark-worktree`.
+- Create worktrees with `hark worktree new` and remove them with `hark worktree archive`, never with plain
+  `git worktree add` or `remove`.
 - sqlc runs only through `go generate` (`go run …/sqlc@v1.31.1`). Don't install it
   or add it as a `tool`.
 - Never delete the user's database. Test and private worktree databases are

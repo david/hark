@@ -41,6 +41,7 @@ func TestTheAnswersHaveWhatTheAPIPromises(t *testing.T) {
 		"POST /sessions/{id}/context":   api.ReplacedContext{},
 		"POST /sessions/{id}/runs":      api.RequestedRun{},
 		"POST /sessions/{id}/interrupt": api.Interrupted{},
+		"POST /sessions/{id}/archive":   api.ArchivedSession{},
 		"GET /sessions/{id}/next-image": api.NextImage{},
 		"GET /context":                  api.Context{},
 		"POST /context/files":           api.LoadedText{},
@@ -174,6 +175,7 @@ func TestTheRequestsHaveEveryFieldThatTheServerTakes(t *testing.T) {
 		"POST /sessions":               &api.NewSession{},
 		"POST /sessions/{id}/messages": &api.SendMessage{},
 		"POST /sessions/{id}/runs":     &api.RequestRun{},
+		"POST /sessions/{id}/events":   &api.AppendEvent{},
 	}
 	seen := map[string]bool{}
 	for _, e := range exchanges {

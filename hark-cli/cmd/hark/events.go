@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 
+	api "github.com/david/hark/hark-api"
 	client "github.com/david/hark/hark-client"
 )
 
@@ -48,11 +49,7 @@ func eventsAppend(fs *flag.FlagSet, args []string, out io.Writer) error {
 		return errors.New("a payload must be JSON: UTF-8, with no duplicate names")
 	}
 	path := "/sessions/" + url.PathEscape(*session) + "/events"
-	body := map[string]any{"type": *eventType, "payload": value}
-	if toWindow {
-		body["window"] = *window
-	}
-	return call(out, http.MethodPost, path, body)
+	return call(out, http.MethodPost, path, api.AppendEvent{Type: *eventType, Payload: value, Window: *window})
 }
 
 var eventsCommand = command{

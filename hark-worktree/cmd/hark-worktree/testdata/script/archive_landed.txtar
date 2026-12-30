@@ -1,0 +1,94 @@
+# An idle session whose subagents own landed worktrees in two repositories: one command, with no turn, removes the
+# worktrees and branches and archives them all. Each removal is recorded with its last commit.
+exec git init -q -b main one/main
+exec git -C one/main commit -q --allow-empty -m init
+exec git init -q -b main two/main
+exec git -C two/main commit -q --allow-empty -m init
+cd one/main
+sessions P A B
+
+env HARK_SESSION_ID=$A
+exec hark-worktree new first
+exec hark-worktree new second --from first
+exec git branch bare
+exec hark-worktree claim bare
+cd ../../two/main
+exec hark-worktree new third
+env HARK_SESSION_ID=$B
+exec hark-worktree new fourth
+env HARK_SESSION_ID=
+
+# third is an ancestor of main. first and second are a stack, and are on main only as equal patches.
+cd $WORK/two/worktrees/third
+exec git commit -q --allow-empty -m third
+exec git -C $WORK/two/main merge -q --ff-only third
+exec git rev-parse third
+cp stdout $WORK/third.sha
+cd $WORK/one/worktrees/first
+cp $WORK/text one.txt
+exec git add .
+exec git commit -q -m first
+cd ../second
+exec git merge -q --ff-only first
+cp $WORK/text two.txt
+exec git add .
+exec git commit -q -m second
+cd ../../main
+exec git commit -q --allow-empty -m other
+exec git cherry-pick first second
+! exec git merge-base --is-ancestor second main
+
+# Run from inside a worktree that it removes. An ignored file doesn't keep that.
+cp $WORK/text $WORK/one/main/.git/info/exclude
+cp $WORK/text $WORK/one/worktrees/second/text
+cd $WORK/one/worktrees/second
+exec hark-worktree archive $P
+cp stdout $WORK/out.json
+! stderr .
+cd $WORK
+exec jq -e --arg p $P '.sessionId == $p and .status == "archived" and (.archived | length) == 3 and .left == [] and .looseEnds == []' out.json
+exec jq -r '.removed[] | "\(.branch) \(.path) \(.owner)"' out.json
+cmpenv stdout removed
+! exists one/worktrees/first one/worktrees/second two/worktrees/third two/worktrees/fourth
+exec git -C one/main for-each-ref --format=%(refname) refs/heads
+stdout '^refs/heads/main$'
+! stdout 'first|second|bare'
+exec git -C two/main worktree list
+! stdout 'third|fourth'
+! exec git -C two/main config --get-regexp harksession
+exists one/main two/main
+
+exec sh -c 'hark session list --all --children | jq -c "map(.archived)"'
+stdout '^\[true,true,true\]$'
+# The one turn is that in which P spawned the others.
+exec hark events --all --type turn-started
+stdout -count=1 'turn-started'
+
+exec sh -c 'hark events $A --type client:worktree-added,client:worktree-removed | jq -r ".type + \" \" + .data.payload.branch"'
+cmp stdout audit
+exec sh -c 'hark events $A --type client:worktree-removed | jq -r "select(.data.payload.branch == \"third\").data.payload.commit"'
+cmp stdout third.sha
+exec sh -c 'hark events $A --type client:worktree-removed | jq -r "select(.data.payload.branch == \"third\").data.payload | [.repository, .path] | join(\" \")"'
+stdout '^'$WORK'/two/main '$WORK'/two/worktrees/third$'
+
+# Again, there is nothing left to do.
+exec hark-worktree archive $P
+stdout '"status":"archived","archived":\[\],"removed":\[\],"left":\[\],"looseEnds":\[\]'
+
+-- text --
+text
+-- removed --
+bare none $A
+first $WORK/one/worktrees/first $A
+second $WORK/one/worktrees/second $A
+fourth $WORK/two/worktrees/fourth $B
+third $WORK/two/worktrees/third $A
+-- audit --
+client:worktree-added first
+client:worktree-added second
+client:worktree-added bare
+client:worktree-added third
+client:worktree-removed bare
+client:worktree-removed first
+client:worktree-removed second
+client:worktree-removed third

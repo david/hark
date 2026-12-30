@@ -8,27 +8,29 @@ exec git branch free
 exec git branch taken
 exec git config branch.taken.harkSession K
 exec git branch mine
-exec git config branch.mine.harkSession T
+sessions T
+sessions U
+exec git config branch.mine.harkSession $T
 
-env HARK_SESSION_ID=T
+env HARK_SESSION_ID=$T
 exec hark-worktree claim free
-stdout '^free owned by T$'
+stdout '^free owned by '$T'$'
 exec git config branch.free.harkSession
-stdout '^T$'
+stdout '^'$T'$'
 exec hark-worktree claim mine
-stdout '^mine owned by T$'
+stdout '^mine owned by '$T'$'
 ! exec hark-worktree claim taken
 stderr '^error: branch taken is owned by session K; only the user'
 stderr 'claim --session'
 exec git config branch.taken.harkSession
 stdout '^K$'
-! exec hark-worktree claim --session T taken
+! exec hark-worktree claim --session $T taken
 exec git config branch.taken.harkSession
 stdout '^K$'
 
 env HARK_SESSION_ID=
 ! exec hark-worktree claim taken
 stderr '--session'
-exec hark-worktree claim --session U taken
+exec hark-worktree claim --session $U taken
 exec git config branch.taken.harkSession
-stdout '^U$'
+stdout '^'$U'$'

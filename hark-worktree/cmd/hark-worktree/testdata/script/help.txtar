@@ -3,6 +3,7 @@ stdout 'hark worktree <command>'
 stdout 'branch\.<name>\.harkSession'
 stdout 'only the owner'
 stdout 'git only'
+stdout 'client:worktree-added'
 stdout 'HARK_SESSION_ID'
 stdout 'hark\.worktreesDir'
 stdout 'hark\.baseBranch'
@@ -11,6 +12,7 @@ stdout 'new <name'
 stdout 'list'
 stdout 'check'
 stdout 'claim'
+stdout 'archive <session>'
 
 exec hark-worktree new --help
 stdout '--dir'
@@ -25,6 +27,9 @@ stdout 'Exit 1'
 exec hark-worktree claim --help
 stdout '--session'
 stdout 'only the user'
+stdout 'Exit 1'
+exec hark-worktree archive --help
+stdout 'looseEnds'
 stdout 'Exit 1'
 
 ! exec hark-worktree bogus

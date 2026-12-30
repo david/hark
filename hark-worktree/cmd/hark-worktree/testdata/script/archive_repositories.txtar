@@ -1,0 +1,31 @@
+# A worktree in another repository than the session's is found by its event, and one from before there were events by
+# the session's directory. A repository that is gone is left out.
+exec git init -q -b main other
+exec git -C other commit -q --allow-empty -m init
+exec git init -q -b main lost
+exec git -C lost commit -q --allow-empty -m init
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+mkdir sub
+cd sub
+sessions P A
+env HARK_SESSION_ID=$A
+exec git worktree add -q -b old $WORK/old
+exec git config branch.old.harkSession $A
+cd $WORK/other
+exec hark-worktree new --dir $WORK/w elsewhere
+cd $WORK/lost
+exec hark-worktree new --dir $WORK/w lost
+env HARK_SESSION_ID=
+cd $WORK
+rm lost
+
+# Nor do the variables of a git hook lead it astray.
+env GIT_DIR=$WORK/repo/.git
+exec hark-worktree archive $P
+env GIT_DIR=
+stdout '"repository":"'$WORK'/other","path":"'$WORK'/w/elsewhere","branch":"elsewhere"'
+stdout '"repository":"'$WORK'/repo","path":"'$WORK'/old","branch":"old"'
+! exists w/elsewhere old
+exists w/lost

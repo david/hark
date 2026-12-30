@@ -1,0 +1,48 @@
+# A repository that moved is found by its worktree, and one that git can't open is never taken for one without worktrees.
+exec git init -q -b main main
+exec git -C main commit -q --allow-empty -m init
+mkdir elsewhere
+cd elsewhere
+sessions P
+cd ../main
+env HARK_SESSION_ID=$P
+exec hark-worktree new work
+env HARK_SESSION_ID=
+cd ..
+cp text worktrees/work/new
+
+# HEAD is empty, so git takes it for no repository.
+cp main/.git/HEAD head
+cp empty main/.git/HEAD
+! exec hark-worktree archive $P
+stderr '^error: nothing removed or archived: can''t open the repository '$WORK'/main of branch work: .*not a git repository'
+! stdout .
+
+# Nor for the repository around it.
+exec git init -q -b main .
+! exec hark-worktree archive $P
+stderr 'can''t open the repository '$WORK'/main of branch work: git finds '$WORK' there'
+rm .git
+cp head main/.git/HEAD
+
+# Another repository took its place, and git worktree repair wasn't run yet.
+mv main old
+exec git init -q -b main main
+exec git -C main commit -q --allow-empty -m other
+! exec hark-worktree archive $P
+stderr 'can''t open the worktree '$WORK'/worktrees/work of branch work'
+
+exec git -C old worktree repair $WORK/worktrees/work
+! exec hark-worktree archive $P
+stdout '"repository":"'$WORK'/old","path":"'$WORK'/worktrees/work","branch":"work","owner":"'$P'","unfinished":\["1 uncommitted or untracked file"\]'
+exec sh -c 'hark session show $P | jq .archived'
+stdout '^false$'
+
+rm worktrees/work/new
+exec hark-worktree archive $P
+! exists worktrees/work
+exists main old
+
+-- text --
+text
+-- empty --

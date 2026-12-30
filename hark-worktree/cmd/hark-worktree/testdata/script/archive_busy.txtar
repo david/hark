@@ -1,0 +1,29 @@
+# A subagent that is running or has messages waiting keeps everything as it is, and is named.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+sessions --script $WORK/wait.txt P A B
+env HARK_SESSION_ID=$A
+exec hark-worktree new work
+env HARK_SESSION_ID=
+exec hark message send --session $B go
+await $B tool-call-requested
+exec hark message send --session $B more
+
+! exec hark-worktree archive $P
+stdout '"archived":\[\],"removed":\[\]'
+stdout '"looseEnds":\[\{"repository":"none","path":"none","branch":"none","owner":"'$B'","unfinished":\["the session is running","1 message waiting for its next turn"\]\}\]'
+stderr 'loose ends \(1\)'
+exists ../worktrees/work
+exec hark events --all --type session-archived
+! stdout .
+
+# A killed one doesn't, once P has had the turn that tells it so.
+exec hark session kill $B
+await $P turn-ended 2
+exec hark-worktree archive $P
+! exists ../worktrees/work
+
+-- wait.txt --
+bash {"command":"[ $HARK_PARENT_ID ] && sleep 600; true","description":"Wait"}
+reply ok

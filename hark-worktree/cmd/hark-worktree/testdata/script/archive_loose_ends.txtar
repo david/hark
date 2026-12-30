@@ -1,0 +1,77 @@
+# Every loose end is reported at once, with its worktree, its owner and what is unfinished, and nothing is touched.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+cp $WORK/text file
+exec git add .
+exec git commit -q -m file
+sessions P A
+env HARK_SESSION_ID=$A
+exec hark-worktree new clean
+exec hark-worktree new dirty
+exec hark-worktree new unlanded
+exec hark-worktree new merged
+exec hark-worktree new locked
+exec hark-worktree new detached
+exec hark-worktree new switched
+exec hark-worktree new gone
+exec hark-worktree new outer
+exec hark-worktree new submodule
+exec git branch inmain
+exec hark-worktree claim inmain
+env HARK_SESSION_ID=
+cd ../worktrees
+cp $WORK/other dirty/file
+cp $WORK/other dirty/new
+# Hidden from git status by the user's settings, but not from archive.
+exec git config --global status.showUntrackedFiles no
+exec git -C unlanded commit -q --allow-empty -m one
+exec git -C unlanded commit -q --allow-empty -m two
+exec git -C merged commit -q --allow-empty -m side
+exec git -C merged checkout -q -b aside HEAD~
+exec git -C merged commit -q --allow-empty -m aside
+exec git -C merged checkout -q merged
+exec git -C merged merge -q --no-edit aside
+exec git -C ../repo worktree lock --reason 'in use' ../worktrees/locked
+exec git -C detached checkout -q --detach
+exec git -C switched checkout -q -b unowned
+exec git -C gone checkout -q --detach
+exec git -C gone update-ref -d refs/heads/gone
+exec git -C gone config --remove-section branch.gone
+exec git -C outer worktree add -q -b inner inner
+cp $WORK/inner $WORK/repo/.git/info/exclude
+mkdir submodule/sub
+exec git -C submodule update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,sub
+exec git -C submodule commit -q -m sub
+exec git -C ../repo config hark.baseBranch main
+exec git -C ../repo checkout -q inmain
+
+! exec hark-worktree archive $P
+cp stdout $WORK/out.json
+stderr '^error: nothing removed or archived: session '$P' has loose ends \(10\)$'
+cd $WORK
+exec jq -r '.looseEnds[] | "\(.path) \(.branch): \(.unfinished | join("; "))"' out.json
+cmpenv stdout ends
+exec jq -e --arg a $A --arg r $WORK/repo '.archived == [] and .removed == [] and (.left | length) == 10 and .status == "idle" and all(.looseEnds[]; .owner == $a and .repository == $r)' out.json
+exists worktrees/clean worktrees/dirty/new worktrees/unlanded worktrees/outer/inner
+exec git -C repo rev-parse --verify clean
+exec hark events --all --type session-archived,client:worktree-removed
+! stdout .
+
+-- text --
+text
+-- other --
+other
+-- inner --
+inner
+-- ends --
+$WORK/worktrees/gone none: HEAD is detached
+$WORK/worktrees/detached detached: HEAD is detached
+$WORK/worktrees/dirty dirty: 2 uncommitted or untracked files
+$WORK/repo inmain: the branch is checked out in the main checkout, which is never touched
+$WORK/worktrees/locked locked: the worktree is locked: in use
+$WORK/worktrees/merged merged: 3 commits not on main
+$WORK/worktrees/outer outer: the worktree $WORK/worktrees/outer/inner is inside it
+$WORK/worktrees/submodule submodule: the worktree has submodules, which git removes only by force; 1 commit not on main
+$WORK/worktrees/switched switched: it has branch unowned checked out, which has no owner
+$WORK/worktrees/unlanded unlanded: 2 commits not on main

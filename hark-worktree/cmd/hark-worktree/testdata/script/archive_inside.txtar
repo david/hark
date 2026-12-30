@@ -1,0 +1,23 @@
+# A session runs it on itself, from inside its own worktree. Its own turn doesn't keep it from being archived.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+sessions --script $WORK/self.txt P A
+env HARK_SESSION_ID=$P
+exec hark-worktree new mine
+env HARK_SESSION_ID=$A
+exec hark-worktree new childs
+env HARK_SESSION_ID=
+exec hark message send --session $P archive
+await $P session-archived
+exec timeout 20 sh -c 'until [ -e $WORK/status ]; do sleep 0.01; done'
+grep '^0$' $WORK/status
+grep '"status":"archived","archived":\["'$P'","'$A'"\]' $WORK/out.json
+! grep . $WORK/err
+! exists ../worktrees/mine ../worktrees/childs
+exec hark events $P --type client:worktree-removed
+stdout '"actor":"session:'$P'"'
+
+-- self.txt --
+bash {"command":"cd $WORK/worktrees/mine && hark-worktree archive $HARK_SESSION_ID > $WORK/out.json 2> $WORK/err; echo $? > $WORK/status","description":"Archive this session"}
+reply ok

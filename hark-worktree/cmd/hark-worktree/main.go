@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -70,7 +71,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 	if cmd == "list" {
 		maxPos = 0
 	}
-	if len(pos) > maxPos || (cmd == "new" && len(pos) != 1) {
+	if len(pos) > maxPos || ((cmd == "new" || cmd == "archive") && len(pos) != 1) {
 		return fmt.Errorf("wrong arguments; see hark worktree %s --help", cmd)
 	}
 	arg := ""
@@ -82,6 +83,8 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return cmdNew(arg, dir, from, stdout, stderr)
 	case "list":
 		return cmdList(asJSON, stdout)
+	case "archive":
+		return cmdArchive(arg, stdout)
 	case "check":
 		if err := check(arg); err != nil {
 			fmt.Fprintln(stderr, "error: "+err.Error())
@@ -95,21 +98,29 @@ func run(args []string, stdout, stderr io.Writer) error {
 
 func git(dir string, args ...string) (string, error) {
 	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "LC_ALL=C")
 	var eb strings.Builder
 	cmd.Stderr = &eb
 	out, err := cmd.Output()
+	if err != nil && eb.Len() == 0 {
+		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+	}
 	if err != nil {
 		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), strings.TrimSpace(eb.String()))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
 
-func repoRoot() (string, error) {
-	common, err := git(".", "rev-parse", "--path-format=absolute", "--git-common-dir")
-	if err != nil {
-		return "", err
+func repoRoot(dir string) (string, error) {
+	// Twice, as from a submodule the first is a directory in the .git of the repository around it.
+	for range 2 {
+		common, err := git(dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Dir(common)
 	}
-	return filepath.Dir(common), nil
+	return dir, nil
 }
 
 func owner(root, branch string) string {
@@ -150,7 +161,7 @@ func worktreesDir(root, flagDir string) string {
 }
 
 func cmdNew(name, dir, from string, stdout, stderr io.Writer) error {
-	root, err := repoRoot()
+	root, err := repoRoot(".")
 	if err != nil {
 		return err
 	}
@@ -173,10 +184,16 @@ func cmdNew(name, dir, from string, stdout, stderr io.Writer) error {
 	if _, err := os.Lstat(path); err == nil {
 		return fmt.Errorf("%s already exists", path)
 	}
+	id := os.Getenv("HARK_SESSION_ID")
+	if id != "" {
+		if err := recordAdded(id, place{root, path, name}); err != nil {
+			return err
+		}
+	}
 	if _, err := git(root, "worktree", "add", path, "-b", name, base); err != nil {
 		return err
 	}
-	if id := os.Getenv("HARK_SESSION_ID"); id != "" {
+	if id != "" {
 		if err := setOwner(root, name, id); err != nil {
 			return err
 		}
@@ -194,34 +211,56 @@ type worktree struct {
 	Ahead  int    `json:"ahead"`
 }
 
+// checkout is a worktree as git lists it, the main checkout first. A detached one has no branch.
+type checkout struct {
+	path, branch string
+	bare, locked bool
+	lockReason   string
+}
+
+func checkouts(root string) ([]checkout, error) {
+	out, err := git(root, "worktree", "list", "--porcelain")
+	if err != nil {
+		return nil, err
+	}
+	var all []checkout
+	for _, block := range strings.Split(out, "\n\n") {
+		var c checkout
+		for _, line := range strings.Split(block, "\n") {
+			switch k, v, _ := strings.Cut(line, " "); k {
+			case "worktree":
+				c.path = v
+			case "branch":
+				c.branch = strings.TrimPrefix(v, "refs/heads/")
+			case "bare":
+				c.bare = true
+			case "locked":
+				c.locked, c.lockReason = true, v
+			}
+		}
+		all = append(all, c)
+	}
+	return all, nil
+}
+
 func cmdList(asJSON bool, stdout io.Writer) error {
-	root, err := repoRoot()
+	root, err := repoRoot(".")
 	if err != nil {
 		return err
 	}
-	out, err := git(root, "worktree", "list", "--porcelain")
+	all, err := checkouts(root)
 	if err != nil {
 		return err
 	}
 	base, baseErr := baseBranch(root)
 	rows := []worktree{}
-	for _, block := range strings.Split(out, "\n\n") {
-		w := worktree{Branch: "(detached)", Owner: "-"}
-		bare := false
-		for _, line := range strings.Split(block, "\n") {
-			switch k, v, _ := strings.Cut(line, " "); k {
-			case "worktree":
-				w.Path = v
-			case "branch":
-				w.Branch = strings.TrimPrefix(v, "refs/heads/")
-			case "bare":
-				bare = true
-			}
-		}
-		if w.Path == "" || bare {
+	for _, c := range all {
+		if c.bare {
 			continue
 		}
-		if w.Branch != "(detached)" {
+		w := worktree{Path: c.path, Branch: "(detached)", Owner: "-"}
+		if c.branch != "" {
+			w.Branch = c.branch
 			if o := owner(root, w.Branch); o != "" {
 				w.Owner = o
 			}
@@ -243,12 +282,12 @@ func cmdList(asJSON bool, stdout io.Writer) error {
 	return tw.Flush()
 }
 
-func currentBranch() (string, error) {
-	b, err := git(".", "symbolic-ref", "--short", "-q", "HEAD")
+func currentBranch(dir string) (string, error) {
+	b, err := git(dir, "symbolic-ref", "--short", "-q", "HEAD")
 	if err == nil && b != "" {
 		return b, nil
 	}
-	gitDir, err := git(".", "rev-parse", "--path-format=absolute", "--git-dir")
+	gitDir, err := git(dir, "rev-parse", "--path-format=absolute", "--git-dir")
 	if err != nil {
 		return "", err
 	}
@@ -269,13 +308,13 @@ func check(branch string) error {
 		return nil
 	}
 	if branch == "" {
-		b, err := currentBranch()
+		b, err := currentBranch(".")
 		if err != nil {
 			return err
 		}
 		branch = b
 	}
-	root, err := repoRoot()
+	root, err := repoRoot(".")
 	if err != nil {
 		return err
 	}
@@ -305,14 +344,15 @@ func cmdClaim(session, branch string, stdout io.Writer) error {
 		}
 		sid, force = session, true
 	}
+	current := branch == ""
 	if branch == "" {
-		b, err := currentBranch()
+		b, err := currentBranch(".")
 		if err != nil {
 			return err
 		}
 		branch = b
 	}
-	root, err := repoRoot()
+	root, err := repoRoot(".")
 	if err != nil {
 		return err
 	}
@@ -323,12 +363,23 @@ func cmdClaim(session, branch string, stdout io.Writer) error {
 		return fmt.Errorf("no branch %s", branch)
 	}
 	o := owner(root, branch)
-	if o == sid {
-		fmt.Fprintf(stdout, "%s owned by %s\n", branch, sid)
-		return nil
-	}
-	if o != "" && !force {
+	if o != "" && o != sid && !force {
 		return fmt.Errorf("branch %s is owned by session %s; only the user can reassign it, with hark worktree claim --session ID outside a session", branch, o)
+	}
+	all, err := checkouts(root)
+	if err != nil {
+		return err
+	}
+	path := none
+	if i := slices.IndexFunc(all, func(c checkout) bool { return c.branch == branch }); i >= 0 {
+		path = all[i].path
+	} else if current {
+		if path, err = git(".", "rev-parse", "--show-toplevel"); err != nil {
+			return err
+		}
+	}
+	if err := recordAdded(sid, place{root, path, branch}); err != nil {
+		return err
 	}
 	if err := setOwner(root, branch, sid); err != nil {
 		return err

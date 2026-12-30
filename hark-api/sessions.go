@@ -1,5 +1,7 @@
 package api
 
+import "encoding/json/jsontext"
+
 // NewSession asks for a session. What is empty is up to the server. NoParent makes a session that a session asks for a
 // top-level one.
 type NewSession struct {
@@ -42,6 +44,7 @@ type RuntimeSession struct {
 // ListedSession is a row of the session list. Position is where the list was read in the event log, the same on every row.
 type ListedSession struct {
 	SessionID string `json:"sessionId"`
+	Cwd       string `json:"cwd"`
 	SpawnedBy string `json:"spawnedBy"`
 	Status    string `json:"status"`
 	Archived  bool   `json:"archived"`
@@ -71,6 +74,21 @@ type NextImage struct {
 
 type Interrupted struct {
 	Interrupted bool `json:"interrupted"`
+}
+
+// ArchivedSession has the sessions that a request archived, the one that it named first.
+type ArchivedSession struct {
+	SessionID string   `json:"sessionId"`
+	Status    string   `json:"status"`
+	Archived  []string `json:"archived"`
+}
+
+// AppendEvent records an event of a client's own, whose type starts with "client:". With a Window it is sent to that one
+// instead, and stored nowhere.
+type AppendEvent struct {
+	Type    string         `json:"type"`
+	Payload jsontext.Value `json:"payload"`
+	Window  string         `json:"window,omitempty"`
 }
 
 // RequestRun has the server run a command once a session's turn has ended, which is the only thing to wait for: After is

@@ -68,6 +68,24 @@ func (c *Client) Interrupt(ctx context.Context, id string) (bool, error) {
 	return result.Interrupted, err
 }
 
+// Archive archives a session and all that it spawned.
+func (c *Client) Archive(ctx context.Context, id string) (api.ArchivedSession, error) {
+	var archived api.ArchivedSession
+	err := c.callJSON(ctx, http.MethodPost, "/sessions/"+url.PathEscape(id)+"/archive", nil, &archived)
+	return archived, err
+}
+
+// AppendEvent records an event of the caller's own about a session. Its type starts with "client:", and its payload is
+// a JSON object.
+func (c *Client) AppendEvent(ctx context.Context, id, eventType string, payload any) error {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	_, err = c.Call(ctx, http.MethodPost, "/sessions/"+url.PathEscape(id)+"/events", api.AppendEvent{Type: eventType, Payload: data})
+	return err
+}
+
 func (c *Client) Head(ctx context.Context, path string, since int64) (int64, error) {
 	head := since
 	err := c.Stream(ctx, path+"?since="+strconv.FormatInt(since, 10), func(frame Frame) error {

@@ -128,8 +128,8 @@ code yet, and the scripts `build` and `check` belong to no project. A path in th
   library. The answers and events that the server sends are types of its own.
 - Clients of hark (`hark tui`, and later a phone app) build on `hark-api` and `hark-client`, and
   their tests on `hark-client/clienttest`, which use only `hark-api` and the standard library: no server
-  code and no UI. `hark-tui`, `hark-titler` and `hark-compactor` use nothing else from hark, and
-  `hark-worktree` and `hark-schedule` nothing at all. The server uses `hark-client` only in its tests.
+  code and no UI. `hark-tui`, `hark-titler`, `hark-compactor` and `hark-worktree` use nothing else from hark, and
+  `hark-schedule` nothing at all. The server uses `hark-client` only in its tests.
 - The server knows nothing of Claude Code: `server`, `loop` and `config` don't
   mention it. Its name is in `hark-server/cmd/hark-server/run.go` alone. `hark-claude` uses only
   `hark-runner`, `hark-client` and `hark-api` of hark, and `hark-runner` uses only the standard

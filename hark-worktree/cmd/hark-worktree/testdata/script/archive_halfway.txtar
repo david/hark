@@ -1,0 +1,39 @@
+# When something fails halfway, it says what was done and what wasn't, and doesn't archive. The next run does the rest.
+exec git init -q -b main repo
+cd repo
+exec git commit -q --allow-empty -m init
+sessions P
+env HARK_SESSION_ID=$P
+exec hark-worktree new a
+exec hark-worktree new b
+exec hark-worktree new c
+env HARK_SESSION_ID=
+rm ../worktrees/c
+cp $WORK/refuse .git/hooks/reference-transaction
+chmod 755 .git/hooks/reference-transaction
+
+! exec hark-worktree archive $P
+stderr '^error: session '$P' not archived, 1 removed and 2 left: branch b in '$WORK'/repo: git update-ref'
+stderr 'run it again'
+cp stdout $WORK/out.json
+exec jq -c '[.status, .archived, (.removed | map(.branch)), (.left | map(.branch))]' $WORK/out.json
+stdout '^\["idle",\[\],\["a"\],\["b","c"\]\]$'
+exec git rev-parse --verify -q refs/heads/b
+
+# A folder that git left behind isn't forgotten.
+rm .git/hooks/reference-transaction
+mkdir ../worktrees/b
+! exec hark-worktree archive $P
+stdout '"path":"'$WORK'/worktrees/b","branch":"b","owner":"'$P'","unfinished":\["its folder is still there, but is no longer a worktree"\]'
+rm ../worktrees/b
+
+exec hark-worktree archive $P
+cp stdout $WORK/out.json
+exec jq -c '[.status, (.removed | map(.path))]' $WORK/out.json
+stdout '^\["archived",\["'$WORK'/worktrees/b","'$WORK'/worktrees/c"\]\]$'
+exec git for-each-ref refs/heads
+stdout -count=1 '^[0-9a-f]+ commit'
+
+-- refuse --
+#!/bin/sh
+if [ "$1" = prepared ] && grep -q refs/heads/b; then exit 1; fi

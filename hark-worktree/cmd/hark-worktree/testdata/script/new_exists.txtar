@@ -1,4 +1,5 @@
-env HARK_SESSION_ID=S
+sessions S
+env HARK_SESSION_ID=$S
 exec git init -q -b main repo
 cd repo
 exec git config user.email t@t
@@ -22,7 +23,7 @@ exec hark-worktree new fresh
 ! exec hark-worktree new fresh
 stderr 'already exists'
 exec git config branch.fresh.harkSession
-stdout '^S$'
+stdout '^'$S'$'
 
 env HARK_SESSION_ID=
 exec hark-worktree new noowner
