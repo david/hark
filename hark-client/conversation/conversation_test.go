@@ -367,3 +367,37 @@ func TestAForkShowsWhereItBeganAndNothingOfItsOriginalIsUnfinishedInIt(t *testin
 		t.Errorf("%d%% of the context left, want 60, as in the original", left)
 	}
 }
+
+func TestAFoldedRunHasTheTotalsOfItsCallsThatEnded(t *testing.T) {
+	const output = `,"stdout":"1234567890123456789012"}`
+	e := (&events{}).
+		add("turn-started.v1", `{"messageIds":[]}`).
+		timed(1, "tool-call-requested.v1", `{"toolCallId":"c1"}`).
+		timed(2, "tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0`+output).
+		timed(3, "tool-call-requested.v1", `{"toolCallId":"c2"}`).
+		timed(5, "tool-call-completed.v1", `{"toolCallId":"c2","exitCode":1`+output).
+		timed(5, "tool-call-requested.v1", `{"toolCallId":"c3"}`).
+		timed(5, "tool-call-requested.v1", `{"toolCallId":"c4"}`)
+	c := project(e)
+	head := calls(c)[0]
+	if head.Totals != (Totals{}) {
+		t.Errorf("totals before the run folded: %+v", head.Totals)
+	}
+	check := func(when string, want Totals) {
+		t.Helper()
+		version := head.Version
+		c.Apply(e.list[len(e.list)-1])
+		if head.Folded != 4 || head.Totals != want || head.Version == version {
+			t.Errorf("%s: got %+v in version %d after %d, want %+v in a new one", when, head.Totals, head.Version, version, want)
+		}
+		if head.Cost != (Cost{time.Second, 10}) {
+			t.Errorf("%s: the first call's own cost became %+v", when, head.Cost)
+		}
+	}
+	e.add("assistant-text-appended.v1", `{"messageId":"a1","text":"done"}`)
+	check("folded", Totals{Ended: 2, Cost: Cost{3 * time.Second, 20}})
+	e.timed(9, "tool-call-completed.v1", `{"toolCallId":"c3","exitCode":0`+output)
+	check("a call ended later", Totals{Ended: 3, Cost: Cost{7 * time.Second, 30}})
+	e.add("turn-ended.v1", `{"reason":"interrupted","errors":[]}`)
+	check("a call never ended", Totals{Ended: 4, Cost: Cost{7 * time.Second, 30}})
+}

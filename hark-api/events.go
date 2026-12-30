@@ -121,13 +121,18 @@ type AssistantTextAppended struct {
 }
 
 type ToolCallRequested struct {
-	ToolCallID  string `json:"toolCallId"`
-	Description string `json:"description"`
+	ToolCallID  string            `json:"toolCallId"`
+	Command     string            `json:"command"`
+	Description string            `json:"description"`
+	Env         map[string]string `json:"env"`
+	Stdin       string            `json:"stdin"`
 }
 
 type ToolCallCompleted struct {
 	ToolCallID string `json:"toolCallId"`
 	ExitCode   int    `json:"exitCode"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
 }
 
 type RunRequested struct {

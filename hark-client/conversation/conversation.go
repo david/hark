@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	api "github.com/david/hark/hark-api"
 	client "github.com/david/hark/hark-client"
@@ -43,11 +44,13 @@ type Item struct {
 	Done        bool
 	ExitCode    int
 	Unfinished  bool
+	Cost        Cost
 	Reason      string
 	By          string
 	Errors      []string
 	Folded      int
 	FoldedInto  *Item
+	Totals      Totals
 	Metrics     Metrics
 	Context     *ContextChange
 }
@@ -65,6 +68,19 @@ type ContextChange struct {
 type Metrics struct {
 	Elapsed, Commands time.Duration
 	In, Out           int64
+}
+
+// Cost is the time from when a bash call was requested until it ended, and an estimate of the tokens it added to the
+// conversation. A zero means unknown.
+type Cost struct {
+	Time   time.Duration
+	Tokens int64
+}
+
+// Totals are of the calls folded into an item, its own included, that have ended.
+type Totals struct {
+	Ended int
+	Cost  Cost
 }
 
 type Status string
@@ -88,7 +104,7 @@ type Conversation struct {
 	revision int
 
 	received  map[string]receipt
-	requested map[string]time.Time
+	requested map[string]request
 	began     time.Time
 	ran       []span
 
@@ -166,10 +182,16 @@ type receipt struct {
 	queued bool
 }
 
+// A request's size is in characters.
+type request struct {
+	at   time.Time
+	size int
+}
+
 type span struct{ from, to time.Time }
 
 func New() *Conversation {
-	return &Conversation{messages: map[string]*Item{}, tools: map[string]*Item{}, status: Idle, received: map[string]receipt{}, requested: map[string]time.Time{}, skills: map[string]string{}, runs: map[string]*runLine{}}
+	return &Conversation{messages: map[string]*Item{}, tools: map[string]*Item{}, status: Idle, received: map[string]receipt{}, requested: map[string]request{}, skills: map[string]string{}, runs: map[string]*runLine{}}
 }
 
 // ContextLeft is the percentage of the context window the last turn left free, 100 until a turn and a window are
@@ -249,18 +271,25 @@ func (c *Conversation) Apply(e client.Event) {
 		if decode(e.Data, &d) {
 			it := &Item{Kind: BashCall, Description: d.Description}
 			c.tools[d.ToolCallID] = it
-			c.requested[d.ToolCallID] = at(e)
+			size := characters(d.Command, d.Description, d.Stdin)
+			for name, value := range d.Env {
+				size += characters(name, value)
+			}
+			c.requested[d.ToolCallID] = request{at(e), size}
 			c.items = append(c.items, it)
 		}
 	case api.EventToolCallCompleted:
 		var d api.ToolCallCompleted
 		if decode(e.Data, &d) {
 			if it, ok := c.tools[d.ToolCallID]; ok {
-				c.ran = append(c.ran, span{c.requested[d.ToolCallID], at(e)})
+				asked := c.requested[d.ToolCallID]
+				ran := span{asked.at, at(e)}
+				c.ran = append(c.ran, ran)
 				delete(c.requested, d.ToolCallID)
 				delete(c.tools, d.ToolCallID)
 				it.Done, it.ExitCode = true, d.ExitCode
-				it.Version++
+				it.Cost = Cost{ran.length(), estimate(asked.size + characters(d.Stdout, d.Stderr))}
+				it.ended()
 			}
 		}
 	case api.EventTurnEnded:
@@ -268,7 +297,7 @@ func (c *Conversation) Apply(e client.Event) {
 		decode(e.Data, &d)
 		ended := at(e)
 		for id := range c.tools {
-			c.ran = append(c.ran, span{c.requested[id], ended})
+			c.ran = append(c.ran, span{c.requested[id].at, ended})
 		}
 		c.abandon()
 		end := &Item{Kind: TurnEnd, At: ended, Reason: d.Reason, Errors: d.Errors, By: actor(e.Metadata), Metrics: Metrics{
@@ -488,8 +517,47 @@ func (c *Conversation) add(it *Item) {
 		for _, call := range run[1:] {
 			call.FoldedInto = run[0]
 		}
+		for _, call := range run {
+			if call.Done {
+				run[0].Totals.add(call)
+			}
+		}
 	}
 	c.items = append(c.items, it)
+}
+
+func (t *Totals) add(call *Item) {
+	t.Ended++
+	t.Cost.Time += call.Cost.Time
+	t.Cost.Tokens += call.Cost.Tokens
+}
+
+// ended counts a call that is done in the run it was already folded into, if it was.
+func (it *Item) ended() {
+	it.Version++
+	head := it
+	if it.FoldedInto != nil {
+		head = it.FoldedInto
+	}
+	if head.Folded > 0 {
+		head.Totals.add(it)
+		head.Version++
+	}
+}
+
+// charactersPerToken is what commands and their output averaged in measured sessions on Claude: half as many as in prose.
+const charactersPerToken = 2.2
+
+func estimate(characters int) int64 {
+	return int64(math.Round(float64(characters) / charactersPerToken))
+}
+
+func characters(texts ...string) int {
+	n := 0
+	for _, text := range texts {
+		n += utf8.RuneCountInString(text)
+	}
+	return n
 }
 
 // told turns a message from system into the change it told of. A message just after another such one joins it, as
@@ -611,6 +679,14 @@ func turnBegan(e client.Event, ids []string, received map[string]receipt) time.T
 	return first
 }
 
+// length is at least the millisecond that events are timed to, as zero means unknown.
+func (s span) length() time.Duration {
+	if s.from.IsZero() || s.to.IsZero() || s.to.Before(s.from) {
+		return 0
+	}
+	return max(time.Millisecond, s.to.Sub(s.from))
+}
+
 // union is how long at least one of the spans ran within from and to.
 func union(spans []span, from, to time.Time) time.Duration {
 	var clipped []span
@@ -665,7 +741,7 @@ func at(e client.Event) time.Time {
 func (c *Conversation) abandon() {
 	for id, it := range c.tools {
 		it.Done, it.Unfinished = true, true
-		it.Version++
+		it.ended()
 		delete(c.tools, id)
 	}
 }

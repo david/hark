@@ -105,3 +105,40 @@ func TestTheContextLeftIsTheLastTurnsShareOfTheWindow(t *testing.T) {
 	apply("turn-ended.v1", `{"reason":"completed","errors":[],"contextTokens":1200000}`)
 	check(0, "over the window")
 }
+
+func calls(c *Conversation) (out []*Item) {
+	for _, it := range c.Items() {
+		if it.Kind == BashCall {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+func TestACallsCostIsItsTimeAndAnEstimateOfTheTokensOfAllThatWasSentAndReceived(t *testing.T) {
+	const request = `{"toolCallId":"c1","command":"12345","description":"1234","env":{"AB":"é2"},"stdin":"123"}`
+	e := (&events{}).timed(1, "tool-call-requested.v1", request)
+	if got := calls(project(e))[0].Cost; got != (Cost{}) {
+		t.Errorf("a running call costs %+v", got)
+	}
+	e.timed(2.25, "tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0,"stdout":"1234","stderr":"12"}`)
+	if got, want := calls(project(e))[0].Cost, (Cost{1250 * time.Millisecond, 10}); got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
+func TestACallsTimeIsUnknownWithoutTimesAndNeverZeroWithThem(t *testing.T) {
+	const requested, completed = `{"toolCallId":"c1"}`, `{"toolCallId":"c1","exitCode":0}`
+	for name, c := range map[string]struct {
+		e    *events
+		want time.Duration
+	}{
+		"no times":             {(&events{}).add("tool-call-requested.v1", requested).add("tool-call-completed.v1", completed), 0},
+		"in one millisecond":   {(&events{}).timed(1, "tool-call-requested.v1", requested).timed(1, "tool-call-completed.v1", completed), time.Millisecond},
+		"a clock that is back": {(&events{}).timed(2, "tool-call-requested.v1", requested).timed(1, "tool-call-completed.v1", completed), 0},
+	} {
+		if got := calls(project(c.e))[0].Cost.Time; got != c.want {
+			t.Errorf("%s: got %s, want %s", name, got, c.want)
+		}
+	}
+}
