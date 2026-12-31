@@ -67,8 +67,10 @@ session, the subagent says so in its reply and you start it.
 
 ## Roles
 
-Planner, developer, reviewer and tester are different subagents:
+Researcher, planner, developer, reviewer and tester are different subagents:
 
+- **Researcher**: finds out what you or the user need to know, about the code or
+  data, and answers with evidence. It edits nothing.
 - **Planner**: plans what takes digging through code, and builds nothing.
 - **Developer**: builds, and writes and runs the automated tests. It doesn't
   review its own work, or prove it by trying it as a user would.
@@ -105,9 +107,10 @@ whole logs.
 ## Reusing a subagent
 
 Reuse one only within its role, for follow-ups on the same work: the developer
-fixing findings, the reviewer or tester rechecking them. Start a fresh one for
-unrelated work, or when one is stuck on a wrong idea. Before you send one a new
-task, check the tokens it holds, `used`:
+fixing findings, the reviewer or tester rechecking them. Only a researcher also
+takes unrelated questions. Start a fresh one for other unrelated work, or when
+one is stuck on a wrong idea. Before you send one a new task, check the tokens
+it holds, `used`:
 
     hark session show ID | jq .context
 
@@ -117,6 +120,9 @@ task, check the tokens it holds, `used`:
   for what the brief doesn't cover (`hark message read --session ID`, and
   `hark events ID` for the commands it ran), not to read in full. Never give a
   tester the developer's session ID.
+- `used` is `"replaced"`: its context was already compacted, so idle time is no
+  reason to start a fresh one. The rules above on role and unrelated work still
+  hold.
 - Above about 150k tokens with a large stage ahead, of dozens of calls: run
   `hark session compact ID` first. It works in the background, and a task sent
   before it ends runs on the whole history, so wait for its end:
