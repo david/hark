@@ -129,6 +129,7 @@ type model struct {
 	sel        selection
 	dragTicks  int
 	clicks     clicks
+	pointer    pointer
 	menu       menu
 	configured menu
 	lines      []string
@@ -276,6 +277,9 @@ func (m *model) Init() tea.Cmd {
 }
 
 func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.pointer.follow(msg) && !m.drags(msg) {
+		return m, m.shapePointer()
+	}
 	if _, tick := msg.(spinner.TickMsg); !tick {
 		m.stale = true
 	}
@@ -286,7 +290,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd = tea.Batch(cmd, m.spin.Tick)
 	}
 	m.refresh()
-	return m, tea.Batch(cmd, m.fetch())
+	return m, tea.Batch(cmd, m.fetch(), m.shapePointer())
 }
 
 func (m *model) update(msg tea.Msg) tea.Cmd {
@@ -1236,7 +1240,8 @@ func (m *model) View() tea.View {
 	}
 	v.AltScreen = true
 	v.WindowTitle = windowTitle(m.session)
-	v.MouseMode = tea.MouseModeCellMotion
+	// The pointer's shape follows it with no button held too.
+	v.MouseMode = tea.MouseModeAllMotion
 	return v
 }
 

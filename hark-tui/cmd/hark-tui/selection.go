@@ -81,7 +81,7 @@ func (m *model) mouse(msg tea.Msg) tea.Cmd {
 	case tea.MouseClickMsg:
 		return m.click(msg)
 	case tea.MouseMotionMsg:
-		if m.sel.dragging {
+		if m.drags(msg) {
 			return m.drag(msg.X, msg.Y)
 		}
 	case dragTick:
@@ -98,6 +98,12 @@ func (m *model) mouse(msg tea.Msg) tea.Cmd {
 		m.wheel(msg.Button)
 	}
 	return nil
+}
+
+// drags is whether a message moves a drag on. Without a button it isn't one, even if the button's release was lost.
+func (m *model) drags(msg tea.Msg) bool {
+	motion, ok := msg.(tea.MouseMotionMsg)
+	return ok && m.sel.dragging && motion.Button != tea.MouseNone
 }
 
 func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {

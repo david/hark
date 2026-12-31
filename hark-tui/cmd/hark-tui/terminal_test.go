@@ -221,7 +221,7 @@ func TestSIGTERMQuitsCleanlyWhileTheTerminalIsRead(t *testing.T) {
 	if state := p.wait(); state.ExitCode() != 0 {
 		t.Errorf("hark-tui ended with %s, want exit status 0", state)
 	}
-	p.waitFor("keeps running; reattach with")
+	p.checkPointerReset(t)
 	p.checkModeRestored()
 }
 
@@ -244,6 +244,32 @@ func TestKeysPasteResizeAndQuitWorkInARealTerminal(t *testing.T) {
 	if state := p.wait(); state.ExitCode() != 0 {
 		t.Errorf("hark-tui ended with %s, want exit status 0", state)
 	}
-	p.waitFor("\x1b[?1049l")
+	p.checkPointerReset(t)
 	p.checkModeRestored()
+}
+
+func TestTheHandPointerIsWrittenAndResetInARealTerminal(t *testing.T) {
+	t.Parallel()
+	s := startServer(t, false)
+	for _, stop := range map[string]func(*terminalTUI){
+		"Ctrl-C":  func(p *terminalTUI) { p.send("\x03") },
+		"SIGTERM": func(p *terminalTUI) { p.cmd.Process.Signal(syscall.SIGTERM) },
+	} {
+		id, err := s.client().NewSession(t.Context(), api.NewSession{Runtime: "scripted", Cwd: s.dir, Script: `bash {"command":"true","description":"One"}
+bash {"command":"true","description":"Two"}
+reply hi there
+`})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := startInTerminal(t, s, true, waitTimeout, id)
+		p.waitFor("\x1b[?1003h")
+		p.send("go\r")
+		p.waitFor("Ran 2 commands")
+		p.send("\x1b[<35;10;6M")
+		p.waitFor(string(handPointer))
+		stop(p)
+		p.wait()
+		p.checkPointerReset(t)
+	}
 }

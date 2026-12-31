@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"io"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -33,13 +35,32 @@ func (t terminalInput) Read(p []byte) (int, error) {
 	return n, err
 }
 
+// A terminal keeps a pointer shape for each of its two screens, so the alternate one's is reset before Bubble Tea leaves
+// it, however it comes to that.
+type terminalOutput struct{ *os.File }
+
+func (t terminalOutput) Write(p []byte) (int, error) {
+	leave := []byte(ansi.ResetModeAltScreenSaveCursor)
+	if !bytes.Contains(p, leave) {
+		return t.File.Write(p)
+	}
+	if _, err := t.File.Write(bytes.Replace(p, leave, append([]byte(normalPointer), leave...), 1)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (t terminalOutput) WriteString(s string) (int, error) { return t.Write([]byte(s)) }
+
 func runInTerminal(m *model, grace time.Duration) error {
 	saved, err := term.GetState(os.Stdin.Fd())
 	if err != nil {
 		return err
 	}
 	exitOnSIGTERM(saved, grace)
-	_, err = tea.NewProgram(m, tea.WithInput(terminalInput{os.Stdin})).Run()
+	_, err = tea.NewProgram(m, tea.WithInput(terminalInput{os.Stdin}), tea.WithOutput(terminalOutput{os.Stdout})).Run()
+	// A shape still waiting to be written goes out once the alternate screen is left.
+	io.WriteString(os.Stdout, string(normalPointer))
 	return err
 }
 
