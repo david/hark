@@ -45,7 +45,7 @@ func TestCallsInARunningRunStackWithoutBlankLines(t *testing.T) {
 	if want := "you: go\n\n ≡ One\n ≡ Two\n ≡ Three ⠋\n\n ⠋ Working…\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
-	if !strings.Contains(m.snapshot, "you: go\n≡ One  ~1\n≡ Two  ~1\n≡ Three  ⠋\nWorking…\nstatus: ") {
+	if !strings.Contains(m.snapshot, "you: go\n≡ One  <00.1k\n≡ Two  <00.1k\n≡ Three  ⠋\nWorking…\nstatus: ") {
 		t.Errorf("plain view:\n%s", m.snapshot)
 	}
 }
@@ -61,7 +61,7 @@ func TestARunFoldsIntoOneLineWhenTextFollowsItEvenIfACallFailed(t *testing.T) {
 	if want := "you: go\n\n ≡ Ran 3 commands\n\n done\n\n ⠋ Working…\n"; m.shown() != want {
 		t.Errorf("got %q, want %q", m.shown(), want)
 	}
-	if !strings.Contains(m.snapshot, "you: go\n≡ Ran 3 commands  ~4\n● done\n") {
+	if !strings.Contains(m.snapshot, "you: go\n≡ Ran 3 commands  <00.1k\n● done\n") {
 		t.Errorf("plain view:\n%s", m.snapshot)
 	}
 }

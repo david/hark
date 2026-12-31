@@ -105,7 +105,7 @@ func TestAttachingToATurnWaitingOnTheLLMShowsWorking(t *testing.T) {
 		add("tool-call-requested.v1", `{"toolCallId":"c1","description":"Count"}`).
 		add("tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0,"stdout":"","stderr":""}`)
 	m.events(e.list...)
-	if !strings.Contains(m.snapshot, "≡ Count  ~2\nWorking…\nstatus: ") {
+	if !strings.Contains(m.snapshot, "≡ Count  <00.1k\nWorking…\nstatus: ") {
 		t.Errorf("got:\n%s", m.snapshot)
 	}
 }
@@ -133,7 +133,7 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 	if !strings.Contains(view, workingFrames[1]+"  Working…") || strings.Contains(view, workingFrames[0]) || cmd == nil {
 		t.Errorf("the Working… row doesn't turn to the next frame, or the tick stops:\n%s", view)
 	}
-	if !marked("Count", `~\d`) {
+	if !marked("Count", `<\d`) {
 		t.Errorf("the call's marker changed:\n%s", view)
 	}
 	if status := view[strings.LastIndex(view, "\n")+1:]; strings.ContainsAny(status, strings.Join(workingFrames, "")) || strings.Contains(status, "running") {
@@ -155,7 +155,7 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 		}
 	}
 	view = ansi.Strip(m.View().Content)
-	if !marked("Count again", workingFrames[3]) || !strings.Contains(view, workingFrames[3]+"  Working…") || !marked("Count", `~\d`) {
+	if !marked("Count again", workingFrames[3]) || !strings.Contains(view, workingFrames[3]+"  Working…") || !marked("Count", `<\d`) {
 		t.Errorf("the running call doesn't turn, or the finished one changed:\n%s", view)
 	}
 	if m.content != content {
@@ -170,7 +170,7 @@ func TestTheWorkingRowTurnsWhileTheMarkersAndTheStatusBarStayStill(t *testing.T)
 	f.add("tool-call-completed.v1", `{"toolCallId":"c2","exitCode":0}`)
 	f.add("tool-call-completed.v1", `{"toolCallId":"c3","exitCode":1}`)
 	view = ansi.Strip(m.View().Content)
-	if !m.working() || !strings.Contains(view, "Working…") || !marked("And another", `~\d`) {
+	if !m.working() || !strings.Contains(view, "Working…") || !marked("And another", `<\d`) {
 		t.Errorf("Working… went away after the commands:\n%s", view)
 	}
 	if _, cmd = m.Update(m.spin.Tick()); cmd == nil {

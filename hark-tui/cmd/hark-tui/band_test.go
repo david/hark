@@ -18,7 +18,7 @@ import (
 	"github.com/david/hark/hark-client/conversation"
 )
 
-var callCosts = regexp.MustCompile(` {2,}(\d\S*( · +~\S+)?|~\S+)$`)
+var callCosts = regexp.MustCompile(` {2,}(\d\S*( · +[~<]\S+)?|[~<]\S+)$`)
 
 var callSpinner = regexp.MustCompile(` {2,}([` + strings.Join(workingFrames, "") + `])$`)
 

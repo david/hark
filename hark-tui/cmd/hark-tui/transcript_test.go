@@ -65,7 +65,7 @@ func TestATurnShowsTheMessageStreamedRepliesAndBashCalls(t *testing.T) {
 	want := strings.Join([]string{
 		"you: hello",
 		"● Let me look.",
-		"≡ Count to 8  ~15",
+		"≡ Count to 8  <00.1k",
 		"● Done.",
 		"· completed",
 	}, "\n")
@@ -114,7 +114,7 @@ func TestATurnEndShowsWhoInterruptedItOrWhyItFailed(t *testing.T) {
 		add("session-killed.v1", `{"sessionId":"s"}`, `{"actor":"session:p1"}`)
 	c := project(e)
 	want := strings.Join([]string{
-		"≡ Sleep for 30 seconds  ~20",
+		"≡ Sleep for 30 seconds  <00.1k",
 		"· interrupted by you",
 		"✗ failed", "  boom", "  bang",
 		"· context replaced",
@@ -173,7 +173,7 @@ func TestAFinishedBashCallShowsNothingOfItsExitCodeOrOutput(t *testing.T) {
 		add("turn-ended.v1", `{"reason":"error","errors":["the server stopped during the turn"]}`).
 		add("tool-call-completed.v1", `{"toolCallId":"c3","exitCode":0}`)
 	c := project(e)
-	want := "≡ Pass  ~5\n≡ Fail  ~5\n≡ Never finish\n✗ failed\n  the server stopped during the turn"
+	want := "≡ Pass  <00.1k\n≡ Fail  <00.1k\n≡ Never finish\n✗ failed\n  the server stopped during the turn"
 	if got := transcript(c); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}

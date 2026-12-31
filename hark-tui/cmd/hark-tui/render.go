@@ -35,9 +35,9 @@ const (
 	titleRows = 2
 	labelGap  = 2
 	// A call's details are at the right of its row from a window as wide as wideCall on: its time and its tokens, each at
-	// the right of a column as wide as 59m59s and ~999k. A longer time takes from the gap before it.
+	// the right of a column as wide as 59m59s and ~99.9k. Longer ones take from the gap before the time.
 	timeWidth    = 6
-	tokensWidth  = 5
+	tokensWidth  = 6
 	detailsWidth = timeWidth + 3 + tokensWidth
 	wideCall     = 60
 

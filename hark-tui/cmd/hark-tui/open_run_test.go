@@ -46,17 +46,20 @@ func TestAClickOpensACollapsedBandAndAClickOnItsLineClosesIt(t *testing.T) {
 	threeCalls(f, 0)()
 	f.text("a1", "done")
 	f.end("completed")
-	const line = "█≡  Ran 3 commands                                                1m06s · ~4.4k█\n"
+	const line = "█≡  Ran 3 commands                                               1m06s · ~04.4k█\n"
 	const calls = "" +
-		"█≡  Load the guidelines                                            12ms · ~3.2k█\n" +
-		"█≡  Run the unit tests                                            1m05s ·  ~840█\n" +
-		"█≡  Pass the icon requirement to the planner                       1.2s ·  ~340█\n"
+		"█≡  Load the guidelines                                           12ms · ~03.2k█\n" +
+		"█≡  Run the unit tests                                           1m05s · ~00.8k█\n" +
+		"█≡  Pass the icon requirement to the planner                      1.2s · ~00.3k█\n"
 	closed := iconless(m.View().Content)
+	if !strings.Contains(closed, callsTop+line+callsBottom) {
+		t.Errorf("closed:\n%s", closed)
+	}
 	y := clickOn(t, m, now, "Ran 3")
 	if got := iconless(m.View().Content); !strings.Contains(got, "\n\n"+callsTop+line+callsParting+calls+callsBottom+"\n done\n") {
 		t.Errorf("open:\n%s", got)
 	}
-	if !strings.Contains(m.snapshot, "≡ Ran 3 commands  1m06s · ~4.4k\n≡ Load the guidelines  12ms") {
+	if !strings.Contains(m.snapshot, "≡ Ran 3 commands  1m06s · ~04.4k\n≡ Load the guidelines  12ms") {
 		t.Errorf("open, plain:\n%s", m.snapshot)
 	}
 	checkRow(t, m, "open", "Ran 3", y)
@@ -94,7 +97,7 @@ func TestInANarrowWindowAnOpenBandsDetailsStayInItsTitle(t *testing.T) {
 		"█   ⠋                                        █\n" +
 		strings.Repeat("▄", 46) + "\n" +
 		"█≡  One                                      █\n" +
-		"█   ~1                                       █\n" +
+		"█   <00.1k                                   █\n" +
 		"█≡  Two                                      █\n" +
 		"█   ⠋                                        █\n" +
 		strings.Repeat("▀", 46) + "\n"

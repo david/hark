@@ -300,7 +300,7 @@ func TestAttachStartsASessionAndTalksToIt(t *testing.T) {
 	}
 
 	a.typeLine("run it")
-	text = a.waitFor(t, "you: run it\n≡ Count to 8 and fail  1.0s · ~32\n● done\n· 7s · 3.3 tok/s · ↑ 110 · ↓ 20")
+	text = a.waitFor(t, "you: run it\n≡ Count to 8 and fail  1.0s · <00.1k\n● done\n· 7s · 3.3 tok/s · ↑ 110 · ↓ 20")
 	if strings.Contains(text, "exit") || strings.Contains(text, "oops") {
 		t.Errorf("the call's exit code or output is shown:\n%s", text)
 	}
@@ -402,7 +402,7 @@ func TestAttachShowsAPastRunOfCallsAsOneLine(t *testing.T) {
 	}
 	s.await(id, "turn-ended", 1)
 	a := attach(t, s.env(), id)
-	if text := a.waitFor(t, "you: go\n≡ Ran 3 commands  3.0s · ~15\n● done\n· 11s · 2.5 tok/s · ↑ 110 · ↓ 20\n", "status: scripted · context 100%"); strings.Contains(text, "Do ") {
+	if text := a.waitFor(t, "you: go\n≡ Ran 3 commands  3.0s · <00.1k\n● done\n· 11s · 2.5 tok/s · ↑ 110 · ↓ 20\n", "status: scripted · context 100%"); strings.Contains(text, "Do ") {
 		t.Errorf("a folded call still shows:\n%s", text)
 	}
 }
@@ -442,7 +442,7 @@ func TestEscInterruptsTheRunningTurn(t *testing.T) {
 		t.Errorf("a running call shows running…:\n%s", text)
 	}
 	a.key("esc")
-	text := a.waitFor(t, "≡ Sleep for 30 seconds  1.0s · ~20\n· interrupted by you", "status: scripted · context 100%")
+	text := a.waitFor(t, "≡ Sleep for 30 seconds  1.0s · <00.1k\n· interrupted by you", "status: scripted · context 100%")
 	if strings.Contains(text, "never") {
 		t.Errorf("the turn went on:\n%s", text)
 	}
@@ -463,7 +463,7 @@ func TestAttachReconnectsAfterARestartWithoutLosingOrRepeatingEvents(t *testing.
 	s.shutdown()
 	a.waitFor(t, "status: offline   scripted", "alert: reconnecting: ")
 	s.start()
-	a.waitFor(t, "≡ Wait for the gate file  1.0s · ~44\n", "✗ failed · ", "s\n  the server stopped during the turn", "status: scripted · context 100%")
+	a.waitFor(t, "≡ Wait for the gate file  1.0s · <00.1k\n", "✗ failed · ", "s\n  the server stopped during the turn", "status: scripted · context 100%")
 	a.typeLine("three")
 	text := a.waitFor(t, "you: three\n", "user: three\n· ")
 	if strings.Contains(text, "never") {
@@ -504,7 +504,7 @@ func TestAttachRendersARepliesMarkdownButNotItsBashOutput(t *testing.T) {
 	a := attach(t, s.env(), "--runtime", "scripted", "--script", s.script("bash {\"command\":\"cat reply.md\",\"description\":\"Show the reply\"}\nreply-stdout\n"), "--cwd", s.dir)
 	a.waitFor(t, "status: new session")
 	a.typeLine("plan")
-	a.waitFor(t, "≡ Show the reply  1.0s · ~32\n● Plan\n\n  Bold and code:\n\n  1. one\n  2. two\n· 7s · 3.3 tok/s · ↑ 110 · ↓ 20")
+	a.waitFor(t, "≡ Show the reply  1.0s · <00.1k\n● Plan\n\n  Bold and code:\n\n  1. one\n  2. two\n· 7s · 3.3 tok/s · ↑ 110 · ↓ 20")
 }
 
 func TestAttachOverTCPUsesTheServersHomeAndToken(t *testing.T) {

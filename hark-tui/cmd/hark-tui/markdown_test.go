@@ -114,7 +114,7 @@ func TestThePlainViewRendersOnlyRepliesAsMarkdown(t *testing.T) {
 		add("tool-call-requested.v1", `{"toolCallId":"c1","command":"echo '**x**'","description":"Print **x**"}`).
 		add("tool-call-completed.v1", `{"toolCallId":"c1","exitCode":0,"stdout":"**x**\n","stderr":""}`).
 		add("turn-ended.v1", `{"reason":"error","errors":["**boom**"]}`))
-	want := "you: **mine**\nSession abc: # theirs\n● reply\n≡ Print **x**  ~13\n✗ failed\n  **boom**"
+	want := "you: **mine**\nSession abc: # theirs\n● reply\n≡ Print **x**  <00.1k\n✗ failed\n  **boom**"
 	if got := transcript(c); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
