@@ -276,8 +276,9 @@ func callDetails(it *conversation.Item) (took, added string) {
 }
 
 // callRows is a call as a band of its own, or a folded run as the title of one. In a run its neighbours' edges between
-// them are left out. Its details are at the right of its first row, in columns of fixed widths, or a spinner where they will
-// end. In a narrow window they have a row of their own, also when there are none, so that no text moves when it ends.
+// them are left out. Its details are at the right of its first row, in columns of fixed widths, or while it runs a
+// spinner in their last cell. In a narrow window they have a row of their own, also when there are none, so that no text
+// moves when it ends.
 func (s styles) callRows(it *conversation.Item, width int) []row {
 	took, added := callDetails(it)
 	if !s.ansi {
@@ -312,8 +313,7 @@ func (s styles) callRows(it *conversation.Item, width int) []row {
 	var details string
 	switch {
 	case isRunning(it):
-		// Its space has its colours, so that kitty spreads the icon over it, as in a message's band.
-		details = body(runningGlyph + " ")
+		details = body(runningGlyph)
 	case wide:
 		sep := dotSep
 		if took == "" || added == "" {

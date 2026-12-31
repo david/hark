@@ -71,7 +71,7 @@ func TestConsecutiveCallsShareOneBandWithTheirTimesAndTokens(t *testing.T) {
 	const ended = "" +
 		"█≡  Load the guidelines                                           12ms · ~03.2k█\n" +
 		"█≡  Run the unit tests                                           1m05s · ~00.8k█\n"
-	check("running", ended+"█≡  Pass the icon requirement to the planner                                 ⠋ █\n")
+	check("running", ended+"█≡  Pass the icon requirement to the planner                                  ⠋█\n")
 	finish()
 	check("finished", ended+"█≡  Pass the icon requirement to the planner                      1.2s · ~00.3k█\n")
 	f.text("a1", "done")
@@ -166,7 +166,7 @@ func TestACallsDetailsEndAtTheBandsEdgeInColumns(t *testing.T) {
 }
 
 func TestACallThatNeverGotAResultShowsNoDetailsAndMovesNothing(t *testing.T) {
-	for width, spinner := range map[int]string{80: strings.Repeat(" ", 68) + "⠋ █\n", 46: strings.Repeat(" ", 36) + "█\n█   ⠋" + strings.Repeat(" ", 40) + "█\n"} {
+	for width, spinner := range map[int]string{80: strings.Repeat(" ", 69) + "⠋█\n", 46: strings.Repeat(" ", 36) + "█\n█   ⠋" + strings.Repeat(" ", 40) + "█\n"} {
 		m := testModel(t, &fakeAPI{})
 		m.Update(tea.WindowSizeMsg{Width: width, Height: 24})
 		f := &feeder{m: m}
@@ -268,7 +268,7 @@ func TestOnlyACallsLastSpinnerFrameTurns(t *testing.T) {
 	f.turn("go")
 	f.call("c1", "Print "+workingFrames[0])
 	m.spin, _ = m.spin.Update(m.spin.Tick())
-	if got := ansi.Strip(m.View().Content); !strings.Contains(got, "Print "+workingFrames[0]) || !strings.Contains(got, "  "+workingFrames[1]+" ") {
+	if got := ansi.Strip(m.View().Content); !strings.Contains(got, "Print "+workingFrames[0]) || !strings.Contains(got, "  "+workingFrames[1]+"█") {
 		t.Errorf("got\n%s", got)
 	}
 }
@@ -280,7 +280,7 @@ func TestACollapsedRunSpinsUntilItsLastCallEnds(t *testing.T) {
 	f.call("c1", "One", 0)
 	f.call("c2", "Two")
 	f.text("a1", "meanwhile")
-	if got := iconless(strings.Join(m.lines, "\n")); !strings.Contains(got, "\n█≡  Ran 2 commands"+strings.Repeat(" ", 59)+"⠋ █\n") {
+	if got := iconless(strings.Join(m.lines, "\n")); !strings.Contains(got, "\n█≡  Ran 2 commands"+strings.Repeat(" ", 60)+"⠋█\n") {
 		t.Errorf("while a call runs:\n%s", got)
 	}
 	f.add("tool-call-completed.v1", `{"toolCallId":"c2","exitCode":1}`)
