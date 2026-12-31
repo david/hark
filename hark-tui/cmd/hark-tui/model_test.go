@@ -238,30 +238,27 @@ func TestCtrlCAndCtrlDQuitAndStopFollowing(t *testing.T) {
 	}
 }
 
-func TestTheStatusLineShowsTheSessionsStateButNotItsID(t *testing.T) {
+func TestTheStatusLineShowsTheSessionsIDAndState(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
-	if status := m.statusText(); strings.Contains(status, "s1") {
-		t.Errorf("the session ID is in the status: %q", status)
-	}
-	if want := "status: connecting…   opus · context 100%"; !strings.Contains(m.snapshot, want) {
+	if want := "status: session s1 · connecting…   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
 	m.Update(streamMsg{state: client.Live})
 	m.events(client.Event{Event: api.Event{Position: 1, Type: "turn-started.v1", Data: jsontext.Value(`{"messageIds":[]}`)}})
-	if want := "status: opus · context 100%"; !strings.Contains(m.snapshot, want) {
+	if want := "status: session s1   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
 	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("the stream ended")})
-	if want := "alert: reconnecting: the stream ended\nstatus: offline   opus · context 100%"; !strings.Contains(m.snapshot, want) {
+	if want := "alert: reconnecting: the stream ended\nstatus: session s1 · offline   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
 	m.Update(streamMsg{state: client.Live})
-	if want := "Working…\nstatus: opus · context 100%"; !strings.HasSuffix(m.snapshot, want) || strings.Contains(m.snapshot, "alert:") {
+	if want := "Working…\nstatus: session s1   opus · context 100%"; !strings.HasSuffix(m.snapshot, want) || strings.Contains(m.snapshot, "alert:") {
 		t.Errorf("after reconnecting, got:\n%s\nwant it to end with %q and no alert", m.snapshot, want)
 	}
 	m.Update(streamMsg{state: client.Reconnecting, err: errors.New("the stream ended")})
 	m.Update(streamMsg{ended: true, err: errors.New("boom")})
-	if want := "alert: disconnected: boom\nstatus: disconnected   opus · context 100%"; !strings.Contains(m.snapshot, want) {
+	if want := "alert: disconnected: boom\nstatus: session s1 · disconnected   opus · context 100%"; !strings.Contains(m.snapshot, want) {
 		t.Errorf("got:\n%s\nwant %q", m.snapshot, want)
 	}
 }
@@ -472,8 +469,8 @@ func TestTheStatusLineShowsNoKeysAndShortensTheRest(t *testing.T) {
 				t.Errorf("at %d columns, no %q in %q", test.width, want, line)
 			}
 		}
-		if hasKeys(line) || strings.Contains(line, "00000000") {
-			t.Errorf("at %d columns, keys or the session ID in %q", test.width, line)
+		if hasKeys(line) || strings.Contains(line, "00000000") != (test.width == 100) {
+			t.Errorf("at %d columns, keys in %q, or the session ID is wrongly there or missing", test.width, line)
 		}
 	}
 	if status := m.statusText(); hasKeys(status) {
@@ -577,7 +574,7 @@ func TestAnArchivedSessionKeepsTheTextAndSendsNothingUntilUnarchived(t *testing.
 	fake := &fakeAPI{id: "m1"}
 	m := testModel(t, fake)
 	m.events(client.Event{Event: api.Event{Position: 1, Type: "session-archived.v1", Data: jsontext.Value(`{"sessionId":"s1"}`), Metadata: jsontext.Value(`{"actor":"user"}`)}})
-	if !strings.Contains(m.snapshot, "· session archived by user") || !strings.Contains(m.snapshot, "status: archived") || hasKeys(m.statusText()) || strings.Contains(m.statusText(), "unarchive") {
+	if !strings.Contains(m.snapshot, "· session archived by user") || !strings.Contains(m.snapshot, "status: session s1 · archived") || hasKeys(m.statusText()) || strings.Contains(m.statusText(), "unarchive") {
 		t.Fatalf("after the archive:\n%s", m.snapshot)
 	}
 	m.enter("hello")

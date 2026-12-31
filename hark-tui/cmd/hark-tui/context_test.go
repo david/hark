@@ -46,7 +46,7 @@ func (f *turns) turn(used, window int64) {
 func TestTheStatusBarShowsHowMuchContextIsLeft(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	f := &turns{m: m}
-	if line := ansi.Strip(m.statusLine(80)); !strings.HasSuffix(line, "opus · "+battery100+" 100%") || !strings.HasSuffix(m.statusText(), "   opus · context 100%") {
+	if line := ansi.Strip(m.statusLine(80)); !strings.HasSuffix(line, "opus · "+battery100+" 100%") || !strings.HasSuffix(m.statusText(), "session s1 · connecting…   opus · context 100%") {
 		t.Errorf("a new session: %q, %q", line, m.statusText())
 	}
 	f.turn(50000, 0)
@@ -97,20 +97,22 @@ func TestTheContextSegmentTurnsAmberBelow30AndRedBelow10(t *testing.T) {
 }
 
 func TestTheModelAndTheContextSitAtTheRightAndANarrowBarDropsThemFirst(t *testing.T) {
-	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: "s1", Model: "claude-opus-4-7"})
+	m := newModel(t.Context(), &fakeAPI{}, "hark-tui", api.Session{SessionID: sessionUUID, Model: "claude-opus-4-7"})
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	m.Update(streamMsg{state: client.Live})
 	right := "claude-opus-4-7 · " + battery100 + " 100%"
 	gauge := battery100 + " 100%"
+	id := idIcon + " " + sessionUUID
 	for _, c := range []struct {
 		width       int
 		conn        string
 		left, right string
 	}{
-		{80, "", "", right},
+		{80, "", id, right},
 		{20, "", "", gauge},
 		{5, "", "", ""},
 		{40, "disconnected", "disconnected", right},
+		{80, "disconnected", id + dotSep + "disconnected", right},
 		{25, "disconnected", "disconnected", gauge},
 		{15, "disconnected", "disconnected", ""},
 		{10, "disconnected", "disconnec…", ""},
@@ -129,7 +131,7 @@ func TestTheModelAndTheContextSitAtTheRightAndANarrowBarDropsThemFirst(t *testin
 		}
 	}
 	m.conn = ""
-	if row := ansi.Strip(m.statusRow()); row != strings.Repeat(" ", 100-1-ansi.StringWidth(right))+right+" " {
+	if row := ansi.Strip(m.statusRow()); row != " "+id+strings.Repeat(" ", 100-2-ansi.StringWidth(id)-ansi.StringWidth(right))+right+" " {
 		t.Errorf("the row doesn't keep a column free at each side: %q", row)
 	}
 }
@@ -202,7 +204,7 @@ func TestTheStatusBarIsGreyButAPaintedSegmentKeepsItsColour(t *testing.T) {
 	if colored.status("opus") == "opus" || strings.Contains(line, "\x1b[2m") {
 		t.Errorf("the bar isn't grey, or is faint: %q", line)
 	}
-	if status := m.statusText(); status != "workers 1 (1) · opus · context 25%" {
+	if status := m.statusText(); status != "session s1   workers 1 (1) · opus · context 25%" {
 		t.Errorf("the plain view: %q", status)
 	}
 }

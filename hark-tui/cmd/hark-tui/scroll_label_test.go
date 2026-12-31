@@ -158,7 +158,7 @@ func TestAWindowTooShortForEdgesLabelsTheStatusBar(t *testing.T) {
 	}
 	m.up(1)
 	last := func() string { rows := screenRows(t, m); return rows[len(rows)-1] }
-	if row := ansi.Strip(last()); !strings.HasPrefix(row, " ↓ 1 more line · End ") || !strings.Contains(m.statusText(), "↓ 1 more line · End") {
+	if row := ansi.Strip(last()); !strings.HasPrefix(row, " "+idIcon+" s1 · ↓ 1 more line · End ") || !strings.Contains(m.statusText(), "↓ 1 more line · End") {
 		t.Errorf("the status bar is %q, plain %q", row, m.statusText())
 	}
 	m.messages(21, 21)

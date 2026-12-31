@@ -38,10 +38,11 @@ func (p *pointer) follow(msg tea.Msg) bool {
 	return false
 }
 
-// shapePointer makes the pointer a hand over what a click opens or closes. It is asked after every message, as the
-// content can change under a pointer that stays.
+// shapePointer makes the pointer a hand over what a click opens, closes or copies. It is asked after every message, as
+// the content can change under a pointer that stays.
 func (m *model) shapePointer() tea.Cmd {
-	hand := m.pointer.seen && m.pointer.y < m.view.Height() && !m.sel.shown() && !m.sel.moved && m.runAt(m.view.YOffset()+m.pointer.y) != nil
+	x, y := m.pointer.x, m.pointer.y
+	hand := m.pointer.seen && !m.sel.shown() && !m.sel.moved && (m.overID(x, y) || y < m.view.Height() && m.runAt(m.view.YOffset()+y) != nil)
 	if m.pointer.sending || hand == m.pointer.hand {
 		return nil
 	}

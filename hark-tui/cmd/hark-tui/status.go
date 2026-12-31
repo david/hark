@@ -41,18 +41,22 @@ type segment struct {
 	right bool
 }
 
-// Segments are placed in rank order, so a narrow bar drops the worker count first, then the model and the context
-// gauge, and only then cuts the others.
+// Segments are placed in rank order, so a narrow bar drops the session's ID first, then the worker count, the model and
+// the context gauge, and only then cuts the others.
 const (
 	contextRank = 3
 	modelRank   = 4
 	workersRank = 5
+	idRank      = 6
 	minCut      = 8
 	groupGap    = 3
 )
 
-// Material Design's robot in Nerd Fonts.
-const workersIcon = "\U000F06A9"
+// Material Design's robot and identifier in Nerd Fonts.
+const (
+	workersIcon = "\U000F06A9"
+	idIcon      = "\U000F0EFE"
+)
 
 func (m *model) say(text string) tea.Cmd {
 	m.noticeID++
@@ -76,6 +80,8 @@ func (m *model) segments(drawn bool, width int) []segment {
 	var segments []segment
 	if m.isNew() {
 		segments = append(segments, segment{text: "new session"})
+	} else {
+		segments = append(segments, m.idSegment(drawn))
 	}
 	// Idle and running show nothing: idle is the usual state, and the Working… row shows a turn is live.
 	if status := m.conv.Status(); status != conversation.Idle && status != conversation.Running {
@@ -102,6 +108,14 @@ func (m *model) segments(drawn bool, width int) []segment {
 		workers,
 		segment{text: m.session.Model, rank: modelRank, right: true},
 		m.context(drawn))
+}
+
+// idSegment is the session's ID, whole or not at all, as IDs made close together begin alike.
+func (m *model) idSegment(drawn bool) segment {
+	if !drawn {
+		return segment{text: "session " + m.session.SessionID, rank: idRank}
+	}
+	return segment{text: idIcon + " " + m.session.SessionID, rank: idRank}
 }
 
 // tallySegment shows how many workers there are, with how many of them are active in brackets when any are, and nothing
@@ -177,8 +191,23 @@ func sides(segments []segment, shown []string) (left, right []string) {
 // gauge are cut or dropped where they don't fit; from the gauge on, the first rank that doesn't fit is dropped whole,
 // with every rank after it.
 func (m *model) statusLine(width int) string {
+	line, _ := m.statusBar(width)
+	return line
+}
+
+// overID is whether a place on the screen has the session's ID drawn on it.
+func (m *model) overID(x, y int) bool {
+	if y != m.height-1 {
+		return false
+	}
+	_, id := m.statusBar(m.barWidth())
+	return x >= barMargin && x < barMargin+id
+}
+
+// statusBar is statusLine with how many columns at its start are the session's ID and icon.
+func (m *model) statusBar(width int) (line string, id int) {
 	if a := m.covering(); a.text != "" {
-		return ansi.Truncate(a.drawn, width, "…")
+		return ansi.Truncate(a.drawn, width, "…"), 0
 	}
 	segments := m.segments(true, width)
 	shown := make([]string, len(segments))
@@ -204,7 +233,7 @@ func (m *model) statusLine(width int) string {
 			}
 		}
 	}
-	for rank := contextRank; rank <= workersRank; rank++ {
+	for rank := contextRank; rank <= idRank; rank++ {
 		before := slices.Clone(shown)
 		for i, s := range segments {
 			if s.rank == rank {
@@ -214,6 +243,11 @@ func (m *model) statusLine(width int) string {
 		if used() > width {
 			shown = before
 			break
+		}
+	}
+	for i, s := range segments {
+		if s.rank == idRank {
+			id = ansi.StringWidth(shown[i])
 		}
 	}
 	// The bar's own text is grey, so it stays out of the way of the conversation; a segment with a paint keeps it.
@@ -230,9 +264,9 @@ func (m *model) statusLine(width int) string {
 	separator := colored.status(dotSep)
 	l, r := strings.Join(left, separator), strings.Join(right, separator)
 	if r == "" {
-		return ansi.Truncate(l, width, "…")
+		return ansi.Truncate(l, width, "…"), id
 	}
-	return l + strings.Repeat(" ", max(0, width-ansi.StringWidth(l)-ansi.StringWidth(r))) + r
+	return l + strings.Repeat(" ", max(0, width-ansi.StringWidth(l)-ansi.StringWidth(r))) + r, id
 }
 
 func (m *model) alert() string {

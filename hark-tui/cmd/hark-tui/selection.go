@@ -108,7 +108,13 @@ func (m *model) drags(msg tea.Msg) bool {
 
 func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
 	cleared := m.sel.shown()
+	// Asked before deselect, which takes away a menu that covers the ID.
+	onID := msg.Button == tea.MouseLeft && m.overID(msg.X, msg.Y)
 	m.deselect()
+	if onID {
+		m.clicks = clicks{}
+		return m.copy(m.session.SessionID)
+	}
 	if msg.Button != tea.MouseLeft || msg.Y >= m.view.Height() {
 		m.clicks = clicks{}
 		return nil

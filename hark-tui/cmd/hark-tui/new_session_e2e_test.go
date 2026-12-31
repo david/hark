@@ -96,7 +96,7 @@ func TestTheFirstMessageCreatesTheSessionWithTheFlags(t *testing.T) {
 		t.Fatalf("%d sessions before the first message", n)
 	}
 	a.typeLine("one")
-	text := a.waitFor(t, "you: one\n● user: one\n· ", "status: my-model · context 100%")
+	text := a.waitFor(t, "you: one\n● user: one\n· ", barOf(a.id(), "my-model · context 100%"))
 	if strings.Contains(text, "new session") {
 		t.Errorf("got:\n%s", text)
 	}
@@ -143,7 +143,7 @@ func TestARefusedSessionKeepsTheDraftAndCanBeTriedAgain(t *testing.T) {
 	}
 	a.tm.Type(" now")
 	a.key("enter")
-	if text := a.waitFor(t, "you: look at [image 1] now", "● user: look at [image 1] now", "status: scripted"); strings.Contains(text, "alert:") || strings.Contains(text, "pasted:") {
+	if text := a.waitFor(t, "you: look at [image 1] now", "● user: look at [image 1] now", barOf(a.id(), "scripted")); strings.Contains(text, "alert:") || strings.Contains(text, "pasted:") {
 		t.Errorf("got:\n%s", text)
 	}
 }
@@ -185,7 +185,7 @@ func TestAMessageThatFailsAfterItsSessionWasCreatedIsSentAgainToThatSession(t *t
 	a := attach(t, env, "--runtime", "scripted", "--script", s.script("reply-input\n"))
 	a.waitFor(t, "status: new session")
 	a.typeLine("hello")
-	a.waitFor(t, "you: hello (not sent: ", "status: scripted · context 100%")
+	a.waitFor(t, "you: hello (not sent: ", barOf(a.id(), "scripted · context 100%"))
 	id := a.id()
 	on.Store(false)
 	a.wait(t, "retry", func(text string) bool {
@@ -314,7 +314,8 @@ func TestTheStatusBarOfANewSessionShowsOnlyWhatIsForEverything(t *testing.T) {
 	f.createErr, f.newID = nil, "s1"
 	m.Update(result(m.enter("hello")))
 	right := workersIcon + " 1 (1) · " + battery(100) + " 100%"
-	bar("created", "connecting…   workers 1 (1) · context 100%", "connecting…"+strings.Repeat(" ", 78-ansi.StringWidth("connecting…")-ansi.StringWidth(right))+right)
+	left := idIcon + " s1" + dotSep + "connecting…"
+	bar("created", "session s1 · connecting…   workers 1 (1) · context 100%", left+strings.Repeat(" ", 78-ansi.StringWidth(left)-ansi.StringWidth(right))+right)
 }
 
 func TestARefusalIsReadableAt80Columns(t *testing.T) {

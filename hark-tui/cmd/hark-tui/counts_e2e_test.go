@@ -84,22 +84,22 @@ func TestTheStatusBarCountsWorkersLive(t *testing.T) {
 	s.await(running, "tool-call-requested", 1)
 
 	a := attach(t, s.env(), root)
-	a.waitFor(t, "status: workers 3 (1) · scripted · context 100%")
+	a.waitFor(t, barOf(root, "workers 3 (1) · scripted · context 100%"))
 
 	open("busy")
 	s.await(busy, "turn-ended", 1)
-	a.waitFor(t, "status: workers 3 · scripted · context 100%")
+	a.waitFor(t, barOf(root, "workers 3 · scripted · context 100%"))
 
 	if _, err := c.Send(t.Context(), busy, "again"); err != nil {
 		t.Fatal(err)
 	}
-	a.waitFor(t, "status: workers 3 (1) · scripted · context 100%")
+	a.waitFor(t, barOf(root, "workers 3 (1) · scripted · context 100%"))
 	open("again")
 	s.await(busy, "turn-ended", 2)
-	a.waitFor(t, "status: workers 3 · scripted · context 100%")
+	a.waitFor(t, barOf(root, "workers 3 · scripted · context 100%"))
 
 	s.post(c, "/sessions/"+worker+"/archive")
-	a.waitFor(t, "status: workers 1 · scripted · context 100%")
+	a.waitFor(t, barOf(root, "workers 1 · scripted · context 100%"))
 }
 
 func TestTheCountsAppearOnceAlreadyRight(t *testing.T) {
@@ -133,7 +133,7 @@ func TestTheCountsAppearOnceAlreadyRight(t *testing.T) {
 	worker("reply hi\n")
 
 	a := attach(t, s.env(), root)
-	a.waitFor(t, "status: workers 2 (1) · scripted · context 100%")
+	a.waitFor(t, barOf(root, "workers 2 (1) · scripted · context 100%"))
 	a.mu.Lock()
 	shown := a.shown
 	a.mu.Unlock()
@@ -193,7 +193,7 @@ func TestNoLimitAndNoSessionCountShowWhateverTheServerReports(t *testing.T) {
 		return id
 	}
 	open := attach(t, s.env(), root)
-	open.waitFor(t, "status: scripted · context 100%")
+	open.waitFor(t, barOf(root, "scripted · context 100%"))
 
 	turn(1)
 	reported, cancel := context.WithTimeout(t.Context(), waitTimeout)
@@ -206,16 +206,16 @@ func TestNoLimitAndNoSessionCountShowWhateverTheServerReports(t *testing.T) {
 		t.Fatal("the server reported no limits, so the window had none to leave out")
 	}
 	first := worker()
-	open.waitFor(t, "status: workers 1 · scripted · context 100%")
+	open.waitFor(t, barOf(root, "workers 1 · scripted · context 100%"))
 	later := attach(t, s.env(), root)
-	later.waitFor(t, "status: workers 1 · scripted · context 100%")
+	later.waitFor(t, barOf(root, "workers 1 · scripted · context 100%"))
 
 	s.shutdown()
 	s.start()
 	c = s.client()
 	turn(2)
 	s.post(c, "/sessions/"+first+"/archive")
-	open.waitFor(t, "status: scripted · context 100%")
+	open.waitFor(t, barOf(root, "scripted · context 100%"))
 
 	for _, a := range []*attached{open, later} {
 		if code, stderr := a.quit("ctrl+d"); code != 0 {

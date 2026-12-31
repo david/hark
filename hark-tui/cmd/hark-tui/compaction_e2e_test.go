@@ -42,7 +42,7 @@ func TestTheSameWindowFollowsASessionThroughACompaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := attach(t, s.env(), id)
-	a.waitFor(t, "status: opus · context 100%")
+	a.waitFor(t, barOf(id, "opus · context 100%"))
 	a.typeLine("first question")
 	s.await(id, "turn-ended", 1)
 	if _, err := c.Compact(t.Context(), id); err != nil {
@@ -94,7 +94,7 @@ func TestTheWindowShowsAReplacedContextAndNoneOfTheTextsTheModelGets(t *testing.
 		t.Fatal(err)
 	}
 	a := attach(t, s.env(), id)
-	a.waitFor(t, "status: opus · context 100%")
+	a.waitFor(t, barOf(id, "opus · context 100%"))
 	a.typeLine("first question")
 	s.await(id, "turn-ended", 1)
 	if _, err := c.Call(t.Context(), http.MethodPost, "/sessions/"+id+"/context", map[string]any{"upTo": 1, "text": "SUMMARY"}); err != nil {

@@ -1321,10 +1321,15 @@ func (m *model) scrollLabel(width int) (text string, fresh bool) {
 	return "", false
 }
 
+const barMargin = 1
+
+func (m *model) barWidth() int { return max(0, m.width-2*barMargin) }
+
 // The bottom row is plain text on the terminal's own background, a space in from each side.
 func (m *model) statusRow() string {
-	line := m.statusLine(max(0, m.width-2))
-	return " " + line + strings.Repeat(" ", max(0, m.width-2-ansi.StringWidth(line))) + " "
+	line := m.statusLine(m.barWidth())
+	margin := strings.Repeat(" ", barMargin)
+	return margin + line + strings.Repeat(" ", max(0, m.barWidth()-ansi.StringWidth(line))) + margin
 }
 
 func (m *model) killed() bool {

@@ -30,16 +30,16 @@ func unarchived(id string) change              { return happened("session-unarch
 
 func TestTheStatusBarCountsTheSessionsWorkers(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
-	if status := m.statusText(); status != "connecting…   opus · context 100%" {
+	if status := m.statusText(); status != "session s1 · connecting…   opus · context 100%" {
 		t.Errorf("before any session is counted: %q", status)
 	}
 	m.conn = ""
 	check := func(when, workers string, changes ...change) {
 		t.Helper()
 		m.lifecycle(changes...)
-		want := "opus · context 100%"
+		want := "session s1   opus · context 100%"
 		if workers != "" {
-			want = workers + " · " + want
+			want = "session s1   " + workers + " · opus · context 100%"
 		}
 		if status := m.statusText(); status != want {
 			t.Errorf("%s: got %q, want %q", when, status, want)
@@ -50,7 +50,8 @@ func TestTheStatusBarCountsTheSessionsWorkers(t *testing.T) {
 		created("t1", ""), created("other", "t1"),
 		started("c2"), ended("c2"), started("g1"), started("t1"), started("other"), archived("gone"))
 	right := workersIcon + " 3 (1) · opus · " + battery100 + " 100%"
-	if line, want := ansi.Strip(m.statusLine(80)), strings.Repeat(" ", 80-ansi.StringWidth(right))+right; line != want {
+	left := idIcon + " s1"
+	if line, want := ansi.Strip(m.statusLine(80)), left+strings.Repeat(" ", 80-ansi.StringWidth(left)-ansi.StringWidth(right))+right; line != want {
 		t.Errorf("the drawn bar: got %q, want %q", line, want)
 	}
 	check("after the grandchild's turn ended", "workers 3", ended("g1"))
@@ -62,10 +63,11 @@ func TestTheStatusBarCountsTheSessionsWorkers(t *testing.T) {
 	check("with every worker archived", "", archived("c1"), archived("g1"))
 }
 
-func TestANarrowStatusBarDropsTheWorkerCountThenTheModelThenTheContext(t *testing.T) {
+func TestANarrowStatusBarDropsTheIDThenTheWorkerCountThenTheModelThenTheContext(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.session.Model = "claude-opus-4-7"
-	m.lifecycle(created("s1", ""), created("c1", "s1"), started("c1"))
+	m.session.SessionID = sessionUUID
+	m.lifecycle(created(sessionUUID, ""), created("c1", sessionUUID), started("c1"))
 	m.conn = ""
 	gauge := battery100 + " 100%"
 	stages := []string{workersIcon + " 1 (1) · claude-opus-4-7 · " + gauge, "claude-opus-4-7 · " + gauge, gauge}
@@ -77,6 +79,10 @@ func TestANarrowStatusBarDropsTheWorkerCountThenTheModelThenTheContext(t *testin
 				break
 			}
 		}
+		left := idIcon + " " + sessionUUID
+		if pad := width - ansi.StringWidth(left) - ansi.StringWidth(stages[0]); pad >= groupGap {
+			want = left + strings.Repeat(" ", pad) + stages[0]
+		}
 		if line := ansi.Strip(m.statusLine(width)); line != want {
 			t.Errorf("at %d columns:\ngot  %q\nwant %q", width, line, want)
 		}
@@ -87,7 +93,7 @@ func TestTheStatusBarsPassingTextsStayLeftOfTheWorkerCount(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.lifecycle(created("s1", ""), created("c1", "s1"))
 	m.conn = "offline"
-	if status, want := m.statusText(), "offline   workers 1 · opus · context 100%"; status != want {
+	if status, want := m.statusText(), "session s1 · offline   workers 1 · opus · context 100%"; status != want {
 		t.Errorf("got  %q\nwant %q", status, want)
 	}
 }
@@ -119,7 +125,7 @@ func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T)
 	m.conn = ""
 	go m.followSessions()
 	m.Update(m.nextChanges())
-	if status := m.statusText(); status != "workers 2 (2) · opus · context 100%" {
+	if status := m.statusText(); status != "session s1   workers 2 (2) · opus · context 100%" {
 		t.Errorf("from the list alone: %q", status)
 	}
 	if got := <-since; got != 42 {
@@ -127,12 +133,12 @@ func TestTheCountsStartFromTheSessionListAndFollowTheEventsAfterIt(t *testing.T)
 	}
 	close(release)
 	for range 4 {
-		if strings.HasPrefix(m.statusText(), "workers 3 (1) · ") {
+		if strings.HasPrefix(m.statusText(), "session s1   workers 3 (1) · ") {
 			return
 		}
 		m.Update(m.nextChanges())
 	}
-	if status := m.statusText(); !strings.HasPrefix(status, "workers 3 (1) · ") {
+	if status := m.statusText(); !strings.HasPrefix(status, "session s1   workers 3 (1) · ") {
 		t.Errorf("after the events that followed the list: %q", status)
 	}
 }

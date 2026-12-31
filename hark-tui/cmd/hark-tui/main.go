@@ -32,6 +32,9 @@ The project is the folder before the first main, master, repo or worktrees in
 the session's cwd, else the cwd's last folder. An untitled session shows as
 "New session".
 
+The status bar, the bottom row, starts with the session's ID, once it has one.
+It is left out whole where the window is too narrow for it.
+
 Beside each command are the time it took and about how many thousand tokens it
 and its output added to the conversation, such as 1.2s · ~00.3k.
 On "Ran N commands" these are the sums.
@@ -81,6 +84,7 @@ Keys:
                                 Settings) adds its text to the input;
                                 Esc or a click clears the selection, and goes
                                 back to the end if the view was there before
+  click on the session ID       copy it, as c copies a selection
   double-click                  select a word, path or URL
   triple-click                  the sentence; in code or output, the line
   quadruple-click               the paragraph, list item, table cell or code

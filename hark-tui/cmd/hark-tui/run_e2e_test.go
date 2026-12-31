@@ -32,7 +32,7 @@ func TestTheWindowShowsACommandWaitingRunningAndHowItEnded(t *testing.T) {
 		}
 	}
 	a := attach(t, s.env(), id)
-	a.waitFor(t, "status: scripted · context 100%")
+	a.waitFor(t, barOf(id, "scripted · context 100%"))
 	a.typeLine("go")
 	s.await(id, "tool-call-requested", 1)
 	run("sh", "-c", wait("run-go"))
