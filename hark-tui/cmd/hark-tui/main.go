@@ -62,6 +62,10 @@ Keys:
                                 fits the view
   End (empty input), Ctrl-End   go back to the end, and follow it again; the
                                 same reply doesn't stop the view twice
+  click on "Ran N commands"     show the commands below it, or hide them again;
+                                the view then stays put when new text arrives,
+                                until you go back to the end; a double-click
+                                shows or hides them too, and selects a word
   drag with the mouse           select text; at the top or bottom edge it
                                 scrolls; most terminals still select natively
                                 with Shift held down

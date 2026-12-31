@@ -51,6 +51,7 @@ func checkTitledColours(t *testing.T, name string, rows []string, width int, c b
 	screen := cellsOf(rows, width)
 	k := c.marks
 	inks := []color.Color{c.text, c.icon, k.yellow, k.cyan, k.blue, k.green, k.dim}
+	inks = slices.DeleteFunc(inks, func(ink color.Color) bool { return ink == nil })
 	for y := range rows {
 		for x := 0; x < width; x++ {
 			cell := screen.CellAt(x, y)

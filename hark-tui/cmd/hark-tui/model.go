@@ -86,13 +86,15 @@ type attachment struct {
 	session   api.Session
 	conv      *conversation.Conversation
 	pending   []*pendingSend
-	renders   map[*conversation.Item]*rendered
+	renders   map[any]*rendered
 	nextImage int
 	// queue is the messages entered while the session was created, and those entered until they are all sent. The first
 	// is being sent, and its answer sends the next, so that the server gets them in order.
 	queue []*pendingSend
 	// queueSent is the last message of the queue the server took.
 	queueSent string
+	// expanded holds the folded runs opened by a click.
+	expanded map[*conversation.Item]bool
 }
 
 type model struct {
@@ -151,6 +153,8 @@ type model struct {
 	styles     styles
 	thumbs     map[string]*thumb
 	placed     []placement
+	// stay keeps a view at the end from following it, once a run was opened, until the user goes to the end.
+	stay bool
 }
 
 type drawn struct {
@@ -191,7 +195,7 @@ type rendered struct {
 }
 
 func newAttachment(session api.Session) *attachment {
-	a := &attachment{conv: conversation.New(), renders: map[*conversation.Item]*rendered{}}
+	a := &attachment{conv: conversation.New(), renders: map[any]*rendered{}, expanded: map[*conversation.Item]bool{}}
 	a.setSession(session)
 	return a
 }
@@ -258,7 +262,7 @@ func (m *model) attach() tea.Cmd {
 	m.holdNotice("")
 	m.workers = m.tally.count(m.session.SessionID)
 	m.sel, m.menu, m.clicks, m.atEnd, m.seen, m.still = selection{}, nil, clicks{}, true, 0, ""
-	m.replies = replies{}
+	m.replies, m.stay = replies{}, false
 	m.lines, m.parts, m.partRows, m.starts, m.ends, m.placed, m.above = nil, nil, nil, nil, nil, nil, 0
 	m.drawn, m.drawnSends, m.content = drawn{}, nil, ""
 	m.view.SetContent("")
@@ -721,6 +725,7 @@ func (m *model) redraw() {
 	if m.width == 0 {
 		return
 	}
+	m.stay = m.stay && !m.atEnd
 	following := m.atEnd && !m.sel.active()
 	alert := len(m.alertRows())
 	// The input never takes the conversation's last row, so a short terminal keeps its status bar on screen. SetWidth is
@@ -746,7 +751,7 @@ func (m *model) redraw() {
 		m.pad(0)
 		m.paint(rebuilt)
 		m.view.SetYOffset(at)
-		m.atEnd = m.atEnd || m.view.AtBottom()
+		m.atEnd = m.atEnd || !m.stay && m.view.AtBottom()
 	} else {
 		m.pad(at)
 		m.paint(rebuilt)
@@ -853,10 +858,10 @@ func (m *model) move(offset, height int) int {
 			return now.line - (grip.line - offset)
 		}
 	}
-	if it, ok := top.(*conversation.Item); ok && it.FoldedInto != nil {
-		top, within, gap = it.FoldedInto, 0, false
-	}
 	i := slices.Index(m.parts, top)
+	if it, ok := top.(*conversation.Item); ok && i < 0 && it.FoldedInto != nil {
+		i, within, gap = slices.Index(m.parts, any(it.FoldedInto)), 0, false
+	}
 	switch {
 	case i < 0:
 		return at
@@ -896,40 +901,43 @@ func (m *model) rebuild() {
 	for i, part := range parts {
 		var text string
 		var rows []row
-		switch it := part.(type) {
+		switch part := part.(type) {
 		case working:
 			rows = colored.single(colored.dim, workingFrames[0], "⠋", workingText)
 			rows[0].kind = hiddenRow
 			text = joined(rows)
-			m.parts = append(m.parts, it)
+			m.parts = append(m.parts, part)
 		case *pendingSend:
-			rows = pendingRows(m.styles, it, m.conv.Status() == conversation.Running, m.width)
+			rows = pendingRows(m.styles, part, m.conv.Status() == conversation.Running, m.width)
 			text = joined(rows)
-			m.parts = append(m.parts, it)
-		case *conversation.Item:
+			m.parts = append(m.parts, part)
+		case *conversation.Item, firstCall:
+			it := itemOf(part)
 			title := m.titleOf(it)
-			r, ok := m.renders[it]
+			r, ok := m.renders[part]
 			if !ok || r.version != it.Version || r.width != m.width || r.cell != m.styles.cell || r.title != title {
 				if r == nil {
 					r = &rendered{}
-					m.renders[it] = r
+					m.renders[part] = r
 				}
 				r.version, r.width, r.cell, r.title = it.Version, m.width, m.styles.cell, title
 				r.rows = m.styles.rows(it, m.width, &r.blocks, title)
 				r.text = joined(r.rows)
 			}
 			text, rows = r.text, r.rows
-			above, below := i > 0 && stacked(parts[i-1], it), i+1 < len(parts) && stacked(it, parts[i+1])
+			above, below := i > 0 && stacked(parts[i-1], part), i+1 < len(parts) && stacked(part, parts[i+1])
 			if above {
 				rows = rows[1:]
 			}
-			if below {
+			if below && it.Folded > 0 {
+				rows = m.styles.openRun(rows, m.width)
+			} else if below {
 				rows = rows[:len(rows)-1]
 			}
 			if above || below {
 				text = joined(rows)
 			}
-			m.parts = append(m.parts, it)
+			m.parts = append(m.parts, part)
 		}
 		m.partRows = append(m.partRows, rows)
 		if n := len(m.parts); n > 1 {
@@ -983,13 +991,58 @@ func (m *model) top() (part any, within int, gap bool) {
 	return m.parts[i], within, offset >= m.ends[i]
 }
 
-// Calls in a run that isn't folded share one band: no blank line or edge is between them.
-func stacked(a, b any) bool {
-	call := func(part any) bool {
-		it, ok := part.(*conversation.Item)
-		return ok && it.Kind == conversation.BashCall && it.Folded == 0
+// A firstCall is the first call of an open run by itself, as its item is drawn as the run's line.
+type firstCall struct{ run *conversation.Item }
+
+// itemOf is what an item's part is drawn from, nil for the other parts.
+func itemOf(part any) *conversation.Item {
+	switch part := part.(type) {
+	case *conversation.Item:
+		return part
+	case firstCall:
+		call := *part.run
+		call.Folded = 0
+		return &call
 	}
-	return call(a) && call(b)
+	return nil
+}
+
+// Calls in a run that isn't folded share one band, and those of an open run share it with the run's line: no blank line
+// or edge is between them.
+func stacked(a, b any) bool {
+	if _, ok := b.(firstCall); ok {
+		return true
+	}
+	above, _ := a.(*conversation.Item)
+	it, ok := b.(*conversation.Item)
+	if !ok || it.Kind != conversation.BashCall || it.Folded > 0 {
+		return false
+	}
+	return it.FoldedInto != nil || above != nil && above.Kind == conversation.BashCall && above.Folded == 0
+}
+
+// runAt is the folded run whose line, with its edges, is at a line of the content, or nil.
+func (m *model) runAt(line int) *conversation.Item {
+	i, at := m.layout().at(line)
+	if i < 0 || at >= len(m.partRows[i]) {
+		return nil
+	}
+	if it, ok := m.parts[i].(*conversation.Item); ok && it.Folded > 0 {
+		return it
+	}
+	return nil
+}
+
+// toggle opens or closes the folded run whose line is at a line of the content.
+func (m *model) toggle(line int) {
+	it := m.runAt(line)
+	if it == nil {
+		return
+	}
+	m.expanded[it] = !m.expanded[it]
+	m.stay = m.expanded[it]
+	m.atEnd = m.atEnd && !m.stay
+	m.drawn = drawn{}
 }
 
 func (m *model) nextStart(i int) int {
@@ -1015,10 +1068,17 @@ func (m *model) each(fn func(any)) {
 	at := func(i int) {
 		draw(func(p *pendingSend) bool { return p.at <= i })
 	}
-	for i, it := range m.conv.Items() {
+	items := m.conv.Items()
+	for i, it := range items {
 		at(i)
 		if it.FoldedInto == nil {
 			fn(it)
+		}
+		if m.expanded[it] {
+			fn(firstCall{it})
+			for _, call := range items[i+1 : i+it.Folded] {
+				fn(call)
+			}
 		}
 		if len(waiting) > 0 {
 			passed[it.MessageID] = true
@@ -1067,7 +1127,7 @@ func isRunning(it *conversation.Item) bool {
 	if it.Folded > 0 {
 		return it.Totals.Ended < it.Folded
 	}
-	return it.Kind == conversation.BashCall && !it.Done && it.FoldedInto == nil
+	return it.Kind == conversation.BashCall && !it.Done
 }
 
 // The Working… row, the running commands and the messages being sent are drawn with the first frame, and turn in the
@@ -1086,8 +1146,8 @@ func (m *model) spinRows(view string) string {
 		switch it := part.(type) {
 		case working:
 			spinners = append(spinners, turning{line: m.starts[i]})
-		case *conversation.Item:
-			if isRunning(it) && m.conv.Status() == conversation.Running {
+		case *conversation.Item, firstCall:
+			if isRunning(itemOf(part)) && m.conv.Status() == conversation.Running {
 				at := slices.IndexFunc(m.partRows[i], func(r row) bool { return r.spins })
 				spinners = append(spinners, turning{m.starts[i] + at, true})
 			}
@@ -1122,12 +1182,13 @@ func (m *model) spinRows(view string) string {
 func (m *model) plain() string {
 	var parts []string
 	m.each(func(part any) {
-		switch it := part.(type) {
+		switch part := part.(type) {
 		case working:
 			parts = append(parts, workingText)
 		case *pendingSend:
-			parts = append(parts, pendingLine(plain, it, false, 0))
-		case *conversation.Item:
+			parts = append(parts, pendingLine(plain, part, false, 0))
+		case *conversation.Item, firstCall:
+			it := itemOf(part)
 			parts = append(parts, plain.draw(it, 0, nil, m.titleOf(it)))
 		}
 	})

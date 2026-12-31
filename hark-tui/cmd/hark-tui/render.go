@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -356,6 +357,11 @@ func (s styles) callRows(it *conversation.Item, width int) []row {
 	return append(out, hidden(edge(strings.Repeat("▀", width))))
 }
 
+// openRun is the rows of a folded run once it is open, above its calls.
+func (s styles) openRun(rows []row, width int) []row {
+	return titleBar(rows[1:len(rows)-1], max(width, 2*bandEdge+1), s.theme.call)
+}
+
 // descriptionRows wraps the first lines of a call's text, and says whether the last row tells how many more there are.
 func descriptionRows(text string, width int) (rows []row, more bool) {
 	shown, left := head(text, headlineLines)
@@ -526,11 +532,7 @@ func band(t bandText, icon, details string, problem []row, width int, c bandLook
 		}
 		oneTop, oneLeft, oneBottom = split("▅"), shade("█"), split("▀")
 		short := ansi.Truncate(t.sender, inner, "…")
-		lines = []row{
-			hidden(shade(strings.Repeat("▅", width))),
-			hidden(shade("█") + name(short+strings.Repeat(" ", max(0, inner-ansi.StringWidth(short)))) + shade("█")),
-			hidden(lipgloss.NewStyle().Foreground(c.fill).Background(c.title).Render(strings.Repeat("▄", width))),
-		}
+		lines = titleBar([]row{hidden(shade("█") + name(short+strings.Repeat(" ", max(0, inner-ansi.StringWidth(short)))) + shade("█"))}, width, c)
 	}
 	space := inner - leadWidth - ansi.StringWidth(t.rows[0].text+details)
 	if len(t.rows) == 1 && !t.tall && len(problem) == 0 && thumbs == 0 && space >= footGap {
@@ -554,6 +556,13 @@ func band(t bandText, icon, details string, problem []row, width int, c bandLook
 	add(problem, wrong)
 	footer := ansi.Truncate(icon+"  "+strings.TrimRight(details, " "), inner, "…")
 	return append(lines, hidden(fill(dim, footer)), bottom)
+}
+
+// titleBar puts a band's title between a row of ▅ in its colour and the row of ▄ that parts it from the band's text.
+func titleBar(title []row, width int, c bandLook) []row {
+	top := lipgloss.NewStyle().Foreground(c.title).Render(strings.Repeat("▅", width))
+	parting := lipgloss.NewStyle().Foreground(c.fill).Background(c.title).Render(strings.Repeat("▄", width))
+	return slices.Concat([]row{{text: top, kind: hiddenRow}}, title, []row{{text: parting, kind: hiddenRow}})
 }
 
 // thumbsAt is where a message's thumbnails are in its text drawn at width: the first one's row, below the empty

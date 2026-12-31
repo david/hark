@@ -50,6 +50,8 @@ func flat(view string) string {
 				out = append(out, band[:len(band)-bandFoot]...)
 			}
 			inBand = false
+		// What parts an open run's line from its calls.
+		case inBand && strings.HasPrefix(row, "▄") && strings.HasPrefix(band[0], foldedGlyph):
 		case inBand:
 			band = append(band, inside(row))
 		case !inBand && strings.HasPrefix(row, " ") && !strings.HasPrefix(row, "  ") && strings.Contains(row, "  ") && (marks.Replace(row) != row || strings.HasPrefix(row, " ·  ")):

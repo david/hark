@@ -22,6 +22,8 @@ type selection struct {
 	dragging bool
 	// multi is a multi-click still held down, which moving the mouse further than a jitter turns into a drag.
 	multi, moved bool
+	// cleared is whether the click that began it cleared another selection.
+	cleared bool
 	// up is whether the drag goes up from its anchor.
 	up bool
 	// resume is whether the view goes back to following the end once the selection is gone.
@@ -99,13 +101,14 @@ func (m *model) mouse(msg tea.Msg) tea.Cmd {
 }
 
 func (m *model) click(msg tea.MouseClickMsg) tea.Cmd {
+	cleared := m.sel.shown()
 	m.deselect()
 	if msg.Button != tea.MouseLeft || msg.Y >= m.view.Height() {
 		m.clicks = clicks{}
 		return nil
 	}
 	p, now, last := m.point(msg.X, msg.Y), m.now(), m.clicks
-	m.sel = selection{dragging: true, resume: m.atEnd, anchor: p, x: msg.X, y: msg.Y}
+	m.sel = selection{dragging: true, resume: m.atEnd, anchor: p, x: msg.X, y: msg.Y, cleared: cleared}
 	m.atEnd = false
 	if last.n == 0 || now.Sub(last.at) >= clickEvery || !near(p, last.p) {
 		m.clicks = clicks{1, now, p}
@@ -128,7 +131,12 @@ func (m *model) release(x, y int) tea.Cmd {
 	}
 	m.sel.dragging = false
 	if !m.sel.shown() {
+		// Moving the mouse ends the count of clicks.
+		single, line := m.clicks.n == 1 && !m.sel.cleared, m.sel.anchor.line
 		m.deselect()
+		if single {
+			m.toggle(line)
+		}
 	}
 	return m.run("show-selection-menu")
 }
