@@ -115,8 +115,8 @@ func TestAPastedImageIsTaggedAtTheCursorAndShownBelowTheText(t *testing.T) {
 		t.Fatalf("got images %+v", images)
 	}
 	assertBelowText(t, m, images[0], "what is [image 1] here", "▀")
-	if view := strings.Split(m.View().Content, "\n"); !strings.Contains(view[images[0].Y-1], "48;2;60;56;54m") {
-		t.Errorf("the empty row isn't the box's grey: %q", view[images[0].Y-1])
+	if view := strings.Split(m.View().Content, "\n"); !strings.Contains(view[images[0].Y-1], boxFill+"m") {
+		t.Errorf("the empty row isn't in the box's fill: %q", view[images[0].Y-1])
 	}
 	if y := images[0].Y; y+images[0].Height != m.height-2 {
 		t.Errorf("the thumbnail's last row %d isn't the box's last, above its edge and the status bar", y+images[0].Height-1)

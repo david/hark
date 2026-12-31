@@ -9,7 +9,10 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const greyBg = "48;2;60;56;54"
+// codes is what a look's escape sequence holds between its brackets and its m.
+func codes(l look) string { return strings.TrimSuffix(strings.TrimPrefix(l.sgr(), "\x1b["), "m") }
+
+var boxEdge, boxFill = codes(look{fg: defaultTheme.box.fill}), codes(look{bg: defaultTheme.box.fill})
 
 func boxRows(t *testing.T, m *model) []string {
 	t.Helper()
@@ -17,25 +20,25 @@ func boxRows(t *testing.T, m *model) []string {
 	return rows[m.view.Height()+len(m.alertRows()) : len(rows)-1]
 }
 
-func TestTheInputIsADarkGreyBoxLikeTheBands(t *testing.T) {
+func TestTheInputIsABoxLikeTheBands(t *testing.T) {
 	m := testModel(t, &fakeAPI{})
 	m.messages(1, 30)
 	rows := boxRows(t, m)
 	if len(rows) != 3 {
 		t.Fatalf("an empty input's box is %d rows, want 3: %q", len(rows), rows)
 	}
-	if got := ansi.Strip(rows[0]); got != strings.Repeat("▄", m.width) || !strings.Contains(rows[0], "38;2;60;56;54") {
+	if got := ansi.Strip(rows[0]); got != strings.Repeat("▄", m.width) || !strings.Contains(rows[0], boxEdge) {
 		t.Errorf("the top row is %q (%q)", got, rows[0])
 	}
-	if got := ansi.Strip(rows[2]); got != strings.Repeat("▀", m.width) || !strings.Contains(rows[2], "38;2;60;56;54") {
+	if got := ansi.Strip(rows[2]); got != strings.Repeat("▀", m.width) || !strings.Contains(rows[2], boxEdge) {
 		t.Errorf("the bottom row is %q (%q)", got, rows[2])
 	}
 	input := rows[1]
 	if got := ansi.Strip(input); ansi.StringWidth(got) != m.width || !strings.HasPrefix(got, " Message") || strings.Contains(got, "┃") {
 		t.Errorf("the input row is %q", got)
 	}
-	if tail := input[strings.LastIndex(input, greyBg+"m")+len(greyBg)+1:]; strings.TrimSpace(ansi.Strip(tail)) != "" || ansi.StringWidth(ansi.Strip(tail)) == 0 {
-		t.Errorf("the input row doesn't end in grey: %q", input)
+	if tail := input[strings.LastIndex(input, boxFill+"m")+len(boxFill)+1:]; strings.TrimSpace(ansi.Strip(tail)) != "" || ansi.StringWidth(ansi.Strip(tail)) == 0 {
+		t.Errorf("the input row doesn't end in the box's fill: %q", input)
 	}
 	if strings.Contains(strings.Join(rows, ""), "┃") {
 		t.Error("the old bar is still drawn")
@@ -59,7 +62,7 @@ func TestTheInputTextStartsInColumnTwoAndWrapsAtWidthMinusTwo(t *testing.T) {
 		got = append(got, strings.Count(text, "x"))
 	}
 	if want := []int{28, 28, 4}; !slices.Equal(got, want) {
-		t.Errorf("the rows hold %v x's, want %v: the text wraps at width-2, leaving a grey column", got, want)
+		t.Errorf("the rows hold %v x's, want %v: the text wraps at width-2, leaving an empty column", got, want)
 	}
 	if !strings.Contains(strings.Join(rows[1:len(rows)-1], ""), "\x1b[7;") {
 		t.Error("the cursor isn't drawn")

@@ -609,7 +609,7 @@ func TestYourBandsDrawTheirTextAndIconInTheColourTheInputTextIsTypedIn(t *testin
 	}
 	rows := strings.Split(m.View().Content, "\n")
 	typed := fgBefore(t, rows[len(rows)-3], "abc")
-	if typed != "38;2;189;174;147" {
+	if typed != codes(look{fg: defaultTheme.box.text}) {
 		t.Fatalf("the typed text renders as %q", typed)
 	}
 	band := strings.Split(colored.render(mine("hello"), 30), "\n")[1]
@@ -618,32 +618,32 @@ func TestYourBandsDrawTheirTextAndIconInTheColourTheInputTextIsTypedIn(t *testin
 	}
 	footer := strings.Split(colored.render(mine("hello"), 30), "\n")[1]
 	sentIcon := fgBefore(t, footer, bandIcon)
-	if sentIcon != "38;2;124;111;100" {
-		t.Errorf("the band's icon is %q, want the dimmer %q", sentIcon, "38;2;124;111;100")
+	if want := codes(look{fg: defaultTheme.you.icon}); sentIcon != want {
+		t.Errorf("the band's icon is %q, want the dimmer %q", sentIcon, want)
 	}
 	q := mine("hello")
 	q.Queued = true
 	queued := strings.Split(colored.render(q, 30), "\n")
 	text, icon := fgBefore(t, queued[1], "hello"), fgBefore(t, queued[1], bandIcon)
-	if text == typed || text != "38;2;146;131;116" || icon != "38;2;102;92;84" || icon == sentIcon {
-		t.Errorf("a queued band's text is %q and icon %q, want %q and an icon dimmer than the sent one", text, icon, "38;2;146;131;116")
+	c := defaultTheme.youQueued
+	if wantText, wantIcon := codes(look{fg: c.text}), codes(look{fg: c.icon}); text == typed || text != wantText || icon != wantIcon {
+		t.Errorf("a queued band's text is %q and icon %q, want %q and %q", text, icon, wantText, wantIcon)
 	}
 }
 
-func TestYourBandsShareTheInputBoxsGreyAndQueuedOnesAreDarker(t *testing.T) {
-	const grey, text = "48;2;60;56;54", "38;2;189;174;147"
-	sent := colored.render(mine("hello"), 30)
-	if !strings.Contains(sent, grey) || !strings.Contains(sent, text) || strings.Contains(sent, "47;63;92") {
-		t.Errorf("a sent band isn't the box's grey: %q", sent)
+func TestYourBandsShareTheInputBoxsColoursAndQueuedOnesDoNot(t *testing.T) {
+	text := codes(look{fg: defaultTheme.box.text})
+	if sent := colored.render(mine("hello"), 30); !strings.Contains(sent, boxFill) || !strings.Contains(sent, text) {
+		t.Errorf("a sent band isn't in the box's colours: %q", sent)
 	}
 	q := mine("hello")
 	q.Queued = true
 	queued := colored.render(q, 30)
-	if strings.Contains(queued, grey) || !strings.Contains(queued, "48;2;50;48;47") || strings.Contains(queued, text) {
-		t.Errorf("a queued band isn't a darker grey: %q", queued)
+	if strings.Contains(queued, boxFill) || !strings.Contains(queued, codes(look{bg: defaultTheme.youQueued.fill})) || strings.Contains(queued, text) {
+		t.Errorf("a queued band isn't in colours of its own: %q", queued)
 	}
 	if defaultTheme.box.fill != defaultTheme.you.fill || defaultTheme.box.text != defaultTheme.you.text {
-		t.Error("the box and your bands don't share their grey and text colour")
+		t.Error("the box and your bands don't share their fill and text colour")
 	}
 	if !(brightness(defaultTheme.youQueued.text) < brightness(defaultTheme.you.text) && brightness(defaultTheme.box.placeholder) < brightness(defaultTheme.box.text)) {
 		t.Error("a queued band's text or the placeholder isn't dimmer than the text")

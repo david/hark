@@ -177,11 +177,10 @@ func TestAFinishedBashCallShowsNothingOfItsExitCodeOrOutput(t *testing.T) {
 	if got := transcript(c); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
-	code := func(l look) string { return strings.TrimSuffix(strings.TrimPrefix(l.sgr(), "\x1b["), "m") }
 	for i := range 3 {
 		rows := strings.Split(colored.render(c.Items()[i], 80), "\n")
 		row := rows[1]
-		if fill := defaultTheme.call.fill; !strings.Contains(row, code(look{bg: fill})) || fgBefore(t, rows[0], "▅") != code(look{fg: fill}) || fgBefore(t, rows[2], "▀") != code(look{fg: fill}) {
+		if fill := defaultTheme.call.fill; !strings.Contains(row, codes(look{bg: fill})) || fgBefore(t, rows[0], "▅") != codes(look{fg: fill}) || fgBefore(t, rows[2], "▀") != codes(look{fg: fill}) {
 			t.Errorf("call %d isn't on the band's fill: %q", i, rows)
 		}
 	}

@@ -734,7 +734,7 @@ func (m *model) redraw() {
 	alert := len(m.alertRows())
 	// The input never takes the conversation's last row, so a short terminal keeps its status bar on screen. SetWidth is
 	// what makes the textarea fit its height to a new limit. It is one column short of the window: the box keeps a
-	// grey margin on the right, like the bands.
+	// margin on the right, like the bands.
 	if limit := max(1, min(inputMaxHeight, m.height-alert-2-m.edges()-m.draftBand())); limit != m.input.MaxHeight {
 		m.input.MinHeight, m.input.MaxHeight = min(inputHeight, limit), limit
 		m.input.SetWidth(m.width - 1)
@@ -1254,7 +1254,7 @@ func (m *model) edges() int {
 	return 0
 }
 
-// The box's rows, the width of the window. The textarea is one column narrower, and the grey fills the rest.
+// The box's rows, the width of the window. The textarea is one column narrower, and the box's fill takes the rest.
 func (m *model) box() []string {
 	fill := lipgloss.NewStyle().Foreground(defaultTheme.box.fill).Render
 	back := lipgloss.NewStyle().Background(defaultTheme.box.fill).Render

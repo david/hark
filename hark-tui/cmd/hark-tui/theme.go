@@ -31,17 +31,13 @@ type theme struct {
 	status, menuKey        fixedLook
 }
 
-// The fixed colours are mostly Gruvbox dark. The input's box: its fill, its text, the dimmed placeholder and the selected text's background.
-// Your own messages and the input box are the same dark grey and text colour; the bands' icons are dimmer. Other
-// sessions' messages are a dark purple with light text, so they aren't taken for yours, their sender on a darker one.
+// The fixed colours are mostly Gruvbox dark. Your own messages and the input's box have its darkest background, and so
+// stand out most, as they mark where turns begin; the bands' icons are dimmer than their text. Other sessions' messages
+// are a dark purple, so they aren't taken for yours, their sender on a darker one.
 const (
-	greyFill = "#3c3836"
-	greyText = "#bdae93"
-	greyIcon = "#7c6f64"
-
-	dimGreyFill = "#32302f"
-	dimGreyText = "#928374"
-	dimGreyIcon = "#665c54"
+	yourFill = "#1d2021"
+	yourText = "#d5c4a1"
+	yourIcon = "#7c6f64"
 
 	errorRed = "#fb4934"
 )
@@ -79,18 +75,18 @@ var defaultTheme = theme{
 	number:   look{fg: ansi.Cyan},
 	code:     look{fg: ansi.Green},
 
-	you:       bandLook{fill: hex(greyFill), text: hex(greyText), icon: hex(greyIcon), marks: brightMarks("#928374")},
-	youQueued: bandLook{fill: hex(dimGreyFill), text: hex(dimGreyText), icon: hex(dimGreyIcon), marks: mutedMarks(greyIcon)},
+	you:       bandLook{fill: hex(yourFill), text: hex(yourText), icon: hex(yourIcon), marks: brightMarks("#928374")},
+	youQueued: bandLook{fill: hex("#232425"), text: hex("#928374"), icon: hex(yourIcon), marks: mutedMarks(yourIcon)},
 	// errorRed is under 4.5:1 on the purple, so it is a little lighter there.
 	other:       bandLook{fill: hex("#43303f"), title: hex("#372733"), text: hex("#d5c4a1"), icon: hex("#b08a9b"), problem: hex("#fc7565"), marks: brightMarks("#b08a9b")},
 	otherQueued: bandLook{fill: hex("#342a32"), title: hex("#2c232a"), text: hex("#a89984"), icon: hex("#7d6170"), problem: hex(errorRed), marks: mutedMarks("#7d6170")},
-	// Gruvbox's darkest background and one a little lighter, both darker than the messages' greys and purples.
-	call: bandLook{fill: hex("#232425"), title: hex("#1d2021"), text: hex("#d5c4a1"), icon: hex("#928374")},
+	// Greys lighter than your messages, which stand out more.
+	call: bandLook{fill: hex("#3c3836"), title: hex("#32302f"), text: hex("#d5c4a1"), icon: hex("#a89984")},
 	// Gruvbox's fg4, between the text and faint, which some terminals draw too dark for text read at a glance.
 	status: fixedLook{fg: hex("#a89984")},
 	// Gruvbox's bright orange, as the gauge's amber and red mean that little context is left.
 	menuKey: fixedLook{fg: hex("#fe8019"), bold: true},
-	box:     boxLook{hex(greyFill), hex(greyText), hex("#928374"), hex("#504945")},
+	box:     boxLook{fill: hex(yourFill), text: hex(yourText), placeholder: hex("#928374"), selected: hex("#504945")},
 	unsent:  bandLook{fill: hex("#5d2725"), text: hex("#ebdbb2"), icon: hex(errorRed), problem: hex(errorRed), marks: brightMarks("#a89984")},
 }
 
